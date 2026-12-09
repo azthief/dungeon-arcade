@@ -1,16 +1,30 @@
 import Phaser from 'phaser';
-import { CLASS_LIST } from '../data/classes';
 import { generateAllSprites } from '../graphics/SpriteGenerator';
 import { ARCADE_PIPELINE_KEY, ArcadePostFXPipeline } from '../graphics/Pipelines';
-import { getPortraitAssetUrl, getPortraitKey, hasPortraitTexture } from '../graphics/PortraitUI';
+import { soundEngine } from '../audio/SoundEngine';
+import {
+  AssetManifestData,
+  finalizeManifestTextures,
+  getAssetManifest,
+  getManifestJsonUrl,
+  hasCachedManifest,
+  queueManifestPhaserLoads,
+  setAssetManifestCache,
+} from '../assets/AssetManifest';
+
+const MANIFEST_JSON_KEY = '__asset_manifest_json__';
 
 export class BootScene extends Phaser.Scene {
+  private queuedExternalAssets = false;
+
   constructor() {
     super('BootScene');
   }
 
   public preload(): void {
     const { width, height } = this.scale;
+    this.queuedExternalAssets = false;
+
     this.add
       .text(width / 2, height / 2, '붉은 일식의 성채를 불러오는 중...', {
         fontSize: '20px',
@@ -18,24 +32,39 @@ export class BootScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
+    // Gracefully absorb any failed external asset load so missing/broken files
+    // silently fall back to built-in procedural textures without crashing BootScene.
     this.load.on('loaderror', (file: Phaser.Loader.File) => {
-      console.warn(`[BootScene] Failed to load asset: ${file.key} (${file.url})`);
+      if (file.key === MANIFEST_JSON_KEY && !this.queuedExternalAssets) {
+        this.queuedExternalAssets = true;
+        const fallbackManifest = setAssetManifestCache({ version: 1 });
+        queueManifestPhaserLoads(this, fallbackManifest);
+      }
     });
 
-    // Load 4 playable class JRPG portrait illustrations
-    for (const cls of CLASS_LIST) {
-      this.load.image(getPortraitKey(cls.id), getPortraitAssetUrl(cls.id));
+    if (hasCachedManifest()) {
+      this.queuedExternalAssets = true;
+      queueManifestPhaserLoads(this, getAssetManifest());
+    } else {
+      this.load.once(`filecomplete-json-${MANIFEST_JSON_KEY}`, () => {
+        if (this.queuedExternalAssets) return;
+        this.queuedExternalAssets = true;
+        const parsed = this.cache.json.get(MANIFEST_JSON_KEY) as AssetManifestData | undefined;
+        const manifest = setAssetManifestCache(parsed);
+        queueManifestPhaserLoads(this, manifest);
+      });
+      this.load.json(MANIFEST_JSON_KEY, getManifestJsonUrl());
     }
   }
 
   public create(): void {
-    // Apply smooth LINEAR texture filtering exclusively to high-res portrait illustrations
-    // so they remain crisp and anti-aliased even while global pixelArt: true keeps sprites sharp.
-    for (const cls of CLASS_LIST) {
-      if (hasPortraitTexture(this, cls.id)) {
-        this.textures.get(getPortraitKey(cls.id)).setFilter(Phaser.Textures.FilterMode.LINEAR);
-      }
-    }
+    const manifest = getAssetManifest();
+
+    // Apply LINEAR filtering to portraits, backgrounds & icons, and register external spritesheet anims
+    finalizeManifestTextures(this, manifest);
+
+    // Wire optional external BGM / SFX overrides (automatic fallback to Web Audio synth)
+    soundEngine.configureManifestAudio(manifest.audio);
 
     // Register WebGL2 PostFX pipeline
     if (this.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
@@ -44,7 +73,7 @@ export class BootScene extends Phaser.Scene {
       }
     }
 
-    // Generate all procedural pixel-art atlases, backgrounds & animations
+    // Generate all procedural pixel-art atlases, backgrounds & animations (always available as fallback)
     generateAllSprites(this);
 
     // Global settings stored in registry

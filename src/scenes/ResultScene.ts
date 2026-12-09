@@ -7,6 +7,7 @@ import { createGothicPortraitFrame, hasPortraitTexture } from '../graphics/Portr
 import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
 import { coopManager } from '../net/CoopManager';
+import { getExternalBackgroundKey, hasExternalBackground } from '../assets/AssetManifest';
 
 interface ResultActionButton {
   rect: Phaser.GameObjects.Rectangle;
@@ -82,8 +83,12 @@ export class ResultScene extends Phaser.Scene {
 
     soundEngine.playBgm(victory ? 'victory' : 'title');
 
-    this.add.image(width / 2, 170, def.skyKey).setDisplaySize(width, 340);
-    this.add.rectangle(width / 2, height / 2, width, height, 0x0b040c, 0.8);
+    if (hasExternalBackground(this, stageId)) {
+      this.add.image(width / 2, height / 2, getExternalBackgroundKey(stageId)).setDisplaySize(width, height);
+    } else {
+      this.add.image(width / 2, 170, def.skyKey).setDisplaySize(width, 340);
+    }
+    this.add.rectangle(width / 2, height / 2, width, height, 0x0b040c, 0.78);
 
     const cls = CLASS_MAP[this.resultData.classId];
 

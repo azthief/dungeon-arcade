@@ -15,6 +15,7 @@ import {
   WorldSnapshot,
 } from './CoopProtocol';
 import { soundEngine } from '../audio/SoundEngine';
+import { resolveFighterSprite } from '../assets/AssetManifest';
 
 interface GuestPlayerPuppet {
   slot: number;
@@ -247,6 +248,20 @@ export class GuestWorldRenderer {
     }
   }
 
+  private resolveRemoteAnimKey(spriteTexKey: string, rawAnimKey?: string): string | null {
+    if (!rawAnimKey) return null;
+    if (rawAnimKey.startsWith(`${spriteTexKey}_`) && this.scene.anims.exists(rawAnimKey)) {
+      return rawAnimKey;
+    }
+    const lastUnderscore = rawAnimKey.lastIndexOf('_');
+    if (lastUnderscore > 0) {
+      const suffix = rawAnimKey.slice(lastUnderscore + 1);
+      const remapped = `${spriteTexKey}_${suffix}`;
+      if (this.scene.anims.exists(remapped)) return remapped;
+    }
+    return this.scene.anims.exists(rawAnimKey) ? rawAnimKey : null;
+  }
+
   public getPlayerVisualPos(slot: number): { x: number; groundY: number; z: number } | null {
     const p = this.players.get(slot);
     if (!p) return null;
@@ -258,7 +273,7 @@ export class GuestWorldRenderer {
     for (const ps of list) {
       seen.add(ps.slot);
       let puppet = this.players.get(ps.slot);
-      const texKey = `hero_${ps.classId}`;
+      const resolvedHero = resolveFighterSprite(this.scene, `hero_${ps.classId}`);
       if (!puppet || puppet.classId !== ps.classId) {
         if (puppet) {
           puppet.sprite.destroy();
@@ -267,7 +282,10 @@ export class GuestWorldRenderer {
         }
         const cls = CLASS_MAP[ps.classId] ?? CLASS_MAP.paladin;
         const shadow = this.scene.add.image(ps.x, ps.groundY, 'fx_shadow').setScale(1.05).setAlpha(0.75);
-        const sprite = this.scene.add.sprite(ps.x, ps.groundY - ps.z, texKey, 0).setOrigin(0.46, 0.92);
+        const sprite = this.scene.add
+          .sprite(ps.x, ps.groundY - ps.z, resolvedHero.textureKey, 0)
+          .setOrigin(resolvedHero.originX, resolvedHero.originY)
+          .setScale(resolvedHero.scale);
         const isMe = ps.slot === mySlot;
         const tagLabel = ps.slot === 0 ? `P1 ★` : `P${ps.slot + 1}`;
         const tagText = this.scene.add
@@ -307,9 +325,10 @@ export class GuestWorldRenderer {
       puppet.alive = ps.alive;
       puppet.knockdown = ps.knockdown;
 
-      if (ps.animKey && this.scene.anims.exists(ps.animKey)) {
-        if (puppet.sprite.anims.currentAnim?.key !== ps.animKey) {
-          puppet.sprite.play(ps.animKey, true);
+      const targetAnim = this.resolveRemoteAnimKey(puppet.sprite.texture.key, ps.animKey);
+      if (targetAnim && this.scene.anims.exists(targetAnim)) {
+        if (puppet.sprite.anims.currentAnim?.key !== targetAnim) {
+          puppet.sprite.play(targetAnim, true);
         }
       }
 
@@ -345,9 +364,12 @@ export class GuestWorldRenderer {
       seen.add(es.id);
       let puppet = this.enemies.get(es.id);
       if (!puppet) {
-        const tex = `enemy_${es.type}`;
+        const resolvedEnemy = resolveFighterSprite(this.scene, `enemy_${es.type}`);
         const shadow = this.scene.add.image(es.x, es.groundY, 'fx_shadow').setScale(1.0).setAlpha(0.75);
-        const sprite = this.scene.add.sprite(es.x, es.groundY - es.z, tex, 0).setOrigin(0.46, 0.92);
+        const sprite = this.scene.add
+          .sprite(es.x, es.groundY - es.z, resolvedEnemy.textureKey, 0)
+          .setOrigin(resolvedEnemy.originX, resolvedEnemy.originY)
+          .setScale(resolvedEnemy.scale);
         const barW = es.type === 'crimson_knight' || es.type === 'magma_spider' ? 54 : 48;
         const fillW = barW - 2;
         const hpBg = this.scene.add
@@ -381,9 +403,10 @@ export class GuestWorldRenderer {
       puppet.facing = es.facing;
       puppet.knockdown = es.knockdown;
 
-      if (es.animKey && this.scene.anims.exists(es.animKey)) {
-        if (puppet.sprite.anims.currentAnim?.key !== es.animKey) {
-          puppet.sprite.play(es.animKey, true);
+      const targetAnim = this.resolveRemoteAnimKey(puppet.sprite.texture.key, es.animKey);
+      if (targetAnim && this.scene.anims.exists(targetAnim)) {
+        if (puppet.sprite.anims.currentAnim?.key !== targetAnim) {
+          puppet.sprite.play(targetAnim, true);
         }
       }
       if (es.hitFlash) puppet.sprite.setTintFill(0xffffff);
@@ -417,14 +440,17 @@ export class GuestWorldRenderer {
       }
       return;
     }
-    const tex = `enemy_${bs.type}`;
+    const resolvedBoss = resolveFighterSprite(this.scene, `enemy_${bs.type}`);
     if (!this.boss || this.boss.type !== bs.type) {
       if (this.boss) {
         this.boss.sprite.destroy();
         this.boss.shadow.destroy();
       }
       const shadow = this.scene.add.image(bs.x, bs.groundY, 'fx_shadow').setScale(1.55).setAlpha(0.78);
-      const sprite = this.scene.add.sprite(bs.x, bs.groundY - bs.z, tex, 0).setOrigin(0.46, 0.92);
+      const sprite = this.scene.add
+        .sprite(bs.x, bs.groundY - bs.z, resolvedBoss.textureKey, 0)
+        .setOrigin(resolvedBoss.originX, resolvedBoss.originY)
+        .setScale(resolvedBoss.scale);
       this.boss = {
         type: bs.type,
         sprite,
@@ -443,9 +469,10 @@ export class GuestWorldRenderer {
     this.boss.targetGroundY = bs.groundY;
     this.boss.targetZ = bs.z;
     this.boss.facing = bs.facing;
-    if (bs.animKey && this.scene.anims.exists(bs.animKey)) {
-      if (this.boss.sprite.anims.currentAnim?.key !== bs.animKey) {
-        this.boss.sprite.play(bs.animKey, true);
+    const bossAnim = this.resolveRemoteAnimKey(this.boss.sprite.texture.key, bs.animKey);
+    if (bossAnim && this.scene.anims.exists(bossAnim)) {
+      if (this.boss.sprite.anims.currentAnim?.key !== bossAnim) {
+        this.boss.sprite.play(bossAnim, true);
       }
     }
     if (bs.hitFlash) this.boss.sprite.setTintFill(0xffffff);

@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { ClassId, RingItemId, RingSlotState, WeaponId } from '../types/game';
 import { getWeaponDisplayName, WEAPON_MAP } from '../data/weapons';
 import { soundEngine } from '../audio/SoundEngine';
+import { getIconRenderScale } from '../assets/AssetManifest';
 
 export type RingActivateResult =
   | { kind: 'item'; itemId: RingItemId; slot: RingSlotState }
@@ -14,6 +15,7 @@ export class RingMenuUI {
   private slotNodes: Array<{
     bg: Phaser.GameObjects.Arc;
     icon: Phaser.GameObjects.Image;
+    iconBaseScale: number;
     countText: Phaser.GameObjects.Text;
   }> = [];
   private labelBg: Phaser.GameObjects.Rectangle;
@@ -120,7 +122,8 @@ export class RingMenuUI {
       const bg = this.scene.add
         .circle(0, 0, 21, isWeapon ? 0x1e1329 : 0x1a0e1d, 0.93)
         .setStrokeStyle(2, isWeapon ? slot.tint : 0x7e5468);
-      const icon = this.scene.add.image(0, -2, slot.iconKey).setScale(0.95);
+      const resolvedIcon = getIconRenderScale(this.scene, slot.iconKey, 29, 0.95);
+      const icon = this.scene.add.image(0, -2, resolvedIcon.key).setScale(resolvedIcon.scale);
       const countText = this.scene.add
         .text(13, 12, '', {
           fontSize: '11px',
@@ -131,7 +134,7 @@ export class RingMenuUI {
         })
         .setOrigin(0.5);
       this.container.add([bg, icon, countText]);
-      this.slotNodes.push({ bg, icon, countText });
+      this.slotNodes.push({ bg, icon, iconBaseScale: resolvedIcon.scale, countText });
     });
 
     // Keep label box on top of slot nodes
@@ -320,7 +323,7 @@ export class RingMenuUI {
       const fillColor = isSelected ? 0x3b182a : isWeapon ? 0x20122e : 0x190e1c;
       node.bg.setStrokeStyle(isSelected ? 3 : slot.equipped ? 2.2 : 1.5, borderColor);
       node.bg.setFillStyle(fillColor, 0.95);
-      node.icon.setPosition(sx, sy - 2).setScale(isSelected ? 1.15 : 0.88);
+      node.icon.setPosition(sx, sy - 2).setScale(node.iconBaseScale * (isSelected ? 1.18 : 0.9));
       node.countText.setPosition(sx + 14, sy + 13);
     }
   }

@@ -1,0 +1,295 @@
+{
+  "$schema": "citadel-of-the-blood-eclipse-asset-manifest-v1",
+  "version": 1,
+  "description": "외부 에셋 오버라이드 매니페스트. enabled: true로 지정된 파일만 로드되며, 파일이 없거나 로드에 실패하면 내장 프로시저럴 그래픽·사운드·3D 오프닝으로 자동 폴백됩니다.",
+  "portraits": {
+    "paladin": {
+      "enabled": true,
+      "path": "assets/portraits/paladin.png"
+    },
+    "mercenary": {
+      "enabled": true,
+      "path": "assets/portraits/mercenary.png"
+    },
+    "witchhunter": {
+      "enabled": true,
+      "path": "assets/portraits/witchhunter.png"
+    },
+    "cleric": {
+      "enabled": true,
+      "path": "assets/portraits/cleric.png"
+    }
+  },
+  "backgrounds": {
+    "stage1": {
+      "enabled": true,
+      "path": "assets/backgrounds/bg_stage1.png",
+      "parallaxFactor": 0.14,
+      "overlayAlpha": 0.18,
+      "floorOverlayAlpha": 0
+    },
+    "stage2a": {
+      "enabled": true,
+      "path": "assets/backgrounds/bg_stage2a.png",
+      "parallaxFactor": 0.14,
+      "overlayAlpha": 0.18,
+      "floorOverlayAlpha": 0
+    },
+    "stage2b": {
+      "enabled": true,
+      "path": "assets/backgrounds/bg_stage2b.png",
+      "parallaxFactor": 0.14,
+      "overlayAlpha": 0.18,
+      "floorOverlayAlpha": 0
+    },
+    "stage3": {
+      "enabled": true,
+      "path": "assets/backgrounds/bg_stage3.png",
+      "parallaxFactor": 0.14,
+      "overlayAlpha": 0.18,
+      "floorOverlayAlpha": 0
+    },
+    "stage4": {
+      "enabled": true,
+      "path": "assets/backgrounds/bg_stage4.png",
+      "parallaxFactor": 0.14,
+      "overlayAlpha": 0.18,
+      "floorOverlayAlpha": 0
+    },
+    "ending_dawn": {
+      "enabled": true,
+      "path": "assets/backgrounds/bg_ending_dawn.png",
+      "overlayAlpha": 0.36
+    }
+  },
+  "icons": {
+    "iron_default": {
+      "enabled": true,
+      "path": "assets/icons/iron_default.png"
+    },
+    "crimson_flame": {
+      "enabled": true,
+      "path": "assets/icons/crimson_flame.png"
+    },
+    "silver_storm": {
+      "enabled": true,
+      "path": "assets/icons/silver_storm.png"
+    },
+    "eclipse_relic": {
+      "enabled": true,
+      "path": "assets/icons/eclipse_relic.png"
+    },
+    "dagger": {
+      "enabled": true,
+      "path": "assets/icons/dagger.png"
+    },
+    "holy_water": {
+      "enabled": true,
+      "path": "assets/icons/holy_water.png"
+    },
+    "potion": {
+      "enabled": true,
+      "path": "assets/icons/potion.png"
+    },
+    "magic_scroll": {
+      "enabled": true,
+      "path": "assets/icons/magic_scroll.png"
+    }
+  },
+  "sprites": {
+    "hero_paladin": {
+      "enabled": false,
+      "path": "assets/sprites/hero_paladin.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST",
+      "scale": 1.0,
+      "animations": {
+        "idle": { "frames": [0, 1], "frameRate": 4, "repeat": -1 },
+        "walk": { "frames": [2, 3, 4, 5], "frameRate": 9, "repeat": -1 },
+        "attack1": { "frames": [6, 7], "frameRate": 14, "repeat": 0 },
+        "attack2": { "frames": [8, 9], "frameRate": 14, "repeat": 0 },
+        "attack3": { "frames": [10, 11], "frameRate": 12, "repeat": 0 },
+        "jump": { "frames": [12], "frameRate": 1, "repeat": 0 },
+        "guard": { "frames": [13], "frameRate": 1, "repeat": 0 },
+        "hurt": { "frames": [14], "frameRate": 1, "repeat": 0 },
+        "magic": { "frames": [15], "frameRate": 1, "repeat": 0 },
+        "slide": { "frames": [16], "frameRate": 1, "repeat": 0 },
+        "backhop": { "frames": [17], "frameRate": 1, "repeat": 0 }
+      }
+    },
+    "hero_mercenary": {
+      "enabled": false,
+      "path": "assets/sprites/hero_mercenary.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST",
+      "scale": 1.0
+    },
+    "hero_witchhunter": {
+      "enabled": false,
+      "path": "assets/sprites/hero_witchhunter.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST",
+      "scale": 1.0
+    },
+    "hero_cleric": {
+      "enabled": false,
+      "path": "assets/sprites/hero_cleric.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST",
+      "scale": 1.0
+    },
+    "enemy_skeleton": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_skeleton.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST"
+    },
+    "enemy_cultist": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_cultist.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST"
+    },
+    "enemy_wraith": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_wraith.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST"
+    },
+    "enemy_ghoul": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_ghoul.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST"
+    },
+    "enemy_crimson_knight": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_crimson_knight.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST"
+    },
+    "enemy_hellhound": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_hellhound.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST"
+    },
+    "enemy_blood_bat": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_blood_bat.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST"
+    },
+    "enemy_magma_spider": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_magma_spider.png",
+      "frameWidth": 112,
+      "frameHeight": 112,
+      "filter": "NEAREST"
+    },
+    "enemy_malakor": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_malakor.png",
+      "frameWidth": 168,
+      "frameHeight": 168,
+      "filter": "NEAREST"
+    },
+    "enemy_ossian": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_ossian.png",
+      "frameWidth": 168,
+      "frameHeight": 168,
+      "filter": "NEAREST"
+    },
+    "enemy_carmilla": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_carmilla.png",
+      "frameWidth": 168,
+      "frameHeight": 168,
+      "filter": "NEAREST"
+    },
+    "enemy_ignis": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_ignis.png",
+      "frameWidth": 168,
+      "frameHeight": 168,
+      "filter": "NEAREST"
+    },
+    "enemy_ashvael": {
+      "enabled": false,
+      "path": "assets/sprites/enemy_ashvael.png",
+      "frameWidth": 168,
+      "frameHeight": 168,
+      "filter": "NEAREST"
+    }
+  },
+  "audio": {
+    "bgm": {
+      "title": { "enabled": false, "path": "assets/audio/bgm/title.ogg", "volume": 0.65, "loop": true },
+      "stage": { "enabled": false, "path": "assets/audio/bgm/stage1.ogg", "volume": 0.65, "loop": true },
+      "boss": { "enabled": false, "path": "assets/audio/bgm/boss1.ogg", "volume": 0.72, "loop": true },
+      "stage2a": { "enabled": false, "path": "assets/audio/bgm/stage2a.ogg", "volume": 0.65, "loop": true },
+      "boss2a": { "enabled": false, "path": "assets/audio/bgm/boss2a.ogg", "volume": 0.72, "loop": true },
+      "stage2b": { "enabled": false, "path": "assets/audio/bgm/stage2b.ogg", "volume": 0.65, "loop": true },
+      "boss2b": { "enabled": false, "path": "assets/audio/bgm/boss2b.ogg", "volume": 0.72, "loop": true },
+      "stage3": { "enabled": false, "path": "assets/audio/bgm/stage3.ogg", "volume": 0.65, "loop": true },
+      "boss3": { "enabled": false, "path": "assets/audio/bgm/boss3.ogg", "volume": 0.72, "loop": true },
+      "stage4": { "enabled": false, "path": "assets/audio/bgm/stage4.ogg", "volume": 0.68, "loop": true },
+      "boss4": { "enabled": false, "path": "assets/audio/bgm/boss4.ogg", "volume": 0.75, "loop": true },
+      "shop": { "enabled": false, "path": "assets/audio/bgm/shop.ogg", "volume": 0.6, "loop": true },
+      "secret": { "enabled": false, "path": "assets/audio/bgm/secret.ogg", "volume": 0.65, "loop": true },
+      "victory": { "enabled": false, "path": "assets/audio/bgm/victory.ogg", "volume": 0.7, "loop": false },
+      "ending": { "enabled": false, "path": "assets/audio/bgm/ending.ogg", "volume": 0.68, "loop": true }
+    },
+    "sfx": {
+      "swing": { "enabled": false, "path": "assets/audio/sfx/swing.ogg", "volume": 0.8 },
+      "hit": { "enabled": false, "path": "assets/audio/sfx/hit.ogg", "volume": 0.85 },
+      "hit_heavy": { "enabled": false, "path": "assets/audio/sfx/hit_heavy.ogg", "volume": 0.9 },
+      "guard": { "enabled": false, "path": "assets/audio/sfx/guard.ogg", "volume": 0.8 },
+      "parry": { "enabled": false, "path": "assets/audio/sfx/parry.ogg", "volume": 0.88 },
+      "jump": { "enabled": false, "path": "assets/audio/sfx/jump.ogg", "volume": 0.75 },
+      "dash": { "enabled": false, "path": "assets/audio/sfx/dash.ogg", "volume": 0.75 },
+      "slide": { "enabled": false, "path": "assets/audio/sfx/slide.ogg", "volume": 0.8 },
+      "backhop": { "enabled": false, "path": "assets/audio/sfx/backhop.ogg", "volume": 0.75 },
+      "magic": { "enabled": false, "path": "assets/audio/sfx/magic.ogg", "volume": 0.85 },
+      "mega_crash": { "enabled": false, "path": "assets/audio/sfx/mega_crash.ogg", "volume": 0.92 },
+      "lightning": { "enabled": false, "path": "assets/audio/sfx/lightning.ogg", "volume": 0.85 },
+      "holy_water": { "enabled": false, "path": "assets/audio/sfx/holy_water.ogg", "volume": 0.85 },
+      "heal": { "enabled": false, "path": "assets/audio/sfx/heal.ogg", "volume": 0.8 },
+      "pickup": { "enabled": false, "path": "assets/audio/sfx/pickup.ogg", "volume": 0.75 },
+      "menu_tick": { "enabled": false, "path": "assets/audio/sfx/menu_tick.ogg", "volume": 0.7 },
+      "menu_open": { "enabled": false, "path": "assets/audio/sfx/menu_open.ogg", "volume": 0.75 },
+      "boss_slam": { "enabled": false, "path": "assets/audio/sfx/boss_slam.ogg", "volume": 0.92 },
+      "boss_roar": { "enabled": false, "path": "assets/audio/sfx/boss_roar.ogg", "volume": 0.9 },
+      "go_chime": { "enabled": false, "path": "assets/audio/sfx/go_chime.ogg", "volume": 0.8 },
+      "coin_buy": { "enabled": false, "path": "assets/audio/sfx/coin_buy.ogg", "volume": 0.8 },
+      "trap_telegraph": { "enabled": false, "path": "assets/audio/sfx/trap_telegraph.ogg", "volume": 0.75 },
+      "trap_trigger": { "enabled": false, "path": "assets/audio/sfx/trap_trigger.ogg", "volume": 0.85 },
+      "teleport": { "enabled": false, "path": "assets/audio/sfx/teleport.ogg", "volume": 0.8 },
+      "door_enter": { "enabled": false, "path": "assets/audio/sfx/door_enter.ogg", "volume": 0.85 },
+      "stun_strike": { "enabled": false, "path": "assets/audio/sfx/stun_strike.ogg", "volume": 0.88 },
+      "rising_launcher": { "enabled": false, "path": "assets/audio/sfx/rising_launcher.ogg", "volume": 0.85 },
+      "weapon_equip": { "enabled": false, "path": "assets/audio/sfx/weapon_equip.ogg", "volume": 0.8 },
+      "treasure_fanfare": { "enabled": false, "path": "assets/audio/sfx/treasure_fanfare.ogg", "volume": 0.85 }
+    }
+  },
+  "videos": {
+    "opening": {
+      "enabled": false,
+      "path": "assets/videos/opening.mp4",
+      "fallbackPath": "assets/videos/opening.webm",
+      "volume": 0.85
+    }
+  }
+}

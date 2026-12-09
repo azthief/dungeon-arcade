@@ -4,6 +4,7 @@ import { STAGE_DEFS } from '../data/stages';
 import { ClassId, StageId } from '../types/game';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
+import { getExternalBackgroundKey, hasExternalBackground } from '../assets/AssetManifest';
 import { coopManager } from '../net/CoopManager';
 import { resolveDefaultRelayUrl, RoomState } from '../net/CoopProtocol';
 
@@ -69,9 +70,13 @@ export class LobbyScene extends Phaser.Scene {
       }
     }
 
-    this.add.image(width / 2, 170, 'bg_sky').setDisplaySize(width, 340);
-    this.add.tileSprite(width / 2, 170, width, 340, 'bg_far_arches').setAlpha(0.75);
-    this.add.tileSprite(width / 2, 430, width, 220, 'bg_floor').setAlpha(0.85);
+    if (hasExternalBackground(this, 'stage1')) {
+      this.add.image(width / 2, height / 2, getExternalBackgroundKey('stage1')).setDisplaySize(width, height);
+    } else {
+      this.add.image(width / 2, 170, 'bg_sky').setDisplaySize(width, 340);
+      this.add.tileSprite(width / 2, 170, width, 340, 'bg_far_arches').setAlpha(0.75);
+      this.add.tileSprite(width / 2, 430, width, 220, 'bg_floor').setAlpha(0.85);
+    }
     this.add.rectangle(width / 2, height / 2, width, height, 0x09040d, 0.62);
     this.add.sprite(115, 180, 'fx_torch').play('torch_burn').setScale(1.1);
     this.add.sprite(width - 115, 180, 'fx_torch').play('torch_burn').setScale(1.1);

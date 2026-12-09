@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { RingItemId, WeaponId } from '../types/game';
 import { WEAPON_MAP } from '../data/weapons';
+import { applyIconToImage, getIconRenderScale } from '../assets/AssetManifest';
 
 export interface QuickslotBarCallbacks {
   onQuickItem: (itemId: RingItemId) => void;
@@ -32,10 +33,12 @@ const QUICK_ITEMS: Array<{ keyNum: 1 | 2 | 3 | 4; itemId: RingItemId; shortKo: s
  * overlaps #arcade-footer or the bottom-center Boss HP bar.
  */
 export class QuickslotBarUI {
+  private scene: Phaser.Scene;
   private container: Phaser.GameObjects.Container;
   private nodes: QuickslotNode[] = [];
 
   constructor(scene: Phaser.Scene, centerX: number, topY: number, callbacks: QuickslotBarCallbacks) {
+    this.scene = scene;
     this.container = scene.add.container(0, 0).setScrollFactor(0).setDepth(6004);
 
     const slotW = 55;
@@ -63,7 +66,8 @@ export class QuickslotBarUI {
         })
         .setOrigin(0, 0);
 
-      const icon = scene.add.image(sx + 1, cy - 3, def.iconKey).setScale(0.72);
+      const resolvedDefIcon = getIconRenderScale(scene, def.iconKey, 23, 0.72);
+      const icon = scene.add.image(sx + 1, cy - 3, resolvedDefIcon.key).setScale(resolvedDefIcon.scale);
 
       const label = scene.add
         .text(sx - slotW / 2 + 4, cy + slotH / 2 - 2, def.shortKo, {
@@ -113,7 +117,8 @@ export class QuickslotBarUI {
       })
       .setOrigin(0, 0);
 
-    const wIcon = scene.add.image(wx + 1, cy - 3, WEAPON_MAP.iron_default.iconKey).setScale(0.7);
+    const resolvedWIcon = getIconRenderScale(scene, WEAPON_MAP.iron_default.iconKey, 23, 0.7);
+    const wIcon = scene.add.image(wx + 1, cy - 3, resolvedWIcon.key).setScale(resolvedWIcon.scale);
     const wLabel = scene.add
       .text(wx - slotW / 2 + 4, cy + slotH / 2 - 2, '무기', {
         fontSize: '8.5px',
@@ -158,9 +163,7 @@ export class QuickslotBarUI {
     for (const node of this.nodes) {
       if (node.isWeapon) {
         const wDef = WEAPON_MAP[equippedWeaponId] ?? WEAPON_MAP.iron_default;
-        if (node.icon.texture.key !== wDef.iconKey) {
-          node.icon.setTexture(wDef.iconKey);
-        }
+        applyIconToImage(this.scene, node.icon, wDef.iconKey, 23, 0.7);
         node.countTxt.setText(ownedWeaponCount > 1 ? `↻${ownedWeaponCount}` : '1');
         node.countTxt.setColor(ownedWeaponCount > 1 ? '#7effa8' : '#8a829c');
         node.icon.setAlpha(1);

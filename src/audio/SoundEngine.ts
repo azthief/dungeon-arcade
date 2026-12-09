@@ -1,3 +1,6 @@
+import type { AudioManifestSection, SfxId } from '../assets/AssetManifest';
+import { resolvePublicAssetUrl } from '../assets/AssetManifest';
+
 export type BgmTrack =
   | 'none'
   | 'title'
@@ -16,6 +19,17 @@ export type BgmTrack =
   | 'victory'
   | 'ending';
 
+interface ExternalBgmConfig {
+  url: string;
+  volume: number;
+  loop: boolean;
+}
+
+interface ExternalSfxConfig {
+  url: string;
+  volume: number;
+}
+
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -25,6 +39,130 @@ class SoundEngine {
   private currentTrack: BgmTrack = 'none';
   private stepTimer: number | null = null;
   private stepIndex = 0;
+
+  // External audio override state (automatic silent fallback to Web Audio synth on error)
+  private externalBgmConfigs = new Map<Exclude<BgmTrack, 'none'>, ExternalBgmConfig>();
+  private failedBgmTracks = new Set<Exclude<BgmTrack, 'none'>>();
+  private activeExternalBgm: HTMLAudioElement | null = null;
+  private activeExternalBgmVolume = 0.65;
+  private externalBgmPendingUnlock = false;
+
+  private externalSfxConfigs = new Map<SfxId, ExternalSfxConfig>();
+  private externalSfxBuffers = new Map<SfxId, AudioBuffer>();
+  private externalSfxRawBytes = new Map<SfxId, ArrayBuffer>();
+  private loadingSfx = new Set<SfxId>();
+  private failedSfx = new Set<SfxId>();
+
+  /**
+   * Registers optional external BGM & SFX overrides from public/assets/manifest.json.
+   * Disabled entries are ignored; missing/corrupt files silently fall back to built-in synth.
+   */
+  public configureManifestAudio(audio?: AudioManifestSection): void {
+    this.externalBgmConfigs.clear();
+    this.failedBgmTracks.clear();
+    this.externalSfxConfigs.clear();
+    this.externalSfxBuffers.clear();
+    this.externalSfxRawBytes.clear();
+    this.loadingSfx.clear();
+    this.failedSfx.clear();
+
+    if (!audio) return;
+
+    if (audio.bgm) {
+      for (const [track, entry] of Object.entries(audio.bgm)) {
+        if (!entry?.enabled || !entry.path?.trim()) continue;
+        this.externalBgmConfigs.set(track as Exclude<BgmTrack, 'none'>, {
+          url: resolvePublicAssetUrl(entry.path),
+          volume: Math.max(0, Math.min(1, entry.volume ?? 0.65)),
+          loop: entry.loop ?? track !== 'victory',
+        });
+      }
+    }
+
+    if (audio.sfx) {
+      for (const [sfxKey, entry] of Object.entries(audio.sfx)) {
+        if (!entry?.enabled || !entry.path?.trim()) continue;
+        const id = sfxKey as SfxId;
+        this.externalSfxConfigs.set(id, {
+          url: resolvePublicAssetUrl(entry.path),
+          volume: Math.max(0, Math.min(1, entry.volume ?? 0.8)),
+        });
+        this.preloadExternalSfx(id);
+      }
+    }
+  }
+
+  private preloadExternalSfx(id: SfxId): void {
+    const cfg = this.externalSfxConfigs.get(id);
+    if (!cfg || this.loadingSfx.has(id) || this.failedSfx.has(id) || this.externalSfxBuffers.has(id)) {
+      return;
+    }
+    this.loadingSfx.add(id);
+    fetch(cfg.url)
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.arrayBuffer();
+      })
+      .then((buf) => {
+        this.externalSfxRawBytes.set(id, buf);
+        this.tryDecodeCachedSfx(id);
+      })
+      .catch(() => {
+        this.failedSfx.add(id);
+      })
+      .finally(() => {
+        this.loadingSfx.delete(id);
+      });
+  }
+
+  private tryDecodeCachedSfx(id: SfxId): void {
+    if (!this.ctx || this.externalSfxBuffers.has(id) || this.failedSfx.has(id)) return;
+    const raw = this.externalSfxRawBytes.get(id);
+    if (!raw) return;
+    this.externalSfxRawBytes.delete(id);
+    // Pass a copy because decodeAudioData detaches the ArrayBuffer
+    this.ctx
+      .decodeAudioData(raw.slice(0))
+      .then((decoded) => {
+        this.externalSfxBuffers.set(id, decoded);
+      })
+      .catch(() => {
+        this.failedSfx.add(id);
+      });
+  }
+
+  private tryPlayExternalSfx(id: SfxId, playbackRate = 1.0): boolean {
+    const cfg = this.externalSfxConfigs.get(id);
+    if (!cfg || this.failedSfx.has(id)) return false;
+    this.unlock();
+    if (!this.ctx || !this.sfxGain) return false;
+    if (this.muted) return true;
+
+    const buffer = this.externalSfxBuffers.get(id);
+    if (!buffer) {
+      if (this.externalSfxRawBytes.has(id)) {
+        this.tryDecodeCachedSfx(id);
+      } else {
+        this.preloadExternalSfx(id);
+      }
+      return false;
+    }
+
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.value = Math.max(0.5, Math.min(2.0, playbackRate));
+      const gain = this.ctx.createGain();
+      gain.gain.value = cfg.volume;
+      src.connect(gain);
+      gain.connect(this.sfxGain);
+      src.start(this.ctx.currentTime);
+      return true;
+    } catch {
+      this.failedSfx.add(id);
+      return false;
+    }
+  }
 
   public unlock(): void {
     if (!this.ctx) {
@@ -40,9 +178,20 @@ class SoundEngine {
       this.bgmGain.connect(this.masterGain);
       this.sfxGain.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
+
+      // Decode any pre-fetched external SFX buffers now that AudioContext exists
+      for (const id of Array.from(this.externalSfxRawBytes.keys())) {
+        this.tryDecodeCachedSfx(id);
+      }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
+    }
+    if (this.externalBgmPendingUnlock && this.activeExternalBgm && !this.muted) {
+      this.externalBgmPendingUnlock = false;
+      this.activeExternalBgm.play().catch(() => {
+        this.externalBgmPendingUnlock = true;
+      });
     }
   }
 
@@ -63,15 +212,64 @@ class SoundEngine {
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.02);
     }
+    if (this.activeExternalBgm) {
+      this.activeExternalBgm.muted = this.muted;
+      this.activeExternalBgm.volume = this.muted ? 0 : this.activeExternalBgmVolume * 0.72;
+    }
     return this.muted;
   }
 
   public playBgm(track: BgmTrack): void {
-    if (this.currentTrack === track && this.stepTimer !== null) return;
+    if (this.currentTrack === track && (this.stepTimer !== null || this.activeExternalBgm !== null)) return;
     this.stopBgm();
     this.currentTrack = track;
     if (track === 'none') return;
     this.unlock();
+
+    // Try manifest external BGM file first; silently fall back to Web Audio synth on failure
+    const extCfg = this.externalBgmConfigs.get(track);
+    if (extCfg && !this.failedBgmTracks.has(track)) {
+      const audio = new Audio(extCfg.url);
+      audio.loop = extCfg.loop;
+      audio.preload = 'auto';
+      audio.muted = this.muted;
+      audio.volume = this.muted ? 0 : extCfg.volume * 0.72;
+      this.activeExternalBgm = audio;
+      this.activeExternalBgmVolume = extCfg.volume;
+      this.externalBgmPendingUnlock = false;
+
+      const fallbackToSynth = () => {
+        if (this.activeExternalBgm !== audio) return;
+        this.failedBgmTracks.add(track);
+        this.activeExternalBgm = null;
+        this.externalBgmPendingUnlock = false;
+        audio.pause();
+        audio.src = '';
+        if (this.currentTrack === track && this.stepTimer === null) {
+          this.startSynthBgm(track);
+        }
+      };
+
+      audio.addEventListener('error', fallbackToSynth, { once: true });
+      const playPromise = audio.play();
+      if (playPromise) {
+        playPromise.catch((err: unknown) => {
+          const name = (err as { name?: string })?.name;
+          if (name === 'NotAllowedError') {
+            // Autoplay blocked before gesture; resume automatically on next unlock()
+            this.externalBgmPendingUnlock = true;
+          } else {
+            fallbackToSynth();
+          }
+        });
+      }
+      return;
+    }
+
+    this.startSynthBgm(track);
+  }
+
+  private startSynthBgm(track: Exclude<BgmTrack, 'none'>): void {
     this.stepIndex = 0;
 
     // Dark fantasy harmonic minor / phrygian arcade sequences (MIDI note numbers)
@@ -349,6 +547,13 @@ class SoundEngine {
       window.clearInterval(this.stepTimer);
       this.stepTimer = null;
     }
+    if (this.activeExternalBgm) {
+      this.activeExternalBgm.pause();
+      this.activeExternalBgm.currentTime = 0;
+      this.activeExternalBgm.src = '';
+      this.activeExternalBgm = null;
+    }
+    this.externalBgmPendingUnlock = false;
     this.currentTrack = 'none';
   }
 
@@ -464,6 +669,7 @@ class SoundEngine {
   // ==================== SFX ====================
 
   public playSwing(pitch = 1.0): void {
+    if (this.tryPlayExternalSfx('swing', pitch)) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -489,6 +695,8 @@ class SoundEngine {
   }
 
   public playHit(heavy = false): void {
+    if (heavy && this.tryPlayExternalSfx('hit_heavy')) return;
+    if (!heavy && this.tryPlayExternalSfx('hit')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -509,6 +717,8 @@ class SoundEngine {
   }
 
   public playGuard(parry = false): void {
+    if (parry && this.tryPlayExternalSfx('parry')) return;
+    if (!parry && this.tryPlayExternalSfx('guard')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -530,6 +740,7 @@ class SoundEngine {
   }
 
   public playJump(): void {
+    if (this.tryPlayExternalSfx('jump')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -547,10 +758,12 @@ class SoundEngine {
   }
 
   public playDash(): void {
+    if (this.tryPlayExternalSfx('dash')) return;
     this.playSwing(1.5);
   }
 
   public playSlide(): void {
+    if (this.tryPlayExternalSfx('slide')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -593,6 +806,7 @@ class SoundEngine {
   }
 
   public playBackhop(): void {
+    if (this.tryPlayExternalSfx('backhop')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -633,6 +847,7 @@ class SoundEngine {
   }
 
   public playMagic(): void {
+    if (this.tryPlayExternalSfx('magic')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -644,6 +859,7 @@ class SoundEngine {
   }
 
   public playMegaCrash(): void {
+    if (this.tryPlayExternalSfx('mega_crash')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -704,6 +920,7 @@ class SoundEngine {
   }
 
   public playLightning(): void {
+    if (this.tryPlayExternalSfx('lightning')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -722,6 +939,7 @@ class SoundEngine {
   }
 
   public playHolyWater(): void {
+    if (this.tryPlayExternalSfx('holy_water')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -731,6 +949,7 @@ class SoundEngine {
   }
 
   public playHeal(): void {
+    if (this.tryPlayExternalSfx('heal')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -741,6 +960,7 @@ class SoundEngine {
   }
 
   public playPickup(): void {
+    if (this.tryPlayExternalSfx('pickup')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -749,6 +969,7 @@ class SoundEngine {
   }
 
   public playMenuTick(): void {
+    if (this.tryPlayExternalSfx('menu_tick')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -756,6 +977,7 @@ class SoundEngine {
   }
 
   public playMenuOpen(): void {
+    if (this.tryPlayExternalSfx('menu_open')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -764,6 +986,7 @@ class SoundEngine {
   }
 
   public playBossSlam(): void {
+    if (this.tryPlayExternalSfx('boss_slam')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -783,6 +1006,7 @@ class SoundEngine {
   }
 
   public playBossRoar(): void {
+    if (this.tryPlayExternalSfx('boss_roar')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -807,6 +1031,7 @@ class SoundEngine {
   }
 
   public playGoChime(): void {
+    if (this.tryPlayExternalSfx('go_chime')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -817,6 +1042,7 @@ class SoundEngine {
   }
 
   public playCoinBuy(): void {
+    if (this.tryPlayExternalSfx('coin_buy')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -826,6 +1052,7 @@ class SoundEngine {
   }
 
   public playTrapTelegraph(): void {
+    if (this.tryPlayExternalSfx('trap_telegraph')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -834,6 +1061,7 @@ class SoundEngine {
   }
 
   public playTrapTrigger(): void {
+    if (this.tryPlayExternalSfx('trap_trigger')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -842,6 +1070,7 @@ class SoundEngine {
   }
 
   public playTeleport(): void {
+    if (this.tryPlayExternalSfx('teleport')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -859,6 +1088,7 @@ class SoundEngine {
   }
 
   public playDoorEnter(): void {
+    if (this.tryPlayExternalSfx('door_enter')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -880,6 +1110,7 @@ class SoundEngine {
   }
 
   public playStunStrike(): void {
+    if (this.tryPlayExternalSfx('stun_strike')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -902,6 +1133,7 @@ class SoundEngine {
   }
 
   public playRisingLauncher(): void {
+    if (this.tryPlayExternalSfx('rising_launcher')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -921,6 +1153,7 @@ class SoundEngine {
   }
 
   public playWeaponEquip(): void {
+    if (this.tryPlayExternalSfx('weapon_equip')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -931,6 +1164,7 @@ class SoundEngine {
   }
 
   public playTreasureFanfare(): void {
+    if (this.tryPlayExternalSfx('treasure_fanfare')) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;

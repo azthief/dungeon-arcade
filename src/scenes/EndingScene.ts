@@ -6,6 +6,12 @@ import { createGothicPortraitFrame, hasPortraitTexture } from '../graphics/Portr
 import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
 import { coopManager } from '../net/CoopManager';
+import {
+  getBackgroundConfig,
+  getExternalBackgroundKey,
+  hasExternalBackground,
+  resolveFighterSprite,
+} from '../assets/AssetManifest';
 
 interface ClassEpilogue {
   titleKo: string;
@@ -118,9 +124,22 @@ export class EndingScene extends Phaser.Scene {
     soundEngine.playBgm('ending');
     this.cameras.main.fadeIn(650, 255, 238, 198);
 
-    // Radiant Dawn Backdrop over the liberated Citadel
-    this.add.image(width / 2, height / 2, 'bg_dawn_sky').setDisplaySize(width, height);
-    this.add.rectangle(width / 2, height / 2, width, height, 0x0f0816, 0.48);
+    // Radiant Dawn Backdrop over the liberated Citadel (external 16:9 painting or procedural fallback)
+    if (hasExternalBackground(this, 'ending_dawn')) {
+      const extKey = getExternalBackgroundKey('ending_dawn');
+      const bgCfg = getBackgroundConfig('ending_dawn');
+      const texSrc = this.textures.get(extKey).source?.[0];
+      const srcW = Math.max(1, texSrc?.width ?? width);
+      const srcH = Math.max(1, texSrc?.height ?? height);
+      const coverScale = Math.max(width / srcW, height / srcH);
+      this.add
+        .image(width / 2, height / 2, extKey)
+        .setDisplaySize(Math.ceil(srcW * coverScale), Math.ceil(srcH * coverScale));
+      this.add.rectangle(width / 2, height / 2, width, height, 0x0f0816, bgCfg?.overlayAlpha ?? 0.36);
+    } else {
+      this.add.image(width / 2, height / 2, 'bg_dawn_sky').setDisplaySize(width, height);
+      this.add.rectangle(width / 2, height / 2, width, height, 0x0f0816, 0.48);
+    }
 
     // Rising golden dawn motes
     this.add.particles(0, 0, 'fx_soul_mote', {
@@ -166,6 +185,7 @@ export class EndingScene extends Phaser.Scene {
 
     // Left Hero Portrait + Mini Hero Sprite
     const portX = width / 2 - 332;
+    const resolvedHero = resolveFighterSprite(this, `hero_${cls.id}`);
     if (hasPortraitTexture(this, cls.id)) {
       createGothicPortraitFrame(this, {
         x: portX,
@@ -179,16 +199,20 @@ export class EndingScene extends Phaser.Scene {
         cornerSize: 6,
       });
       const mini = this.add
-        .sprite(portX + 46, epiY + 42, `hero_${cls.id}`, 0)
-        .setOrigin(0.46, 0.92)
-        .setScale(0.62);
-      mini.play(`hero_${cls.id}_magic`);
+        .sprite(portX + 46, epiY + 42, resolvedHero.textureKey, 0)
+        .setOrigin(resolvedHero.originX, resolvedHero.originY)
+        .setScale(0.62 * resolvedHero.scale);
+      if (this.anims.exists(`${resolvedHero.textureKey}_magic`)) {
+        mini.play(`${resolvedHero.textureKey}_magic`);
+      }
     } else {
       const hero = this.add
-        .sprite(portX, epiY + 26, `hero_${cls.id}`, 0)
-        .setOrigin(0.46, 0.92)
-        .setScale(1.25);
-      hero.play(`hero_${cls.id}_magic`);
+        .sprite(portX, epiY + 26, resolvedHero.textureKey, 0)
+        .setOrigin(resolvedHero.originX, resolvedHero.originY)
+        .setScale(1.25 * resolvedHero.scale);
+      if (this.anims.exists(`${resolvedHero.textureKey}_magic`)) {
+        hero.play(`${resolvedHero.textureKey}_magic`);
+      }
     }
     this.add
       .text(portX, epiY + 52, `${cls.nameKo}`, {

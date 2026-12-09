@@ -34,6 +34,13 @@ import { HolyFirePool, Projectile, ProjectileKind, SanctuaryZone } from '../enti
 import { DestructibleProp, FieldPickup } from '../entities/PropAndPickup';
 import { StageHazard } from '../entities/StageHazard';
 import { soundEngine } from '../audio/SoundEngine';
+import {
+  applyIconToImage,
+  getBackgroundConfig,
+  getExternalBackgroundKey,
+  getIconRenderScale,
+  hasExternalBackground,
+} from '../assets/AssetManifest';
 import { coopManager } from '../net/CoopManager';
 import {
   GuestActionPacket,
@@ -134,6 +141,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected strikeTasks: TelegraphStrikeTask[] = [];
 
   // Parallax layers
+  protected externalBgImage?: Phaser.GameObjects.Image;
+  protected externalBgPanRange = 0;
   protected farArches?: Phaser.GameObjects.TileSprite;
   protected midCathedral?: Phaser.GameObjects.TileSprite;
   protected floorTile?: Phaser.GameObjects.TileSprite;
@@ -146,6 +155,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected isSecretRoomScene = false;
   protected ownedWeapons: WeaponId[] = ['iron_default'];
   protected equippedWeaponId: WeaponId = 'iron_default';
+  protected weaponHudIcon?: Phaser.GameObjects.Image;
   protected weaponHudText!: Phaser.GameObjects.Text;
   protected stageHudLabel!: Phaser.GameObjects.Text;
 
@@ -758,23 +768,67 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const { width, height } = this.scale;
     soundEngine.playBgm(def.stageBgm);
 
-    this.add.image(width / 2, 165, def.skyKey).setScrollFactor(0).setDepth(-50);
+    this.externalBgImage = undefined;
+    this.externalBgPanRange = 0;
+    this.farArches = undefined;
+    this.midCathedral = undefined;
+    this.floorTile = undefined;
 
-    this.farArches = this.add
-      .tileSprite(width / 2, 165, width, 340, def.farKey)
-      .setScrollFactor(0)
-      .setDepth(-40)
-      .setAlpha(0.85);
+    if (hasExternalBackground(this, def.id)) {
+      const extKey = getExternalBackgroundKey(def.id);
+      const bgCfg = getBackgroundConfig(def.id);
+      const parallaxMargin = Phaser.Math.Clamp(bgCfg?.parallaxFactor ?? 0.14, 0, 0.35);
+      const texSrc = this.textures.get(extKey).source?.[0];
+      const srcW = Math.max(1, texSrc?.width ?? width);
+      const srcH = Math.max(1, texSrc?.height ?? height);
+      const coverScale = Math.max(width / srcW, height / srcH) * (1 + parallaxMargin);
+      const dispW = Math.ceil(srcW * coverScale);
+      const dispH = Math.ceil(srcH * coverScale);
 
-    this.midCathedral = this.add
-      .tileSprite(width / 2, 175, width, 340, def.midKey)
-      .setScrollFactor(0)
-      .setDepth(-30);
+      this.externalBgPanRange = Math.max(0, Math.floor((dispW - width) / 2));
+      this.externalBgImage = this.add
+        .image(width / 2 + this.externalBgPanRange, height / 2, extKey)
+        .setDisplaySize(dispW, dispH)
+        .setScrollFactor(0)
+        .setDepth(-50);
 
-    this.floorTile = this.add
-      .tileSprite(width / 2, 420, width, 240, def.floorKey)
-      .setScrollFactor(0)
-      .setDepth(-20);
+      // Atmospheric dark tone harmony overlay so sprites & combat VFX pop clearly
+      const overlayAlpha = Phaser.Math.Clamp(bgCfg?.overlayAlpha ?? 0.18, 0, 0.75);
+      if (overlayAlpha > 0) {
+        this.add
+          .rectangle(width / 2, height / 2, width, height, 0x09040e, overlayAlpha)
+          .setScrollFactor(0)
+          .setDepth(-28);
+      }
+
+      // Optional translucent scrolling floor texture below horizon (disabled by default for clean full-scene art)
+      const floorAlpha = Phaser.Math.Clamp(bgCfg?.floorOverlayAlpha ?? 0, 0, 0.85);
+      if (floorAlpha > 0) {
+        this.floorTile = this.add
+          .tileSprite(width / 2, 435, width, 210, def.floorKey)
+          .setScrollFactor(0)
+          .setDepth(-20)
+          .setAlpha(floorAlpha);
+      }
+    } else {
+      this.add.image(width / 2, 165, def.skyKey).setScrollFactor(0).setDepth(-50);
+
+      this.farArches = this.add
+        .tileSprite(width / 2, 165, width, 340, def.farKey)
+        .setScrollFactor(0)
+        .setDepth(-40)
+        .setAlpha(0.85);
+
+      this.midCathedral = this.add
+        .tileSprite(width / 2, 175, width, 340, def.midKey)
+        .setScrollFactor(0)
+        .setDepth(-30);
+
+      this.floorTile = this.add
+        .tileSprite(width / 2, 420, width, 240, def.floorKey)
+        .setScrollFactor(0)
+        .setDepth(-20);
+    }
 
     def.torches.forEach((t) => {
       const sp = this.add.sprite(t.x, t.y, def.torchTextureKey).play(def.torchAnimKey).setDepth(5);
@@ -782,6 +836,17 @@ export abstract class BaseStageScene extends Phaser.Scene {
     });
 
     this.buildAtmosphereParticles(width, height, def.atmosphere);
+  }
+
+  protected updateParallaxBackgrounds(scrollX: number): void {
+    if (this.externalBgImage) {
+      const maxScrollX = Math.max(1, this.stageDef.worldWidth - this.scale.width);
+      const progress = Phaser.Math.Clamp(scrollX / maxScrollX, 0, 1);
+      this.externalBgImage.setX(this.scale.width / 2 + this.externalBgPanRange - progress * this.externalBgPanRange * 2);
+    }
+    if (this.farArches) this.farArches.tilePositionX = scrollX * 0.22;
+    if (this.midCathedral) this.midCathedral.tilePositionX = scrollX * 0.55;
+    if (this.floorTile) this.floorTile.tilePositionX = scrollX;
   }
 
   protected buildStageEntities(): void {
@@ -1110,9 +1175,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(6002);
 
-    // Equipped Weapon & Unlocked Skills line
+    // Equipped Weapon icon + Unlocked Skills line
+    const initWeaponIcon = getIconRenderScale(this, WEAPON_MAP.iron_default.iconKey, 16, 0.52);
+    this.weaponHudIcon = this.add
+      .image(102, 90, initWeaponIcon.key)
+      .setScale(initWeaponIcon.scale)
+      .setScrollFactor(0)
+      .setDepth(6002);
+
     this.weaponHudText = this.add
-      .text(94, 84, '', {
+      .text(114, 84, '', {
         fontSize: '10.5px',
         fontStyle: 'bold',
         color: '#d8e4f0',
@@ -1513,7 +1585,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
           ? ` ★광전+${Math.round(this.player.getBloodRageBonusRatio() * 100)}%`
           : '';
     const skillStr = skillBadges.length > 0 ? ` [${skillBadges.join('·')}]` : '';
-    this.weaponHudText.setText(`무기: ${wName}${bonusStr}${passiveTag}${skillStr}`).setColor(
+    if (this.weaponHudIcon) {
+      applyIconToImage(this, this.weaponHudIcon, wDef.iconKey, 16, 0.52);
+    }
+    this.weaponHudText.setText(`${wName}${bonusStr}${passiveTag}${skillStr}`).setColor(
       this.player.isHolyEmpowered() ? '#ffe875' : wDef.rarityHex
     );
 
@@ -4167,9 +4242,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     );
     cam.scrollX += (targetScrollX - cam.scrollX) * Math.min(1, realDtSec * 6.5);
 
-    if (this.farArches) this.farArches.tilePositionX = cam.scrollX * 0.22;
-    if (this.midCathedral) this.midCathedral.tilePositionX = cam.scrollX * 0.55;
-    if (this.floorTile) this.floorTile.tilePositionX = cam.scrollX;
+    this.updateParallaxBackgrounds(cam.scrollX);
 
     const fx = getArcadePostFX(cam);
     if (fx) {
@@ -4518,9 +4591,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (this.latestGuestSnapshot) {
       const cam = this.cameras.main;
       cam.scrollX += (this.latestGuestSnapshot.cameraScrollX - cam.scrollX) * Math.min(1, realDtSec * 12);
-      if (this.farArches) this.farArches.tilePositionX = cam.scrollX * 0.22;
-      if (this.midCathedral) this.midCathedral.tilePositionX = cam.scrollX * 0.55;
-      if (this.floorTile) this.floorTile.tilePositionX = cam.scrollX;
+      this.updateParallaxBackgrounds(cam.scrollX);
 
       for (const h of this.latestGuestSnapshot.hazards) {
         const hz = this.hazards[h.idx];

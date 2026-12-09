@@ -10,6 +10,12 @@ import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
 import { coopManager } from '../net/CoopManager';
 import {
+  applyIconToImage,
+  getExternalBackgroundKey,
+  hasExternalBackground,
+  resolveFighterSprite,
+} from '../assets/AssetManifest';
+import {
   BranchVoteResult,
   decideStage2Branch,
   Stage2BranchId,
@@ -319,11 +325,21 @@ export class StageTransitionScene extends Phaser.Scene {
 
     soundEngine.playBgm('shop');
 
-    // Warm dark cathedral-waystation backdrop
-    this.add.image(width / 2, 170, 'bg_sky').setDisplaySize(width, 340);
-    this.add.tileSprite(width / 2, 170, width, 340, 'bg_far_arches').setAlpha(0.55);
-    this.add.tileSprite(width / 2, 430, width, 220, 'bg_floor').setAlpha(0.65);
-    this.add.rectangle(width / 2, height / 2, width, height, 0x0b0510, 0.72);
+    // Warm dark cathedral-waystation backdrop (external painting if loaded, else procedural)
+    const backdropSlot = hasExternalBackground(this, this.fromStageId)
+      ? this.fromStageId
+      : hasExternalBackground(this, 'stage1')
+        ? 'stage1'
+        : null;
+    if (backdropSlot) {
+      this.add.image(width / 2, height / 2, getExternalBackgroundKey(backdropSlot)).setDisplaySize(width, height);
+      this.add.rectangle(width / 2, height / 2, width, height, 0x0b0510, 0.72);
+    } else {
+      this.add.image(width / 2, 170, 'bg_sky').setDisplaySize(width, 340);
+      this.add.tileSprite(width / 2, 170, width, 340, 'bg_far_arches').setAlpha(0.55);
+      this.add.tileSprite(width / 2, 430, width, 220, 'bg_floor').setAlpha(0.65);
+      this.add.rectangle(width / 2, height / 2, width, height, 0x0b0510, 0.72);
+    }
     this.add.sprite(108, 175, 'fx_torch').play('torch_burn').setScale(1.0);
     this.add.sprite(width - 108, 175, 'fx_torch').play('torch_burn').setScale(1.0);
 
@@ -704,13 +720,25 @@ export class StageTransitionScene extends Phaser.Scene {
           }
         });
 
+      const previewSlot = isStage4 ? 'stage4' : 'stage3';
+      const previewKey = hasExternalBackground(this, previewSlot)
+        ? getExternalBackgroundKey(previewSlot)
+        : isStage4
+          ? 'bg_4_mid'
+          : 'bg_3_mid';
       const preview = this.add
-        .image(width / 2, cardY - 62, isStage4 ? 'bg_4_mid' : 'bg_3_mid')
+        .image(width / 2, cardY - 62, previewKey)
         .setDisplaySize(640, 102)
         .setAlpha(0.84);
-      const bossKey = isStage4 ? 'enemy_ashvael' : 'enemy_ignis';
-      const bossSp = this.add.sprite(width / 2 + 218, cardY - 12, bossKey, 0).setOrigin(0.5, 0.92).setScale(0.76);
-      bossSp.play(`${bossKey}_idle`);
+      const bossBaseKey = isStage4 ? 'enemy_ashvael' : 'enemy_ignis';
+      const resolvedBoss = resolveFighterSprite(this, bossBaseKey);
+      const bossSp = this.add
+        .sprite(width / 2 + 218, cardY - 12, resolvedBoss.textureKey, 0)
+        .setOrigin(0.5, 0.92)
+        .setScale(0.76 * resolvedBoss.scale);
+      if (this.anims.exists(`${resolvedBoss.textureKey}_idle`)) {
+        bossSp.play(`${resolvedBoss.textureKey}_idle`);
+      }
       const badge = this.add.text(
         width / 2 - 318,
         cardY - 118,
@@ -891,9 +919,18 @@ export class StageTransitionScene extends Phaser.Scene {
         }
       });
 
-    const aPreview = this.add.image(leftX, cardY - 62, 'bg_2a_mid').setDisplaySize(366, 98).setAlpha(0.75);
-    const aBoss = this.add.sprite(leftX + 106, cardY - 22, 'enemy_ossian', 0).setOrigin(0.5, 0.9).setScale(0.68);
-    aBoss.play('enemy_ossian_idle');
+    const aPreviewKey = hasExternalBackground(this, 'stage2a')
+      ? getExternalBackgroundKey('stage2a')
+      : 'bg_2a_mid';
+    const aPreview = this.add.image(leftX, cardY - 62, aPreviewKey).setDisplaySize(366, 98).setAlpha(0.82);
+    const resolvedOssian = resolveFighterSprite(this, 'enemy_ossian');
+    const aBoss = this.add
+      .sprite(leftX + 106, cardY - 22, resolvedOssian.textureKey, 0)
+      .setOrigin(0.5, 0.9)
+      .setScale(0.68 * resolvedOssian.scale);
+    if (this.anims.exists(`${resolvedOssian.textureKey}_idle`)) {
+      aBoss.play(`${resolvedOssian.textureKey}_idle`);
+    }
     const aBadge = this.add.text(leftX - 178, cardY - 118, '◀ LEFT ROUTE  ·  난이도 ★★☆', {
       fontSize: '11px',
       fontStyle: 'bold',
@@ -944,9 +981,18 @@ export class StageTransitionScene extends Phaser.Scene {
         }
       });
 
-    const bPreview = this.add.image(rightX, cardY - 62, 'bg_2b_mid').setDisplaySize(366, 98).setAlpha(0.8);
-    const bBoss = this.add.sprite(rightX + 106, cardY - 22, 'enemy_carmilla', 0).setOrigin(0.5, 0.9).setScale(0.68);
-    bBoss.play('enemy_carmilla_idle');
+    const bPreviewKey = hasExternalBackground(this, 'stage2b')
+      ? getExternalBackgroundKey('stage2b')
+      : 'bg_2b_mid';
+    const bPreview = this.add.image(rightX, cardY - 62, bPreviewKey).setDisplaySize(366, 98).setAlpha(0.84);
+    const resolvedCarmilla = resolveFighterSprite(this, 'enemy_carmilla');
+    const bBoss = this.add
+      .sprite(rightX + 106, cardY - 22, resolvedCarmilla.textureKey, 0)
+      .setOrigin(0.5, 0.9)
+      .setScale(0.68 * resolvedCarmilla.scale);
+    if (this.anims.exists(`${resolvedCarmilla.textureKey}_idle`)) {
+      bBoss.play(`${resolvedCarmilla.textureKey}_idle`);
+    }
     const bBadge = this.add.text(rightX - 178, cardY - 118, 'RIGHT ROUTE ▶  ·  난이도 ★★★', {
       fontSize: '11px',
       fontStyle: 'bold',
@@ -1303,7 +1349,7 @@ export class StageTransitionScene extends Phaser.Scene {
         ? `무기: ${getWeaponDisplayName(offer.weaponId, this.carryover.classId)}`
         : offer.titleKo;
 
-      node.icon.setTexture(offer.iconKey);
+      applyIconToImage(this, node.icon, offer.iconKey, 31, 0.95);
       node.iconBg.setStrokeStyle(1.5, offer.tint);
       const skillColorHex = offer.skillId
         ? getClassSkill(this.carryover.classId, offer.skillId).primaryHex

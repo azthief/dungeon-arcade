@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { STAGE1_CONFIG } from '../data/stage1';
+import { resolveFighterSprite } from '../assets/AssetManifest';
 
 export class Fighter {
   public scene: Phaser.Scene;
@@ -43,8 +44,9 @@ export class Fighter {
     maxHp: number,
     shadowScale = 1.0
   ) {
+    const resolved = resolveFighterSprite(scene, textureKey);
     this.scene = scene;
-    this.textureKey = textureKey;
+    this.textureKey = resolved.textureKey;
     this.x = x;
     this.groundY = groundY;
     this.maxHp = maxHp;
@@ -53,7 +55,10 @@ export class Fighter {
     this.shadowBaseScale = shadowScale;
 
     this.shadow = scene.add.image(x, groundY, 'fx_shadow').setScale(shadowScale).setAlpha(0.75);
-    this.sprite = scene.add.sprite(x, groundY, textureKey, 0).setOrigin(0.46, 0.92);
+    this.sprite = scene.add
+      .sprite(x, groundY, resolved.textureKey, 0)
+      .setOrigin(resolved.originX, resolved.originY)
+      .setScale(resolved.scale);
     this.syncVisuals();
   }
 

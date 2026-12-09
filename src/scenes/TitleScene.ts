@@ -9,6 +9,11 @@ import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
 import { triggerIntroReplay } from '../intro/introController';
 import { coopManager } from '../net/CoopManager';
+import {
+  getExternalBackgroundKey,
+  hasExternalBackground,
+  resolveFighterSprite,
+} from '../assets/AssetManifest';
 
 const START_STAGE_OPTIONS: Array<{ id: StageId | 'shop'; label: string; color: number; hex: string }> = [
   { id: 'stage1', label: 'ST 1 · 대성당', color: 0xf4c85d, hex: '#ffe29c' },
@@ -78,11 +83,16 @@ export class TitleScene extends Phaser.Scene {
       }
     }
 
-    // Background layers
-    this.add.image(width / 2, 170, 'bg_sky').setDisplaySize(width, 340);
-    this.add.tileSprite(width / 2, 170, width, 340, 'bg_far_arches').setAlpha(0.75);
-    this.add.tileSprite(width / 2, 430, width, 220, 'bg_floor').setAlpha(0.85);
-    this.add.rectangle(width / 2, height / 2, width, height, 0x0b050d, 0.42);
+    // Background layers (external Stage 1 painting if loaded, else procedural)
+    if (hasExternalBackground(this, 'stage1')) {
+      this.add.image(width / 2, height / 2, getExternalBackgroundKey('stage1')).setDisplaySize(width, height);
+      this.add.rectangle(width / 2, height / 2, width, height, 0x0b050d, 0.48);
+    } else {
+      this.add.image(width / 2, 170, 'bg_sky').setDisplaySize(width, 340);
+      this.add.tileSprite(width / 2, 170, width, 340, 'bg_far_arches').setAlpha(0.75);
+      this.add.tileSprite(width / 2, 430, width, 220, 'bg_floor').setAlpha(0.85);
+      this.add.rectangle(width / 2, height / 2, width, height, 0x0b050d, 0.42);
+    }
 
     // Flickering flanking torches
     this.add.sprite(135, 180, 'fx_torch').play('torch_burn').setScale(1.15);
@@ -199,6 +209,7 @@ export class TitleScene extends Phaser.Scene {
       let glow: Phaser.GameObjects.Ellipse;
       let sprite: Phaser.GameObjects.Sprite;
 
+      const resolvedHero = resolveFighterSprite(this, `hero_${cls.id}`);
       if (hasPortrait) {
         portraitHandle = createGothicPortraitFrame(this, {
           x: -34,
@@ -209,12 +220,20 @@ export class TitleScene extends Phaser.Scene {
           cornerSize: 6,
         });
         glow = this.add.ellipse(58, 16, 48, 14, cls.accentColor, 0.22);
-        sprite = this.add.sprite(56, 22, `hero_${cls.id}`, 0).setOrigin(0.46, 0.92).setScale(0.72);
+        sprite = this.add
+          .sprite(56, 22, resolvedHero.textureKey, 0)
+          .setOrigin(resolvedHero.originX, resolvedHero.originY)
+          .setScale(0.72 * resolvedHero.scale);
       } else {
         glow = this.add.ellipse(0, 10, 88, 28, cls.accentColor, 0.18);
-        sprite = this.add.sprite(0, 20, `hero_${cls.id}`, 0).setOrigin(0.46, 0.92).setScale(1.16);
+        sprite = this.add
+          .sprite(0, 20, resolvedHero.textureKey, 0)
+          .setOrigin(resolvedHero.originX, resolvedHero.originY)
+          .setScale(1.16 * resolvedHero.scale);
       }
-      sprite.play(`hero_${cls.id}_idle`);
+      if (this.anims.exists(`${resolvedHero.textureKey}_idle`)) {
+        sprite.play(`${resolvedHero.textureKey}_idle`);
+      }
 
       const nameKo = this.add
         .text(0, 42, cls.nameKo, {
@@ -497,17 +516,22 @@ export class TitleScene extends Phaser.Scene {
       this.cardContainers[i].setScale(active ? 1.04 : 0.97).setDepth(active ? 10 : 1);
       this.portraitHandles[i]?.setActiveStyle(active);
       this.spriteGlows[i]?.setFillStyle(c.accentColor, active ? 0.34 : 0.08);
+      const texKey = this.heroSprites[i].texture.key;
       if (active) {
         this.heroSprites[i].clearTint().setAlpha(1);
-        this.heroSprites[i].play(`hero_${c.id}_attack3`, false);
+        if (this.anims.exists(`${texKey}_attack3`)) {
+          this.heroSprites[i].play(`${texKey}_attack3`, false);
+        }
         this.heroSprites[i].once('animationcomplete', () => {
-          if (this.heroSprites[i]?.active) {
-            this.heroSprites[i].play(`hero_${c.id}_idle`, true);
+          if (this.heroSprites[i]?.active && this.anims.exists(`${texKey}_idle`)) {
+            this.heroSprites[i].play(`${texKey}_idle`, true);
           }
         });
       } else {
         this.heroSprites[i].setTint(0x7e768f).setAlpha(0.74);
-        this.heroSprites[i].play(`hero_${c.id}_idle`, true);
+        if (this.anims.exists(`${texKey}_idle`)) {
+          this.heroSprites[i].play(`${texKey}_idle`, true);
+        }
       }
     });
 
