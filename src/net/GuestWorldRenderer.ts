@@ -3,7 +3,13 @@ import { CLASS_MAP } from '../data/classes';
 import { WEAPON_MAP } from '../data/weapons';
 import { ProjectileKind } from '../entities/Projectile';
 import { TelegraphStrikeStyle } from '../entities/BossBase';
-import { computeSingleFrameMotion, FighterMotionAction } from '../entities/Fighter';
+import {
+  computeKnockdownPose,
+  computeSingleFrameMotion,
+  drawKnockdownStars,
+  FighterMotionAction,
+  KnockdownPhase,
+} from '../entities/Fighter';
 import { EnemySlashStyle } from '../entities/Enemy';
 import {
   NetBossState,
@@ -25,6 +31,7 @@ interface GuestPlayerPuppet {
   sprite: Phaser.GameObjects.Sprite;
   shadow: Phaser.GameObjects.Image;
   guardGfx: Phaser.GameObjects.Graphics;
+  kdFxGfx: Phaser.GameObjects.Graphics;
   tagText: Phaser.GameObjects.Text;
   baseScale: number;
   isSingleFrame: boolean;
@@ -49,7 +56,12 @@ interface GuestPlayerPuppet {
   facing: 1 | -1;
   alive: boolean;
   guarding: boolean;
+  invuln: boolean;
   knockdown: boolean;
+  kdPhase: KnockdownPhase;
+  kdDir: 1 | -1;
+  kdProg: number;
+  kdBounced: boolean;
 }
 
 interface GuestEnemyPuppet {
@@ -176,6 +188,7 @@ export interface GuestEventReplayHooks {
     scale?: number
   ) => void;
   onBanner: (text: string, color: string, dur: number) => void;
+  onGoldFly?: (x: number, y: number, amount: number, slot: number) => void;
 }
 
 /**
@@ -368,16 +381,40 @@ export class GuestWorldRenderer {
       }
       p.estVz = (p.z - prevZ) / Math.max(0.008, dtSec);
       const speedPx = Math.hypot(p.x - prevX, p.groundY - prevY) / Math.max(0.008, dtSec);
-      if (p.wasAirborne && p.z <= 1.5 && p.alive && !p.knockdown) {
-        p.landingSquashTimer = 155;
-        this.spawnPuppetLandingDust(p.x, p.groundY);
+      if (p.wasAirborne && p.z <= 1.5) {
+        if (p.kdPhase === 'launch') {
+          this.spawnPuppetLandingDust(p.x, p.groundY);
+        } else if (p.alive && !p.knockdown && p.kdPhase === 'none') {
+          p.landingSquashTimer = 155;
+          this.spawnPuppetLandingDust(p.x, p.groundY);
+        }
       }
       p.wasAirborne = p.z > 6;
       if (p.landingSquashTimer > 0) p.landingSquashTimer = Math.max(0, p.landingSquashTimer - dtMs);
       p.motionProg = Math.min(1, p.motionProg + dtSec * 3.4);
+      if (p.kdPhase === 'launch' && !p.kdBounced) {
+        p.kdProg = Math.min(1, p.kdProg + dtSec * 3.6);
+      } else if (p.kdPhase === 'getup') {
+        p.kdProg = Math.min(1, p.kdProg + dtSec * 3.2);
+      }
+
+      const effectiveKdPhase: KnockdownPhase =
+        p.kdPhase !== 'none' ? p.kdPhase : !p.alive ? 'down' : p.knockdown ? 'down' : 'none';
 
       p.sprite.setFlipX(p.facing !== p.defaultFacing);
-      if (p.isSingleFrame) {
+      if (effectiveKdPhase !== 'none') {
+        const kdOut = computeKnockdownPose({
+          phase: effectiveKdPhase,
+          dir: p.kdDir,
+          baseScale: p.baseScale,
+          progress: p.kdProg,
+          bounced: p.kdBounced,
+          z: p.z,
+        });
+        p.sprite.setPosition(Math.round(p.x + kdOut.offsetX), Math.round(p.groundY - p.z + kdOut.offsetY));
+        p.sprite.setScale(kdOut.scaleX, kdOut.scaleY);
+        p.sprite.setAngle(kdOut.angle);
+      } else if (p.isSingleFrame) {
         this.applySingleFramePuppetMotion(
           p.sprite,
           p.x,
@@ -391,14 +428,31 @@ export class GuestWorldRenderer {
           p.phase,
           false,
           false,
-          !p.alive || p.knockdown,
+          false,
           p.landingSquashTimer
         );
       } else {
         p.sprite.setPosition(Math.round(p.x), Math.round(p.groundY - p.z));
-        p.sprite.setAngle((!p.alive || p.knockdown) && p.z <= 2 ? (p.facing > 0 ? -70 : 70) : 0);
+        p.sprite.setScale(p.baseScale, p.baseScale);
+        p.sprite.setAngle(0);
       }
       p.sprite.setDepth(p.groundY + 10);
+
+      // Wakeup / hit invulnerability arcade blinking on Guest puppets
+      if (!p.alive) {
+        p.sprite.setAlpha(0.55);
+      } else if (p.invuln && effectiveKdPhase === 'none') {
+        p.sprite.setAlpha(Math.floor(this.animTime * 18) % 2 === 0 ? 0.45 : 1);
+      } else {
+        p.sprite.setAlpha(1);
+      }
+
+      // Knockdown dizzy stars above prone player
+      if (effectiveKdPhase === 'down') {
+        drawKnockdownStars(p.kdFxGfx, p.x, p.groundY, p.z, p.kdDir, this.animTime + p.phase, p.alive);
+      } else {
+        p.kdFxGfx.clear();
+      }
 
       // Guest footstep dust & 3~4 layer dash/slide/whirlwind afterimages
       if (p.alive && !p.knockdown) {
@@ -448,12 +502,13 @@ export class GuestWorldRenderer {
       }
 
       const zRatio = Phaser.Math.Clamp(1 - p.z / 280, 0.35, 1);
+      const isProne = effectiveKdPhase === 'down';
       p.shadow
-        .setPosition(Math.round(p.x), Math.round(p.groundY))
-        .setScale(1.05 * zRatio)
+        .setPosition(Math.round(p.x + (isProne ? p.kdDir * 8 : 0)), Math.round(p.groundY))
+        .setScale(isProne ? 1.42 : 1.05 * zRatio, isProne ? 0.9 : 1.05 * zRatio)
         .setDepth(p.groundY - 1);
       p.tagText
-        .setPosition(Math.round(p.x), Math.round(p.groundY - p.z - Math.max(88, p.displayHeight + 12)))
+        .setPosition(Math.round(p.x), Math.round(p.groundY - p.z - (isProne ? 52 : Math.max(88, p.displayHeight + 12))))
         .setDepth(p.groundY + 22);
     }
 
@@ -628,11 +683,13 @@ export class GuestWorldRenderer {
           puppet.sprite.destroy();
           puppet.shadow.destroy();
           puppet.guardGfx.destroy();
+          puppet.kdFxGfx.destroy();
           puppet.tagText.destroy();
         }
         const cls = CLASS_MAP[ps.classId] ?? CLASS_MAP.paladin;
         const shadow = this.scene.add.image(ps.x, ps.groundY, 'fx_shadow').setScale(1.05).setAlpha(0.75);
         const guardGfx = this.scene.add.graphics().setDepth(ps.groundY + 16);
+        const kdFxGfx = this.scene.add.graphics().setDepth(ps.groundY + 24);
         const sprite = this.scene.add
           .sprite(ps.x, ps.groundY - ps.z, resolvedHero.textureKey, 0)
           .setOrigin(resolvedHero.originX, resolvedHero.originY)
@@ -656,6 +713,7 @@ export class GuestWorldRenderer {
           sprite,
           shadow,
           guardGfx,
+          kdFxGfx,
           tagText,
           baseScale: resolvedHero.scale,
           isSingleFrame: resolvedHero.isSingleFrame,
@@ -680,7 +738,12 @@ export class GuestWorldRenderer {
           facing: ps.facing,
           alive: ps.alive,
           guarding: ps.guarding,
+          invuln: ps.invuln,
           knockdown: ps.knockdown,
+          kdPhase: ps.kdPhase ?? (!ps.alive ? 'down' : ps.knockdown ? 'down' : 'none'),
+          kdDir: ps.kdDir ?? (ps.facing > 0 ? -1 : 1),
+          kdProg: ps.kdProg ?? 1,
+          kdBounced: Boolean(ps.kdBounced),
         };
         this.players.set(ps.slot, puppet);
       }
@@ -691,7 +754,17 @@ export class GuestWorldRenderer {
       puppet.facing = ps.facing;
       puppet.alive = ps.alive;
       puppet.guarding = ps.guarding;
+      puppet.invuln = ps.invuln;
       puppet.knockdown = ps.knockdown;
+      const nextKdPhase: KnockdownPhase = ps.kdPhase ?? (!ps.alive ? 'down' : ps.knockdown ? 'down' : 'none');
+      if (nextKdPhase !== puppet.kdPhase || (ps.kdProg !== undefined && ps.kdProg < puppet.kdProg - 0.15)) {
+        puppet.kdProg = ps.kdProg ?? 0;
+      } else if (ps.kdProg !== undefined) {
+        puppet.kdProg = ps.kdProg;
+      }
+      puppet.kdPhase = nextKdPhase;
+      puppet.kdDir = ps.kdDir ?? (ps.facing > 0 ? -1 : 1);
+      puppet.kdBounced = Boolean(ps.kdBounced);
       puppet.animSuffix = this.extractAnimSuffix(ps.animKey);
       const nextMotion = this.resolveMotionAction(puppet.animSuffix, ps.motion);
       if (nextMotion !== puppet.motionAction || (ps.motionProg !== undefined && ps.motionProg < puppet.motionProg - 0.15)) {
@@ -730,6 +803,7 @@ export class GuestWorldRenderer {
         puppet.sprite.destroy();
         puppet.shadow.destroy();
         puppet.guardGfx.destroy();
+        puppet.kdFxGfx.destroy();
         puppet.tagText.destroy();
         this.players.delete(slot);
       }
@@ -1133,6 +1207,9 @@ export class GuestWorldRenderer {
       case 'bgm':
         soundEngine.playBgm(ev.track as Parameters<typeof soundEngine.playBgm>[0]);
         break;
+      case 'gold_fly':
+        this.hooks.onGoldFly?.(ev.x, ev.y, ev.amount, ev.slot);
+        break;
     }
   }
 
@@ -1174,6 +1251,12 @@ export class GuestWorldRenderer {
       case 'treasure':
         soundEngine.playTreasureFanfare();
         break;
+      case 'thud':
+        soundEngine.playBodyThud(Boolean(arg));
+        break;
+      case 'coin_tick':
+        soundEngine.playCoinTick(arg ?? 0);
+        break;
     }
   }
 
@@ -1182,6 +1265,7 @@ export class GuestWorldRenderer {
       p.sprite.destroy();
       p.shadow.destroy();
       p.guardGfx.destroy();
+      p.kdFxGfx.destroy();
       p.tagText.destroy();
     }
     for (const e of this.enemies.values()) {

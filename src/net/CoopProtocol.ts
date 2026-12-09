@@ -13,6 +13,7 @@ import {
 } from '../types/game';
 import { ProjectileKind } from '../entities/Projectile';
 import { TelegraphStrikeStyle } from '../entities/BossBase';
+import { KnockdownPhase } from '../entities/Fighter';
 
 export type CoopMode = 'solo' | 'host' | 'guest';
 
@@ -95,6 +96,10 @@ export interface NetPlayerState {
   invuln: boolean;
   hitFlash: boolean;
   knockdown: boolean;
+  kdPhase?: KnockdownPhase;
+  kdDir?: 1 | -1;
+  kdProg?: number;
+  kdBounced?: boolean;
   specialRatio: number;
   holyEmpowered: boolean;
   bloodRageRatio: number;
@@ -229,7 +234,8 @@ export type NetVfxEvent =
   | { t: 'shake'; dur: number; inten: number }
   | { t: 'flash'; dur: number; r: number; g: number; b: number }
   | { t: 'sfx'; name: string; arg?: number }
-  | { t: 'bgm'; track: string };
+  | { t: 'bgm'; track: string }
+  | { t: 'gold_fly'; x: number; y: number; amount: number; slot: number };
 
 export interface WorldSnapshot {
   kind: 'snapshot';

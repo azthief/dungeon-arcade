@@ -42,6 +42,7 @@ import {
   getIconRenderScale,
   hasExternalBackground,
   resolveFighterSprite,
+  resolvePickupVisual,
   resolveSecretDoorSprite,
   SecretDoorVisualState,
 } from '../assets/AssetManifest';
@@ -179,6 +180,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected bossDefeatSlowmoMs = 0;
   protected score = 0;
   protected gold = 0;
+  protected displayedGold = 0;
+  protected inFlightGoldTotal = 0;
+  protected activeFlyingGoldCount = 0;
+  protected goldPunchTween: Phaser.Tweens.Tween | null = null;
+  protected goldFlashTimerMs = 0;
   protected kills = 0;
   protected comboCount = 0;
   protected maxCombo = 0;
@@ -288,6 +294,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const carry = this.incomingCarryover;
     this.score = carry ? carry.score : 0;
     this.gold = carry ? carry.gold : 0;
+    this.displayedGold = this.gold;
+    this.inFlightGoldTotal = 0;
+    this.activeFlyingGoldCount = 0;
+    this.goldPunchTween = null;
+    this.goldFlashTimerMs = 0;
     this.kills = carry ? carry.kills : 0;
     this.comboCount = 0;
     this.maxCombo = carry ? carry.maxCombo : 0;
@@ -462,6 +473,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
         onEnemySlashVfx: (x, gy, z, facing, style, color, scale) =>
           this.spawnEnemySlashVfxLocal(x, gy, z, facing, style, color, scale),
         onBanner: (txt, col, dur) => this.showBannerLocal(txt, col, dur),
+        onGoldFly: (x, y, amount, slot) =>
+          this.spawnFlyingGoldToHud(x, y, amount, slot === -1 || slot === coopManager.mySlot),
       });
     }
 
@@ -522,6 +535,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       onRisingLauncherStart: (p) => this.handleRisingLauncherStart(p),
       onWeaponSlashVfx: (x, gy, z, facing, weaponId, style) =>
         this.spawnWeaponSlashVfx(x, gy, z, facing, weaponId, style, getMember()?.classId ?? this.classId),
+      onKnockdownBounce: (p, isFirstBounce) => this.handlePlayerKnockdownBounce(p, isFirstBounce),
     };
   }
 
@@ -1354,12 +1368,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(6001);
     this.goldText = this.add
-      .text(centerHudX + 134, 15, `GOLD ${this.gold}`, {
+      .text(centerHudX + 134, 22, `GOLD ${Math.round(this.displayedGold)}`, {
         fontSize: '13px',
         fontStyle: 'bold',
         color: '#f4c85d',
       })
-      .setOrigin(1, 0)
+      .setOrigin(1, 0.5)
       .setScrollFactor(0)
       .setDepth(6001);
     this.armedItemText = this.add
@@ -1737,7 +1751,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
     );
 
     this.scoreText.setText(`SCORE ${this.score.toLocaleString()}`);
-    this.goldText.setText(`GOLD ${this.gold}`);
+    const shownGold = Math.round(this.displayedGold);
+    this.goldText.setText(`GOLD ${shownGold}`);
+    if (this.goldFlashTimerMs <= 0) {
+      const rollingNow = shownGold < Math.max(0, this.gold - this.inFlightGoldTotal);
+      this.goldText.setColor(rollingNow ? '#ffe985' : '#f4c85d');
+    }
 
     const sel = this.ringMenu.getSelectedSlot();
     if (sel.kind === 'weapon') {
@@ -2582,6 +2601,15 @@ export abstract class BaseStageScene extends Phaser.Scene {
         member.gold += 250;
         member.score += 500;
       }
+      const flyY = targetPlayer.groundY - 46;
+      this.spawnFlyingGoldToHud(targetPlayer.x, flyY, 250, isLocal);
+      this.queueNetEvent({
+        t: 'gold_fly',
+        x: Math.round(targetPlayer.x),
+        y: Math.round(flyY),
+        amount: 250,
+        slot: member?.slot ?? 0,
+      });
       this.spawnFloatingText(targetPlayer.x, targetPlayer.groundY - 78, `보유 무기 보너스 +250 G`, '#ffe066', '15px');
       return;
     }
@@ -3338,6 +3366,236 @@ export abstract class BaseStageScene extends Phaser.Scene {
     );
   }
 
+  protected handlePlayerKnockdownBounce(p: Player, isFirstBounce: boolean): void {
+    soundEngine.playBodyThud(isFirstBounce);
+    this.queueNetEvent({ t: 'sfx', name: 'thud', arg: isFirstBounce ? 1 : 0 });
+    this.drawGroundShockwaveEllipseVfx(
+      p.x,
+      p.groundY,
+      isFirstBounce ? 44 : 26,
+      isFirstBounce ? 16 : 10,
+      0xdfd0be,
+      isFirstBounce ? 260 : 180
+    );
+    if (isFirstBounce) {
+      if (p === this.player) {
+        this.cameras.main.shake(115, 0.006);
+      }
+      if (coopManager.isHost()) {
+        this.queueNetEvent({ t: 'shake', dur: 110, inten: 0.005 });
+      }
+    }
+  }
+
+  protected spawnFlyingGoldToHud(worldX: number, worldY: number, amount: number, isForLocalHud = true): void {
+    if (!this.scene?.isActive() || amount <= 0 || !this.goldText) return;
+
+    if (!isForLocalHud) {
+      // Teammate picked up gold: crisp world sparkle burst without rolling our own HUD counter
+      this.spawnHitSparksLocal(worldX, worldY, 0xffe066, 8);
+      return;
+    }
+
+    const cam = this.cameras.main;
+    const startX = Phaser.Math.Clamp(worldX - cam.scrollX, 24, cam.width - 24);
+    const startY = Phaser.Math.Clamp(worldY - cam.scrollY, 44, cam.height - 24);
+    const targetX = this.goldText.x - Math.max(30, this.goldText.width * 0.45);
+    const targetY = this.goldText.y;
+
+    const coinCount = Phaser.Math.Clamp(Math.floor(3 + amount / 45), 3, 8);
+    this.inFlightGoldTotal += amount;
+
+    const resolved = resolvePickupVisual(this, 'gold', 'pickup_gold', 0.85);
+    const tex = this.textures.get(resolved.textureKey);
+    const srcH = Math.max(1, tex?.source?.[0]?.height ?? 32);
+    const coinBaseScale = resolved.isExternal ? 20 / srcH : 0.78;
+    const baseSlice = Math.floor(amount / coinCount);
+    let remaining = amount;
+
+    for (let i = 0; i < coinCount; i++) {
+      const slice = i === coinCount - 1 ? remaining : baseSlice;
+      remaining -= slice;
+
+      const delay = i * 52;
+      const duration = 460 + i * 26 + Math.round(Math.random() * 50);
+      const spreadX = (i - (coinCount - 1) / 2) * 20 + (Math.random() - 0.5) * 26;
+      const spreadY = -18 - Math.random() * 34;
+
+      const c1x = Phaser.Math.Clamp(startX + spreadX * 1.55, 18, cam.width - 18);
+      const c1y = Phaser.Math.Clamp(startY + spreadY - 48, 36, cam.height - 24);
+      const c2x = Phaser.Math.Linear(c1x, targetX, 0.58) + spreadX * 0.42;
+      const c2y = Math.max(18, Math.min(startY, targetY) + 34 - Math.random() * 38);
+
+      const halo = this.add
+        .circle(startX, startY, 10, 0xffe46b, 0.42)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setScrollFactor(0)
+        .setDepth(6108)
+        .setVisible(false);
+
+      const coin = this.add
+        .image(startX, startY, resolved.textureKey)
+        .setOrigin(0.5, 0.5)
+        .setScale(coinBaseScale * 0.5)
+        .setScrollFactor(0)
+        .setDepth(6110)
+        .setVisible(false);
+
+      this.activeFlyingGoldCount++;
+      let lastSparkT = -0.1;
+
+      this.tweens.addCounter({
+        from: 0,
+        to: 1,
+        delay,
+        duration,
+        ease: 'Sine.easeInOut',
+        onStart: () => {
+          if (coin.active) coin.setVisible(true);
+          if (halo.active) halo.setVisible(true);
+        },
+        onUpdate: (tween) => {
+          if (!coin.active || !halo.active) return;
+          const t = tween.getValue() ?? 0;
+          const u = 1 - t;
+          const bx =
+            u * u * u * startX +
+            3 * u * u * t * c1x +
+            3 * u * t * t * c2x +
+            t * t * t * targetX;
+          const by =
+            u * u * u * startY +
+            3 * u * u * t * c1y +
+            3 * u * t * t * c2y +
+            t * t * t * targetY;
+
+          coin.setPosition(bx, by);
+          halo.setPosition(bx, by);
+
+          const spin = Math.cos(t * Math.PI * 5 + i * 0.9);
+          const popScale =
+            t < 0.18
+              ? Phaser.Math.Linear(0.48, 1.22, t / 0.18)
+              : Phaser.Math.Linear(1.16, 0.84, (t - 0.18) / 0.82);
+          coin.setScale(coinBaseScale * popScale * (0.42 + 0.58 * Math.abs(spin)), coinBaseScale * popScale);
+          halo.setScale(popScale * 1.05).setAlpha(0.32 + 0.22 * Math.abs(spin));
+
+          // Golden sparkle trail along the flight arc
+          if (t - lastSparkT >= 0.085 && t < 0.96) {
+            lastSparkT = t;
+            this.spawnUiGoldSparkle(bx + (Math.random() - 0.5) * 6, by + (Math.random() - 0.5) * 6);
+          }
+        },
+        onComplete: () => {
+          coin.destroy();
+          halo.destroy();
+          this.activeFlyingGoldCount = Math.max(0, this.activeFlyingGoldCount - 1);
+          this.inFlightGoldTotal = Math.max(0, this.inFlightGoldTotal - slice);
+          if (this.scene?.isActive()) {
+            this.triggerGoldHudArrivalFx(targetX, targetY, i);
+          }
+        },
+      });
+    }
+  }
+
+  protected spawnUiGoldSparkle(x: number, y: number): void {
+    if (!this.scene?.isActive()) return;
+    const useSparkTex = this.textures.exists('fx_spark');
+    const spark = useSparkTex
+      ? this.add
+          .image(x, y, 'fx_spark')
+          .setTint(Math.random() < 0.45 ? 0xffffff : 0xffe46b)
+          .setScale(0.45 + Math.random() * 0.35)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setScrollFactor(0)
+          .setDepth(6106)
+      : this.add
+          .circle(x, y, 2.5 + Math.random() * 1.5, Math.random() < 0.45 ? 0xffffff : 0xffe46b, 0.9)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setScrollFactor(0)
+          .setDepth(6106);
+
+    this.tweens.add({
+      targets: spark,
+      x: x + (Math.random() - 0.5) * 14,
+      y: y + (Math.random() - 0.5) * 14 - 4,
+      scale: 0.08,
+      alpha: 0,
+      duration: 190 + Math.random() * 80,
+      ease: 'Quad.easeOut',
+      onComplete: () => spark.destroy(),
+    });
+  }
+
+  protected triggerGoldHudArrivalFx(x: number, y: number, coinIdx: number): void {
+    soundEngine.playCoinTick(coinIdx);
+
+    // Mini golden shimmer burst at HUD GOLD text
+    const ring = this.add
+      .circle(x, y, 7, 0xffe875, 0.25)
+      .setStrokeStyle(2, 0xfff3b0, 0.92)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setScrollFactor(0)
+      .setDepth(6120);
+    this.tweens.add({
+      targets: ring,
+      scale: 2.35,
+      alpha: 0,
+      duration: 210,
+      ease: 'Cubic.easeOut',
+      onComplete: () => ring.destroy(),
+    });
+    for (let k = 0; k < 4; k++) {
+      this.spawnUiGoldSparkle(x + (Math.random() - 0.5) * 18, y + (Math.random() - 0.5) * 10);
+    }
+
+    // Scale punch + golden flash on HUD GOLD text
+    if (this.goldText?.active) {
+      if (this.goldPunchTween) {
+        this.goldPunchTween.stop();
+        this.goldPunchTween = null;
+      }
+      this.goldFlashTimerMs = 190;
+      this.goldText.setColor('#fff9be');
+      this.goldText.setScale(1.34, 1.34);
+      this.goldPunchTween = this.tweens.add({
+        targets: this.goldText,
+        scaleX: 1,
+        scaleY: 1,
+        duration: 165,
+        ease: 'Back.easeOut',
+        onComplete: () => {
+          this.goldPunchTween = null;
+        },
+      });
+    }
+  }
+
+  protected updateGoldRollingCounter(realDtSec: number): void {
+    if (this.inFlightGoldTotal < 0) {
+      this.inFlightGoldTotal = 0;
+    }
+    const target = Math.max(0, this.gold - this.inFlightGoldTotal);
+    if (this.displayedGold < target) {
+      const diff = target - this.displayedGold;
+      const step = Math.max(95, diff * 7.8) * realDtSec;
+      this.displayedGold = Math.min(target, this.displayedGold + step);
+      if (target - this.displayedGold < 0.5) {
+        this.displayedGold = target;
+      }
+    } else if (this.displayedGold > this.gold) {
+      this.displayedGold = this.gold;
+    }
+
+    if (this.goldFlashTimerMs > 0) {
+      this.goldFlashTimerMs = Math.max(0, this.goldFlashTimerMs - realDtSec * 1000);
+      if (this.goldFlashTimerMs <= 0 && this.goldText?.active) {
+        this.goldText.setColor('#f4c85d');
+      }
+    }
+  }
+
   protected applyDamageToPlayer(
     damage: number,
     sourceX: number,
@@ -3388,15 +3646,25 @@ export abstract class BaseStageScene extends Phaser.Scene {
       checkPartyWipe();
       return false;
     } else if (outcome === 'hit') {
+      const isHeavyKd = targetPlayer.isKnockedDown();
       if (isLocal) {
         this.comboCount = 0;
         this.comboText.setVisible(false);
-        this.cameras.main.shake(150, 0.008);
+        this.cameras.main.shake(isHeavyKd ? 195 : 150, isHeavyKd ? 0.011 : 0.008);
       }
       if (targetMember) {
         targetMember.comboCount = 0;
       }
-      this.spawnFloatingText(targetPlayer.x, targetPlayer.groundY - 82, `-${damage}`, '#ff5c72', '18px');
+      if (isHeavyKd) {
+        this.spawnHitSparks(targetPlayer.x, targetPlayer.groundY - 40, 0xff7b42, 10);
+      }
+      this.spawnFloatingText(
+        targetPlayer.x,
+        targetPlayer.groundY - 82,
+        `-${damage}`,
+        isHeavyKd ? '#ff4258' : '#ff5c72',
+        isHeavyKd ? '20px' : '18px'
+      );
       checkPartyWipe();
       return true;
     }
@@ -3593,6 +3861,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const by = dyingBoss ? dyingBoss.groundY - 56 : this.player.groundY - 56;
     this.spawnFloatingText(bx, by - 44, `+${bossScore} PTS`, '#ffe47a', '20px');
     this.spawnFloatingText(bx, by - 16, `+${this.stageBossGoldBonus} G`, '#ffd25a', '17px');
+    this.spawnFlyingGoldToHud(bx, by, this.stageBossGoldBonus, true);
+    this.queueNetEvent({
+      t: 'gold_fly',
+      x: Math.round(bx),
+      y: Math.round(by),
+      amount: this.stageBossGoldBonus,
+      slot: -1,
+    });
 
     const explosionCount = isFinalStage ? 8 : 5;
     for (let i = 0; i < explosionCount; i++) {
@@ -3781,8 +4057,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.player.hp = Phaser.Math.Clamp(updated.hp, 1, this.player.maxHp);
     this.player.trailHp = this.player.hp;
     this.player.alive = true;
+    this.player.clearKnockdownState();
     this.score = updated.score;
     this.gold = updated.gold;
+    this.displayedGold = this.gold;
+    this.inFlightGoldTotal = 0;
+    this.activeFlyingGoldCount = 0;
     this.kills = updated.kills;
     this.maxCombo = Math.max(this.maxCombo, updated.maxCombo);
     this.hpUpgradesPurchased = updated.hpUpgradesPurchased ?? this.hpUpgradesPurchased;
@@ -3810,6 +4090,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           m.player.hp = Phaser.Math.Clamp(mc.hp, 1, m.player.maxHp);
           m.player.trailHp = m.player.hp;
           m.player.alive = true;
+          m.player.clearKnockdownState();
           m.gold = mc.gold;
           m.score = mc.score;
           m.kills = mc.kills;
@@ -4309,9 +4590,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
       if (member.tagText) {
         const base = member.slot === 0 ? 'P1 ★' : `P${member.slot + 1}`;
         const suffix = !member.player.alive ? ' [DOWN]' : member.ringOpen ? ' [RING]' : isLocal ? ' (나)' : '';
+        const tagYOffset = member.player.knockdownPhase === 'down' ? 52 : 88;
         member.tagText
           .setText(`${base}${suffix}`)
-          .setPosition(Math.round(member.player.x), Math.round(member.player.groundY - member.player.z - 88))
+          .setPosition(Math.round(member.player.x), Math.round(member.player.groundY - member.player.z - tagYOffset))
           .setDepth(member.player.groundY + 22);
       }
     }
@@ -4605,6 +4887,15 @@ export abstract class BaseStageScene extends Phaser.Scene {
             this.gold = picker.gold;
             this.score = picker.score;
           }
+          const flyY = pk.groundY - pk.z - 16;
+          this.spawnFlyingGoldToHud(pk.x, flyY, gVal, isLocal);
+          this.queueNetEvent({
+            t: 'gold_fly',
+            x: Math.round(pk.x),
+            y: Math.round(flyY),
+            amount: gVal,
+            slot: picker.slot,
+          });
           this.spawnFloatingText(pk.x, pk.groundY - 40, `+${gVal} G`, '#ffe066', '15px');
         } else if (pk.type === 'weapon' && pk.weaponId) {
           this.acquireWeapon(pk.weaponId, true, picker);
@@ -4701,6 +4992,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.hpTrailFill.setDisplaySize(targetHpW, 12);
     }
 
+    this.updateGoldRollingCounter(realDtSec);
     this.refreshHud();
   }
 
@@ -4739,7 +5031,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
         guarding: m.player.guarding,
         invuln: m.player.invulnTimer > 0,
         hitFlash: m.player.hitFlashTimer > 0,
-        knockdown: m.player.knockdownTimer > 120,
+        knockdown: m.player.knockdownPhase !== 'none' || m.player.knockdownTimer > 120,
+        kdPhase: m.player.knockdownPhase,
+        kdDir: m.player.knockdownDir,
+        kdProg: Math.round(m.player.getKnockdownProgress() * 100) / 100,
+        kdBounced: m.player.knockdownBounced,
         specialRatio: Math.round(m.player.getSpecialReadyRatio() * 100) / 100,
         holyEmpowered: m.player.isHolyEmpowered(),
         bloodRageRatio: Math.round(m.player.getBloodRageBonusRatio() * 100) / 100,
@@ -5039,6 +5335,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     } else {
       this.hpTrailFill.setDisplaySize(targetHpW, 12);
     }
+    this.updateGoldRollingCounter(realDtSec);
     this.refreshHud();
   }
 
@@ -5087,6 +5384,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.player.maxHp = me.maxHp;
       this.player.trailHp = me.trailHp;
       this.player.alive = me.alive;
+      this.player.knockdownPhase = me.kdPhase ?? (!me.alive ? 'down' : me.knockdown ? 'down' : 'none');
+      this.player.knockdownDir = me.kdDir ?? (me.facing > 0 ? -1 : 1);
+      this.player.knockdownBounced = Boolean(me.kdBounced);
+      this.player.invulnTimer = me.invuln ? Math.max(this.player.invulnTimer, 100) : 0;
       this.player.specialCooldownTimer = Math.round((1 - me.specialRatio) * this.player.classDef.specialCooldownMs);
       this.score = me.score;
       this.gold = me.gold;
@@ -5128,10 +5429,19 @@ export abstract class BaseStageScene extends Phaser.Scene {
       kills: this.kills,
       score: this.score,
       gold: this.gold,
+      displayedGold: Math.round(this.displayedGold),
+      inFlightGoldTotal: this.inFlightGoldTotal,
+      activeFlyingGoldCount: this.activeFlyingGoldCount,
+      goldTextValue: this.goldText?.text ?? '',
       playerX: Math.round(this.player.x),
       playerGroundY: Math.round(this.player.groundY),
+      playerZ: Math.round(this.player.z * 10) / 10,
       playerHp: this.player.hp,
       playerAlive: this.player.alive,
+      playerKnockdownPhase: this.player.knockdownPhase,
+      playerKnockdownBounced: this.player.knockdownBounced,
+      playerSpriteAngle: Math.round(this.player.sprite.angle * 10) / 10,
+      playerInvulnMs: Math.round(this.player.invulnTimer),
       partyCount: isGuest ? (gSnap?.players.length ?? 0) : this.partyMembers.length,
       partyPositions: isGuest
         ? (gSnap?.players ?? []).map((p) => ({ slot: p.slot, x: Math.round(p.x), y: Math.round(p.groundY), hp: p.hp, alive: p.alive, classId: p.classId }))

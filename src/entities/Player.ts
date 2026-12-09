@@ -3,7 +3,7 @@ import { ClassDefinition, SkillId, WeaponId } from '../types/game';
 import { WEAPON_MAP, WeaponDefinition } from '../data/weapons';
 import { getClassSkill } from '../data/skills';
 import { InputSnapshot } from '../systems/InputManager';
-import { Fighter } from './Fighter';
+import { drawKnockdownStars, Fighter } from './Fighter';
 import { soundEngine } from '../audio/SoundEngine';
 
 export interface PlayerHitboxEvent {
@@ -63,6 +63,7 @@ export interface PlayerCallbacks {
     weaponId: WeaponId,
     style: 'combo' | 'combo1' | 'combo2' | 'heavy' | 'thrust' | 'stun' | 'launcher'
   ) => void;
+  onKnockdownBounce?: (player: Player, isFirstBounce: boolean) => void;
 }
 
 export class Player extends Fighter {
@@ -78,6 +79,10 @@ export class Player extends Fighter {
   private static readonly MEGA_CRASH_HP_RATIO = 0.09;
   private static readonly PALADIN_EMPOWER_MS = 3500;
   private static readonly MERCENARY_WHIRLWIND_MS = 950;
+  private static readonly KNOCKDOWN_DOWN_MS = 560;
+  private static readonly KNOCKDOWN_GETUP_MS = 300;
+  private static readonly KNOCKDOWN_WAKEUP_IFRAME_MS = 1200;
+  private static readonly RECENT_HIT_WINDOW_MS = 2200;
 
   public readonly classDef: ClassDefinition;
   public guarding = false;
@@ -109,9 +114,16 @@ export class Player extends Fighter {
   public airStepUsedThisAir = false; // Witch Hunter: Air Step (2nd mid-air jump)
   public lastTakenDamage = 0;
 
-  // Passive / Buff visual aura under player
+  // Passive / Buff visual aura under player & Knockdown dizzy-star overlay
   private passiveAuraGfx: Phaser.GameObjects.Graphics;
   private passiveAuraTime = 0;
+  private knockdownFxGfx: Phaser.GameObjects.Graphics;
+  private knockdownLaunchElapsed = 0;
+  private knockdownDownTimer = 0;
+  private knockdownGetupTimer = 0;
+  private recentHitAccumDamage = 0;
+  private recentHitCount = 0;
+  private recentHitWindowTimer = 0;
 
   // Unlocked Command Skills & Equipped Primary Weapon
   public unlockedSkills = new Set<SkillId>();
@@ -155,8 +167,10 @@ export class Player extends Fighter {
     this.classDef = classDef;
     this.gravity = classDef.stats.gravity;
     this.motionTrailTint = classDef.accentColor;
+    this.useCustomKnockdownPhysics = true;
     this.callbacks = callbacks;
     this.passiveAuraGfx = scene.add.graphics().setDepth(groundY + 1);
+    this.knockdownFxGfx = scene.add.graphics().setDepth(groundY + 24);
     this.playAnim('idle');
   }
 
@@ -174,6 +188,86 @@ export class Player extends Fighter {
 
   public isWhirlwinding(): boolean {
     return this.whirlwindTimer > 0;
+  }
+
+  public isKnockedDown(): boolean {
+    return this.knockdownPhase !== 'none';
+  }
+
+  public clearKnockdownState(): void {
+    this.knockdownPhase = 'none';
+    this.knockdownBounced = false;
+    this.knockdownPhaseProgress = 0;
+    this.knockdownLaunchElapsed = 0;
+    this.knockdownDownTimer = 0;
+    this.knockdownGetupTimer = 0;
+    this.knockdownTimer = 0;
+    this.hurtTimer = 0;
+    this.recentHitAccumDamage = 0;
+    this.recentHitCount = 0;
+    this.recentHitWindowTimer = 0;
+    this.knockdownFxGfx.clear();
+  }
+
+  public startKnockdown(dir: 1 | -1, knockbackX = 220, launchZ = 240): void {
+    this.attackTimer = 0;
+    this.whirlwindTimer = 0;
+    this.comboStep = 0;
+    this.comboQueued = false;
+    this.dashTimer = 0;
+    this.slideTimer = 0;
+    this.isBackhopping = false;
+    this.backhopTimer = 0;
+    this.paladinDiveArmed = false;
+    this.clericJumpSlamArmed = false;
+    this.guarding = false;
+    this.magicCastTimer = 0;
+
+    this.knockdownPhase = 'launch';
+    this.knockdownDir = dir;
+    this.knockdownBounced = false;
+    this.knockdownLaunchElapsed = 0;
+    this.knockdownDownTimer = 0;
+    this.knockdownGetupTimer = 0;
+    this.knockdownPhaseProgress = 0;
+    this.knockdownTimer = 1400;
+    this.hurtTimer = 260;
+    this.invulnTimer = 0;
+    this.sprite.setAlpha(1);
+
+    const kdForceX = Math.max(250, Math.min(400, knockbackX * 1.28));
+    const kdLaunchZ = Math.max(275, Math.min(410, launchZ > 0 ? launchZ * 1.22 : 295));
+    this.vx = dir * kdForceX;
+    this.vy = 0;
+    this.vz = kdLaunchZ;
+    this.z = Math.max(this.z, 4);
+    this.playAnim('hurt', false);
+    this.setMotionAction('hurt', 320);
+  }
+
+  protected override onKnockdownTouchdown(): void {
+    if (this.knockdownPhase !== 'launch') {
+      this.vz = 0;
+      return;
+    }
+    if (!this.knockdownBounced) {
+      this.knockdownBounced = true;
+      this.z = 1;
+      this.vz = 170;
+      this.vx *= 0.44;
+      this.knockdownPhaseProgress = 1;
+      this.spawnKnockdownDustRing(true);
+      this.callbacks.onKnockdownBounce?.(this, true);
+    } else {
+      this.z = 0;
+      this.vz = 0;
+      this.vx *= 0.22;
+      this.knockdownPhase = 'down';
+      this.knockdownDownTimer = Player.KNOCKDOWN_DOWN_MS;
+      this.knockdownPhaseProgress = 0;
+      this.spawnKnockdownDustRing(false);
+      this.callbacks.onKnockdownBounce?.(this, false);
+    }
   }
 
   /**
@@ -283,11 +377,12 @@ export class Player extends Fighter {
     knockbackX = 140,
     launchZ = 0
   ): 'hit' | 'guarded' | 'parried' | 'evaded' | 'armor' | 'ignored' {
-    if (!this.alive || this.invulnTimer > 0) return 'ignored';
+    if (!this.alive || this.invulnTimer > 0 || this.knockdownPhase !== 'none') return 'ignored';
     if (this.evadeInvulnTimer > 0) return 'evaded';
 
     const incomingFromFront = (sourceX >= this.x && this.facing === 1) || (sourceX <= this.x && this.facing === -1);
     const now = this.scene.time.now;
+    const dir: 1 | -1 = sourceX > this.x ? -1 : 1;
 
     if (this.guarding && incomingFromFront) {
       const guardElapsed = now - this.guardStartTime;
@@ -304,15 +399,16 @@ export class Player extends Fighter {
         return 'parried';
       }
 
-      // Normal Guard
+      // Normal Guard (prevents knockdown unless fatal chip)
       const reduced = Math.max(1, Math.round(rawDamage * (1 - this.classDef.stats.def)));
       this.lastTakenDamage = reduced;
       this.hp = Math.max(0, this.hp - reduced);
       soundEngine.playGuard(false);
-      this.vx = (sourceX > this.x ? -1 : 1) * (this.classDef.id === 'paladin' ? 55 : 90);
+      this.vx = dir * (this.classDef.id === 'paladin' ? 55 : 90);
       this.invulnTimer = 280;
       if (this.hp <= 0) {
         this.alive = false;
+        this.startKnockdown(dir, Math.max(180, knockbackX), Math.max(230, launchZ));
       } else if (this.classDef.id === 'paladin') {
         // Paladin Aegis Counter also triggers on normal guard!
         this.grantPaladinEmpower();
@@ -321,7 +417,7 @@ export class Player extends Fighter {
       return 'guarded';
     }
 
-    // Mercenary Super Armor: ignores hitstun/knockback & reduces damage by 40%
+    // Mercenary Super Armor: ignores hitstun/knockback/knockdown & reduces damage by 40% (unless fatal)
     if (this.hasSuperArmor()) {
       const armorDmg = Math.max(1, Math.round(rawDamage * 0.6));
       this.lastTakenDamage = armorDmg;
@@ -331,8 +427,7 @@ export class Player extends Fighter {
       soundEngine.playGuard(false);
       if (this.hp <= 0) {
         this.alive = false;
-        this.whirlwindTimer = 0;
-        this.attackTimer = 0;
+        this.startKnockdown(dir, Math.max(190, knockbackX), Math.max(240, launchZ));
       }
       return 'armor';
     }
@@ -352,13 +447,38 @@ export class Player extends Fighter {
     this.paladinDiveArmed = false;
     this.clericJumpSlamArmed = false;
     this.guarding = false;
-    this.invulnTimer = 680;
     this.triggerHitFlash(110);
-    const dir = sourceX > this.x ? -1 : 1;
-    this.applyKnockback(dir, knockbackX, launchZ, 260);
-    soundEngine.playHit(launchZ > 0);
-    if (this.hp <= 0) {
+
+    // Track rapid consecutive hits for arcade knockdown accumulation
+    if (this.recentHitWindowTimer <= 0) {
+      this.recentHitAccumDamage = 0;
+      this.recentHitCount = 0;
+    }
+    this.recentHitAccumDamage += finalDmg;
+    this.recentHitCount += 1;
+    this.recentHitWindowTimer = Player.RECENT_HIT_WINDOW_MS;
+
+    const fatal = this.hp <= 0;
+    const heavyDamage = finalDmg >= 18 || finalDmg >= Math.ceil(this.maxHp * 0.15);
+    const heavyImpact = launchZ >= 120 || knockbackX >= 220;
+    const rapidComboAccum =
+      this.recentHitCount >= 3 || this.recentHitAccumDamage >= Math.ceil(this.maxHp * 0.24);
+    const shouldKnockdown = fatal || heavyDamage || heavyImpact || rapidComboAccum;
+
+    if (fatal) {
       this.alive = false;
+    }
+
+    if (shouldKnockdown) {
+      this.recentHitAccumDamage = 0;
+      this.recentHitCount = 0;
+      this.recentHitWindowTimer = 0;
+      this.startKnockdown(dir, knockbackX, launchZ);
+      soundEngine.playHit(true);
+    } else {
+      this.invulnTimer = 580;
+      this.applyKnockback(dir, knockbackX, 0, 240);
+      soundEngine.playHit(false);
     }
     return 'hit';
   }
@@ -395,6 +515,13 @@ export class Player extends Fighter {
     if (this.evadeInvulnTimer > 0) {
       this.evadeInvulnTimer = Math.max(0, this.evadeInvulnTimer - dtMs);
     }
+    if (this.recentHitWindowTimer > 0) {
+      this.recentHitWindowTimer = Math.max(0, this.recentHitWindowTimer - dtMs);
+      if (this.recentHitWindowTimer <= 0) {
+        this.recentHitAccumDamage = 0;
+        this.recentHitCount = 0;
+      }
+    }
     if (this.comboResetTimer > 0) {
       this.comboResetTimer -= dtMs;
       if (this.comboResetTimer <= 0 && this.attackTimer <= 0) {
@@ -425,6 +552,7 @@ export class Player extends Fighter {
         }
       }
       this.renderPassiveAura();
+      this.renderKnockdownFx();
     };
 
     // Priority 0 (Highest): Mega Crash (Attack + Jump simultaneous desperation burst)
@@ -432,6 +560,7 @@ export class Player extends Fighter {
       input.megaCrashPressed &&
       !controlsLocked &&
       this.alive &&
+      this.knockdownPhase === 'none' &&
       this.magicCastTimer <= 0 &&
       this.megaCrashTimer <= 0 &&
       this.megaCrashCooldownTimer <= 0
@@ -463,6 +592,66 @@ export class Player extends Fighter {
       return;
     }
 
+    // Active Knockdown State Machine (Launch -> Ground Bounce -> Prone Down -> Get-up + 1.2s Wakeup i-frames)
+    if (this.knockdownPhase !== 'none') {
+      this.guarding = false;
+      this.slideTimer = 0;
+      this.whirlwindTimer = 0;
+      this.isBackhopping = false;
+      this.backhopTimer = 0;
+      this.paladinDiveArmed = false;
+      this.clericJumpSlamArmed = false;
+
+      if (this.knockdownPhase === 'launch') {
+        this.knockdownLaunchElapsed += dtSec;
+        this.knockdownPhaseProgress = this.knockdownBounced
+          ? 1
+          : Phaser.Math.Clamp(this.knockdownLaunchElapsed / 0.26, 0, 1);
+        this.knockdownTimer = Math.max(this.knockdownTimer, 300);
+      } else if (this.knockdownPhase === 'down') {
+        this.knockdownTimer = Math.max(this.knockdownTimer, 220);
+        if (this.alive) {
+          this.knockdownDownTimer = Math.max(0, this.knockdownDownTimer - dtMs);
+          this.knockdownPhaseProgress = Phaser.Math.Clamp(
+            1 - this.knockdownDownTimer / Player.KNOCKDOWN_DOWN_MS,
+            0,
+            1
+          );
+          if (this.knockdownDownTimer <= 0) {
+            this.knockdownPhase = 'getup';
+            this.knockdownGetupTimer = Player.KNOCKDOWN_GETUP_MS;
+            this.knockdownPhaseProgress = 0;
+            this.playAnim('hurt', true);
+          }
+        } else {
+          // Dead / Down state: remain visibly knocked flat on the ground
+          this.knockdownPhaseProgress = 1;
+        }
+      } else if (this.knockdownPhase === 'getup') {
+        this.knockdownGetupTimer = Math.max(0, this.knockdownGetupTimer - dtMs);
+        this.knockdownPhaseProgress = Phaser.Math.Clamp(
+          1 - this.knockdownGetupTimer / Player.KNOCKDOWN_GETUP_MS,
+          0,
+          1
+        );
+        this.knockdownTimer = Math.max(this.knockdownGetupTimer, 10);
+        if (this.knockdownGetupTimer <= 0) {
+          this.knockdownPhase = 'none';
+          this.knockdownBounced = false;
+          this.knockdownPhaseProgress = 0;
+          this.knockdownTimer = 0;
+          this.hurtTimer = 0;
+          this.invulnTimer = Player.KNOCKDOWN_WAKEUP_IFRAME_MS;
+          this.landingSquashTimer = 115;
+          this.spawnFootDustPuff(false);
+          this.playAnim('idle', false);
+        }
+      }
+
+      finalizePhysics();
+      return;
+    }
+
     // Hurt / Knockdown lock
     if (this.hurtTimer > 0 || this.knockdownTimer > 0) {
       this.guarding = false;
@@ -484,7 +673,13 @@ export class Player extends Fighter {
       this.whirlwindTimer = 0;
       this.isBackhopping = false;
       this.backhopTimer = 0;
-      this.playAnim('idle');
+      if (!this.alive) {
+        // Ensure downed/dead player always stays collapsed flat on the ground
+        this.knockdownPhase = 'down';
+        this.knockdownPhaseProgress = 1;
+      } else {
+        this.playAnim('idle');
+      }
       finalizePhysics();
       return;
     }
@@ -1433,8 +1628,26 @@ export class Player extends Fighter {
     });
   }
 
+  private renderKnockdownFx(): void {
+    if (!this.knockdownFxGfx.active) return;
+    if (!this.sprite.visible || this.knockdownPhase !== 'down') {
+      this.knockdownFxGfx.clear();
+      return;
+    }
+    drawKnockdownStars(
+      this.knockdownFxGfx,
+      this.x,
+      this.groundY,
+      this.z,
+      this.knockdownDir,
+      this.passiveAuraTime,
+      this.alive
+    );
+  }
+
   public override destroy(): void {
     this.passiveAuraGfx.destroy();
+    this.knockdownFxGfx.destroy();
     super.destroy();
   }
 }

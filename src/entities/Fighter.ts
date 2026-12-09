@@ -295,6 +295,112 @@ export function computeSingleFrameMotion(input: SingleFrameMotionInput): SingleF
   };
 }
 
+export type KnockdownPhase = 'none' | 'launch' | 'down' | 'getup';
+
+export interface KnockdownPoseInput {
+  phase: KnockdownPhase;
+  dir: 1 | -1;
+  baseScale: number;
+  progress: number;
+  bounced: boolean;
+  z: number;
+}
+
+/**
+ * Shared arcade knockdown pose calculation (flyback tilt -> flat prone -> springy getup).
+ * Used identically by Fighter (Solo/Host) and GuestWorldRenderer (Co-op Guest).
+ */
+export function computeKnockdownPose(input: KnockdownPoseInput): SingleFrameMotionOutput {
+  const { phase, dir, baseScale, bounced } = input;
+  const p = Phaser.Math.Clamp(input.progress, 0, 1);
+  const targetAngle = dir * 86;
+
+  if (phase === 'launch') {
+    const rotP = bounced ? 1 : 1 - Math.pow(1 - p, 2);
+    const angle = dir * Phaser.Math.Linear(26, 86, rotP);
+    const stretch = bounced ? 0 : Math.sin(p * Math.PI) * 0.08;
+    return {
+      offsetX: -dir * 10 * rotP,
+      offsetY: 3 * rotP,
+      scaleX: baseScale * (1 + stretch),
+      scaleY: baseScale * (1 - stretch * 0.6),
+      angle,
+    };
+  }
+
+  if (phase === 'down') {
+    return {
+      offsetX: -dir * 12,
+      offsetY: 6,
+      scaleX: baseScale * 1.04,
+      scaleY: baseScale * 0.89,
+      angle: targetAngle,
+    };
+  }
+
+  if (phase === 'getup') {
+    const ease = 1 - Math.pow(1 - p, 2.2);
+    const squashWave = Math.sin(p * Math.PI);
+    return {
+      offsetX: -dir * 12 * (1 - ease),
+      offsetY: 6 * (1 - ease) + 3 * squashWave,
+      scaleX: baseScale * (1 + 0.22 * squashWave),
+      scaleY: baseScale * (1 - 0.17 * squashWave),
+      angle: targetAngle * (1 - ease),
+    };
+  }
+
+  return {
+    offsetX: 0,
+    offsetY: 0,
+    scaleX: baseScale,
+    scaleY: baseScale,
+    angle: 0,
+  };
+}
+
+/**
+ * Draws classic arcade dizzy stars / impact lines above a knocked-down fighter's head.
+ */
+export function drawKnockdownStars(
+  gfx: Phaser.GameObjects.Graphics,
+  x: number,
+  groundY: number,
+  z: number,
+  dir: 1 | -1,
+  timeSec: number,
+  alive: boolean
+): void {
+  gfx.clear();
+  // Head lies in the knockback direction while prone on the floor
+  const headX = Math.round(x + dir * 38);
+  const headY = Math.round(groundY - z - 24);
+  gfx.setDepth(groundY + 24);
+
+  const ringColor = alive ? 0xffe46b : 0xb88ea8;
+  const ringAlpha = alive ? 0.55 : 0.35;
+  gfx.lineStyle(1.4, ringColor, ringAlpha);
+  gfx.strokeEllipse(headX, headY, 32, 10);
+
+  const speed = alive ? 7.2 : 2.6;
+  for (let i = 0; i < 3; i++) {
+    const a = timeSec * speed + (i * Math.PI * 2) / 3;
+    const sx = headX + Math.cos(a) * 16;
+    const sy = headY + Math.sin(a) * 5;
+    const r = alive ? 4.2 : 3.0;
+    const col = alive ? (i % 2 === 0 ? 0xffe866 : 0xffffff) : 0xc49ab4;
+
+    // 4-point arcade sparkle star
+    gfx.fillStyle(col, alive ? 0.96 : 0.65);
+    gfx.fillTriangle(sx, sy - r, sx - r * 0.35, sy, sx + r * 0.35, sy);
+    gfx.fillTriangle(sx, sy + r, sx - r * 0.35, sy, sx + r * 0.35, sy);
+    gfx.fillTriangle(sx - r, sy, sx, sy - r * 0.35, sx, sy + r * 0.35);
+    gfx.fillTriangle(sx + r, sy, sx, sy - r * 0.35, sx, sy + r * 0.35);
+    gfx.fillStyle(0xffffff, alive ? 0.95 : 0.5);
+    gfx.fillCircle(sx, sy, 1.3);
+  }
+}
+
 export class Fighter {
   public scene: Phaser.Scene;
   public sprite: Phaser.GameObjects.Sprite;
@@ -322,6 +428,11 @@ export class Fighter {
   public hurtTimer = 0;
   public knockdownTimer = 0;
   public stunTimer = 0;
+  public knockdownPhase: KnockdownPhase = 'none';
+  public knockdownDir: 1 | -1 = -1;
+  public knockdownBounced = false;
+  protected knockdownPhaseProgress = 0;
+  protected useCustomKnockdownPhysics = false;
 
   protected gravity = 1280;
   protected shadowBaseScale = 1.0;
@@ -626,6 +737,51 @@ export class Fighter {
     }
   }
 
+  protected spawnKnockdownDustRing(heavy = true): void {
+    if (!this.scene?.sys?.isActive() || !this.sprite.visible) return;
+    const cx = Math.round(this.x);
+    const cy = Math.round(this.groundY);
+
+    const ring = this.scene.add.graphics().setDepth(cy + 3);
+    ring.lineStyle(heavy ? 3.2 : 2.0, heavy ? 0xead8c2 : 0xd8c8b6, heavy ? 0.85 : 0.6);
+    ring.strokeEllipse(0, 0, heavy ? 36 : 22, heavy ? 13 : 8);
+    ring.setPosition(cx, cy);
+    this.scene.tweens.add({
+      targets: ring,
+      scaleX: heavy ? 2.8 : 2.0,
+      scaleY: heavy ? 2.3 : 1.75,
+      alpha: 0,
+      duration: heavy ? 290 : 210,
+      ease: 'Quad.easeOut',
+      onComplete: () => ring.destroy(),
+    });
+
+    const puffCount = heavy ? 7 : 4;
+    for (let i = 0; i < puffCount; i++) {
+      const angle = (i / puffCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const dist = (heavy ? 18 : 10) + Math.random() * (heavy ? 18 : 10);
+      const puff = this.scene.add
+        .circle(
+          cx + Math.cos(angle) * 8,
+          cy - 2 + Math.sin(angle) * 3,
+          (heavy ? 4.5 : 3.0) + Math.random() * 2.5,
+          0xdfd0be,
+          heavy ? 0.68 : 0.48
+        )
+        .setDepth(cy + 4);
+      this.scene.tweens.add({
+        targets: puff,
+        x: puff.x + Math.cos(angle) * dist,
+        y: puff.y + Math.sin(angle) * (dist * 0.35) - (6 + Math.random() * 10),
+        scale: heavy ? 1.85 : 1.45,
+        alpha: 0,
+        duration: heavy ? 270 : 200,
+        ease: 'Quad.easeOut',
+        onComplete: () => puff.destroy(),
+      });
+    }
+  }
+
   protected spawnMotionAfterimage(tint = this.motionTrailTint, alpha = 0.44, durationMs = 190): void {
     if (!this.scene?.sys?.isActive() || !this.sprite.visible) return;
     const frameName = this.isSingleFrameSprite ? 0 : (this.sprite.frame?.name ?? 0);
@@ -694,7 +850,14 @@ export class Fighter {
     this.groundY += this.vy * dtSec;
 
     // Friction on X when hurt/knocked back/stunned
-    if (this.hurtTimer > 0 || this.knockdownTimer > 0 || this.stunTimer > 0) {
+    if (this.knockdownPhase === 'launch' && this.z > 0) {
+      // Preserve crisp horizontal flyback arc while airborne during knockdown launch
+      this.vx *= Math.pow(0.45, dtSec);
+      this.vy *= Math.pow(0.2, dtSec);
+    } else if (this.knockdownPhase === 'down' || this.knockdownPhase === 'getup') {
+      this.vx *= Math.pow(0.03, dtSec);
+      this.vy *= Math.pow(0.03, dtSec);
+    } else if (this.hurtTimer > 0 || this.knockdownTimer > 0 || this.stunTimer > 0) {
       this.vx *= Math.pow(0.06, dtSec);
       this.vy *= Math.pow(0.06, dtSec);
     }
@@ -705,7 +868,10 @@ export class Fighter {
       this.vz -= this.gravity * dtSec;
       if (this.z <= 0) {
         this.z = 0;
-        if (this.knockdownTimer > 0 && Math.abs(this.vz) > 180) {
+        if (this.useCustomKnockdownPhysics && this.knockdownPhase === 'launch') {
+          // Player knockdown bounce & ground impact is orchestrated by onKnockdownTouchdown()
+          this.onKnockdownTouchdown();
+        } else if (this.knockdownTimer > 0 && Math.abs(this.vz) > 180) {
           this.vz = Math.abs(this.vz) * 0.28;
         } else {
           this.vz = 0;
@@ -714,7 +880,13 @@ export class Fighter {
     }
 
     // Detect ground touchdown -> trigger landing horizontal squash + landing dust ring!
-    if (wasAirborne && this.z === 0 && !this.isFloatingSprite && this.knockdownTimer <= 0) {
+    if (
+      wasAirborne &&
+      this.z === 0 &&
+      !this.isFloatingSprite &&
+      this.knockdownTimer <= 0 &&
+      this.knockdownPhase === 'none'
+    ) {
       this.landingSquashTimer = 155;
       this.spawnLandingDustRing();
     }
@@ -771,6 +943,14 @@ export class Fighter {
     }
   }
 
+  protected onKnockdownTouchdown(): void {
+    this.vz = 0;
+  }
+
+  public getKnockdownProgress(): number {
+    return Phaser.Math.Clamp(this.knockdownPhaseProgress, 0, 1);
+  }
+
   public syncVisuals(): void {
     const flipX = this.getFlipX();
     let offsetX = 0;
@@ -779,7 +959,21 @@ export class Fighter {
     let scaleY = this.baseScale;
     let angle = 0;
 
-    if (this.knockdownTimer > 120 && this.z <= 2) {
+    if (this.knockdownPhase !== 'none') {
+      const kdOut = computeKnockdownPose({
+        phase: this.knockdownPhase,
+        dir: this.knockdownDir,
+        baseScale: this.baseScale,
+        progress: this.knockdownPhaseProgress,
+        bounced: this.knockdownBounced,
+        z: this.z,
+      });
+      offsetX = kdOut.offsetX;
+      offsetY = kdOut.offsetY;
+      scaleX = kdOut.scaleX;
+      scaleY = kdOut.scaleY;
+      angle = kdOut.angle;
+    } else if (this.knockdownTimer > 120 && this.z <= 2) {
       angle = this.facing > 0 ? -72 : 72;
     } else if (this.isSingleFrameSprite) {
       // Determine effective procedural action
@@ -822,9 +1016,17 @@ export class Fighter {
 
     const zRatio = Phaser.Math.Clamp(1 - this.z / 280, 0.35, 1);
     const shadowY = this.isSingleFrameSprite ? Math.round(this.groundY) : Math.round(this.groundY + 1);
+    const shadowScaleX =
+      this.knockdownPhase === 'down'
+        ? this.shadowBaseScale * 1.38
+        : this.knockdownPhase === 'launch' && this.knockdownBounced
+          ? this.shadowBaseScale * 1.25 * zRatio
+          : this.shadowBaseScale * zRatio;
+    const shadowScaleY =
+      this.knockdownPhase === 'down' ? this.shadowBaseScale * 0.86 : this.shadowBaseScale * zRatio;
     this.shadow
-      .setPosition(Math.round(this.x), shadowY)
-      .setScale(this.shadowBaseScale * zRatio)
+      .setPosition(Math.round(this.x + (this.knockdownPhase === 'down' ? this.knockdownDir * 8 : 0)), shadowY)
+      .setScale(shadowScaleX, shadowScaleY)
       .setDepth(this.groundY - 1);
   }
 

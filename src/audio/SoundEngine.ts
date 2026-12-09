@@ -1174,6 +1174,58 @@ class SoundEngine {
       this.playSynthNote(f, now + idx * 0.075, idx === notes.length - 1 ? 0.38 : 0.14, 'square', 0.15, this.sfxGain, 3400);
     });
   }
+
+  public playCoinTick(pitchIndex = 0): void {
+    this.unlock();
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Crisp, rising arcade coin chime as flying coins land on the HUD GOLD counter
+    const semitones = [0, 2, 4, 5, 7, 9, 11, 12];
+    const semi = semitones[Math.abs(pitchIndex) % semitones.length];
+    const baseFreq = 1280 * Math.pow(2, semi / 12);
+    this.playSynthNote(baseFreq, now, 0.055, 'triangle', 0.13, this.sfxGain, 4800);
+    this.playSynthNote(baseFreq * 1.5, now + 0.022, 0.075, 'sine', 0.11, this.sfxGain, 5600);
+  }
+
+  public playBodyThud(heavy = true): void {
+    this.unlock();
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Heavy grounded body slam thud on knockdown floor impact
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(heavy ? 128 : 98, now);
+    osc.frequency.exponentialRampToValueAtTime(34, now + (heavy ? 0.18 : 0.11));
+    gain.gain.setValueAtTime(heavy ? 0.44 : 0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.2 : 0.12));
+    osc.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + (heavy ? 0.22 : 0.14));
+
+    // Low-passed muffled stone floor dust impact noise
+    const dur = heavy ? 0.15 : 0.09;
+    const bufferSize = Math.floor(this.ctx.sampleRate * dur);
+    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const t = i / bufferSize;
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 1.8);
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(heavy ? 520 : 380, now);
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(heavy ? 0.34 : 0.18, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.sfxGain);
+    noise.start(now);
+  }
 }
 
 export const soundEngine = new SoundEngine();
