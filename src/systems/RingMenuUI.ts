@@ -1,0 +1,312 @@
+import Phaser from 'phaser';
+import { ClassId, RingItemId, RingSlotState, WeaponId } from '../types/game';
+import { getWeaponDisplayName, WEAPON_MAP } from '../data/weapons';
+import { soundEngine } from '../audio/SoundEngine';
+
+export type RingActivateResult =
+  | { kind: 'item'; itemId: RingItemId; slot: RingSlotState }
+  | { kind: 'weapon'; weaponId: WeaponId; slot: RingSlotState };
+
+export class RingMenuUI {
+  private scene: Phaser.Scene;
+  private container: Phaser.GameObjects.Container;
+  private ringGfx: Phaser.GameObjects.Graphics;
+  private slotNodes: Array<{
+    bg: Phaser.GameObjects.Arc;
+    icon: Phaser.GameObjects.Image;
+    countText: Phaser.GameObjects.Text;
+  }> = [];
+  private labelBg: Phaser.GameObjects.Rectangle;
+  private titleText: Phaser.GameObjects.Text;
+  private descText: Phaser.GameObjects.Text;
+  private hintText: Phaser.GameObjects.Text;
+  private itemSlots: RingSlotState[] = [];
+  private weaponSlots: RingSlotState[] = [];
+  private slots: RingSlotState[] = [];
+  private selectedIndex = 0;
+  private open = false;
+  private openedBy: 'tab' | 'q' | 'e' | null = null;
+  private openGuardFrames = 0;
+  private animAngle = 0;
+  private targetAngle = 0;
+  private expandProgress = 0;
+
+  constructor(
+    scene: Phaser.Scene,
+    initialItemSlots: RingSlotState[],
+    ownedWeapons: WeaponId[] = ['iron_default'],
+    equippedWeaponId: WeaponId = 'iron_default',
+    classId: ClassId = 'paladin'
+  ) {
+    this.scene = scene;
+    this.itemSlots = initialItemSlots.map((s) => ({ ...s, kind: 'item' }));
+
+    this.container = scene.add.container(0, 0).setDepth(5000).setVisible(false);
+    this.ringGfx = scene.add.graphics();
+    this.container.add(this.ringGfx);
+
+    this.labelBg = scene.add
+      .rectangle(0, 99, 332, 62, 0x120814, 0.95)
+      .setStrokeStyle(1.5, 0xd4a454);
+    this.titleText = scene.add
+      .text(0, 80, '', {
+        fontSize: '12.5px',
+        fontStyle: 'bold',
+        color: '#ffe39e',
+      })
+      .setOrigin(0.5);
+    this.descText = scene.add
+      .text(0, 98, '', {
+        fontSize: '10.5px',
+        color: '#dfd0c4',
+      })
+      .setOrigin(0.5);
+    this.hintText = scene.add
+      .text(0, 117, '[←/→] 회전 · [TAB/Q/ESC] 닫기 · [Z/ENTER] 사용/장착', {
+        fontSize: '10px',
+        fontStyle: 'bold',
+        color: '#9ce6ff',
+      })
+      .setOrigin(0.5);
+
+    this.container.add([this.labelBg, this.titleText, this.descText, this.hintText]);
+    this.syncWeapons(ownedWeapons, equippedWeaponId, classId);
+  }
+
+  public syncWeapons(ownedWeapons: WeaponId[], equippedWeaponId: WeaponId, classId: ClassId): void {
+    const prevSelectedId = this.slots[this.selectedIndex]?.id;
+    const uniqueWeapons: WeaponId[] = ownedWeapons.includes('iron_default')
+      ? [...new Set(ownedWeapons)]
+      : ['iron_default', ...new Set(ownedWeapons)];
+
+    this.weaponSlots = uniqueWeapons.map((wId) => {
+      const def = WEAPON_MAP[wId] ?? WEAPON_MAP.iron_default;
+      const equipped = wId === equippedWeaponId;
+      return {
+        id: wId,
+        kind: 'weapon',
+        weaponId: wId,
+        equipped,
+        rarityHex: def.rarityHex,
+        nameKo: getWeaponDisplayName(wId, classId),
+        nameEn: def.nameEn,
+        shortDescKo: def.shortDescKo,
+        count: 1,
+        maxCount: 1,
+        iconKey: def.iconKey,
+        tint: def.rarityColor,
+      };
+    });
+
+    this.slots = [...this.itemSlots, ...this.weaponSlots];
+    const keptIdx = prevSelectedId ? this.slots.findIndex((s) => s.id === prevSelectedId) : 0;
+    this.selectedIndex = keptIdx >= 0 ? keptIdx : 0;
+    this.rebuildSlotNodes();
+    this.animAngle = -(this.selectedIndex * Math.PI * 2) / Math.max(1, this.slots.length);
+    this.targetAngle = this.animAngle;
+    this.refreshTexts();
+  }
+
+  private rebuildSlotNodes(): void {
+    for (const node of this.slotNodes) {
+      node.bg.destroy();
+      node.icon.destroy();
+      node.countText.destroy();
+    }
+    this.slotNodes = [];
+
+    this.slots.forEach((slot) => {
+      const isWeapon = slot.kind === 'weapon';
+      const bg = this.scene.add
+        .circle(0, 0, 21, isWeapon ? 0x1e1329 : 0x1a0e1d, 0.93)
+        .setStrokeStyle(2, isWeapon ? slot.tint : 0x7e5468);
+      const icon = this.scene.add.image(0, -2, slot.iconKey).setScale(0.95);
+      const countText = this.scene.add
+        .text(13, 12, '', {
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#ffe8a8',
+          stroke: '#0c060c',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5);
+      this.container.add([bg, icon, countText]);
+      this.slotNodes.push({ bg, icon, countText });
+    });
+
+    // Keep label box on top of slot nodes
+    this.container.bringToTop(this.labelBg);
+    this.container.bringToTop(this.titleText);
+    this.container.bringToTop(this.descText);
+    this.container.bringToTop(this.hintText);
+  }
+
+  public isOpen(): boolean {
+    return this.open;
+  }
+
+  public getOpenedBy(): 'tab' | 'q' | 'e' | null {
+    return this.openedBy;
+  }
+
+  public canAcceptCloseInput(): boolean {
+    return this.open && this.openGuardFrames <= 0;
+  }
+
+  public getSlots(): RingSlotState[] {
+    return this.slots;
+  }
+
+  public getItemSlots(): Array<{ id: RingItemId; count: number }> {
+    return this.itemSlots.map((s) => ({ id: s.id as RingItemId, count: s.count }));
+  }
+
+  public getSelectedSlot(): RingSlotState {
+    return this.slots[this.selectedIndex] ?? this.slots[0];
+  }
+
+  public openMenu(rotateDir: -1 | 0 | 1 = 0, openedBy: 'tab' | 'q' | 'e' = 'tab'): void {
+    if (!this.open) {
+      this.open = true;
+      this.openedBy = openedBy;
+      this.openGuardFrames = 1;
+      this.expandProgress = 0.15;
+      this.container.setVisible(true);
+      soundEngine.playMenuOpen();
+    }
+    if (rotateDir !== 0) {
+      this.rotate(rotateDir);
+    } else {
+      this.refreshTexts();
+    }
+  }
+
+  public closeMenu(playSfx = false): void {
+    const wasOpen = this.open;
+    this.open = false;
+    this.openedBy = null;
+    this.openGuardFrames = 0;
+    this.container.setVisible(false);
+    if (wasOpen && playSfx) {
+      soundEngine.playMenuTick();
+    }
+  }
+
+  public rotate(dir: -1 | 1): void {
+    const n = this.slots.length;
+    if (n <= 0) return;
+    this.selectedIndex = (this.selectedIndex + dir + n) % n;
+    this.targetAngle -= (dir * Math.PI * 2) / n;
+    soundEngine.playMenuTick();
+    this.refreshTexts();
+  }
+
+  public activateSelected(): RingActivateResult | null {
+    const slot = this.slots[this.selectedIndex];
+    if (!slot) return null;
+
+    if (slot.kind === 'weapon' && slot.weaponId) {
+      return { kind: 'weapon', weaponId: slot.weaponId, slot };
+    }
+
+    if (slot.count <= 0) {
+      soundEngine.playGuard(false);
+      return null;
+    }
+    slot.count--;
+    this.refreshTexts();
+    return { kind: 'item', itemId: slot.id as RingItemId, slot };
+  }
+
+  public addItem(id: RingItemId, amount: number): void {
+    const slot = this.itemSlots.find((s) => s.id === id);
+    if (!slot) return;
+    slot.count = Math.min(slot.maxCount, slot.count + amount);
+    this.refreshTexts();
+  }
+
+  public setItemCounts(saved: Array<{ id: RingItemId; count: number }>): void {
+    for (const s of saved) {
+      const slot = this.itemSlots.find((it) => it.id === s.id);
+      if (slot) {
+        slot.count = Phaser.Math.Clamp(s.count, 0, slot.maxCount);
+      }
+    }
+    this.refreshTexts();
+  }
+
+  private refreshTexts(): void {
+    this.slots.forEach((slot, i) => {
+      const node = this.slotNodes[i];
+      if (!node) return;
+      if (slot.kind === 'weapon') {
+        const wDef = slot.weaponId ? WEAPON_MAP[slot.weaponId] : WEAPON_MAP.iron_default;
+        node.countText.setText(slot.equipped ? 'E' : wDef.atkBonus > 0 ? `+${wDef.atkBonus}` : 'W');
+        node.countText.setColor(slot.equipped ? '#7effa8' : wDef.rarityHex);
+        node.icon.setAlpha(1);
+      } else {
+        node.countText.setText(`${slot.count}`);
+        node.countText.setColor(slot.count > 0 ? '#ffe8a8' : '#7a5c66');
+        node.icon.setAlpha(slot.count > 0 ? 1 : 0.35);
+      }
+    });
+    const cur = this.slots[this.selectedIndex];
+    if (cur) {
+      if (cur.kind === 'weapon') {
+        this.titleText
+          .setText(`[무기] ${cur.nameKo}${cur.equipped ? ' (장착 중)' : ''}`)
+          .setColor(cur.rarityHex ?? '#ffe39e');
+        this.descText.setText(
+          cur.equipped ? `${cur.shortDescKo} (현재 장착)` : `${cur.shortDescKo} [J/Enter 장착]`
+        );
+      } else {
+        this.titleText.setText(`${cur.nameKo} (${cur.count}/${cur.maxCount})`).setColor('#ffe39e');
+        this.descText.setText(cur.count > 0 ? `${cur.shortDescKo} [J/Enter 사용]` : '잔여 수량 없음');
+      }
+    }
+  }
+
+  public update(anchorX: number, anchorY: number, realDeltaSec: number): void {
+    if (!this.open) return;
+
+    if (this.openGuardFrames > 0) {
+      this.openGuardFrames--;
+    }
+
+    const cam = this.scene.cameras.main;
+    const clampedX = Phaser.Math.Clamp(anchorX, cam.scrollX + 178, cam.scrollX + cam.width - 178);
+    const clampedY = Phaser.Math.Clamp(anchorY - 56, 110, cam.height - 150);
+    this.container.setPosition(clampedX, clampedY);
+
+    this.expandProgress = Math.min(1, this.expandProgress + realDeltaSec * 7.5);
+    this.animAngle += (this.targetAngle - this.animAngle) * Math.min(1, realDeltaSec * 14);
+
+    const n = this.slots.length;
+    const baseRadius = n >= 7 ? 64 : 58;
+    const radius = baseRadius * this.expandProgress;
+    this.ringGfx.clear();
+    this.ringGfx.lineStyle(2, 0xd4a454, 0.55);
+    this.ringGfx.strokeCircle(0, 0, radius);
+    this.ringGfx.lineStyle(1, 0x9e2440, 0.45);
+    this.ringGfx.strokeCircle(0, 0, radius + 7);
+
+    for (let i = 0; i < n; i++) {
+      const angle = -Math.PI / 2 + (i * Math.PI * 2) / n + this.animAngle;
+      const sx = Math.cos(angle) * radius;
+      const sy = Math.sin(angle) * radius;
+      const node = this.slotNodes[i];
+      const slot = this.slots[i];
+      const isSelected = i === this.selectedIndex;
+      const isWeapon = slot.kind === 'weapon';
+
+      node.bg.setPosition(sx, sy);
+      node.bg.setScale(isSelected ? 1.2 : 0.9);
+      const borderColor = isSelected ? 0xffd56b : isWeapon ? (slot.equipped ? 0x7effa8 : slot.tint) : 0x6b455a;
+      const fillColor = isSelected ? 0x3b182a : isWeapon ? 0x20122e : 0x190e1c;
+      node.bg.setStrokeStyle(isSelected ? 3 : slot.equipped ? 2.2 : 1.5, borderColor);
+      node.bg.setFillStyle(fillColor, 0.95);
+      node.icon.setPosition(sx, sy - 2).setScale(isSelected ? 1.15 : 0.88);
+      node.countText.setPosition(sx + 14, sy + 13);
+    }
+  }
+}

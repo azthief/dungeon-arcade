@@ -1,0 +1,1346 @@
+import Phaser from 'phaser';
+import { ClassDefinition, SkillId, WeaponId } from '../types/game';
+import { WEAPON_MAP, WeaponDefinition } from '../data/weapons';
+import { getClassSkill } from '../data/skills';
+import { InputSnapshot } from '../systems/InputManager';
+import { Fighter } from './Fighter';
+import { soundEngine } from '../audio/SoundEngine';
+
+export interface PlayerHitboxEvent {
+  x: number;
+  groundY: number;
+  rangeX: number;
+  rangeY: number;
+  damage: number;
+  knockbackX: number;
+  launchZ: number;
+  heavy: boolean;
+  undeadBonus: number;
+  facing: 1 | -1;
+  hitSet?: Set<object>;
+  isLowSweep?: boolean;
+  isStunStrike?: boolean;
+  isRisingLauncher?: boolean;
+  isAirAttack?: boolean;
+  stunMs?: number;
+  bossStunMs?: number;
+  applyBleed?: boolean;
+  weaponId?: WeaponId;
+}
+
+export interface PlayerCallbacks {
+  onMeleeHitbox: (evt: PlayerHitboxEvent) => void;
+  onFireSilverBolt: (
+    x: number,
+    groundY: number,
+    z: number,
+    facing: 1 | -1,
+    damage: number,
+    vy?: number,
+    vz?: number
+  ) => void;
+  onFireHolyOrb?: (x: number, groundY: number, z: number, facing: 1 | -1, damage: number) => void;
+  onClassSpecial: (player: Player) => void;
+  onMegaCrash: (player: Player, hpCost: number) => void;
+  onMegaCrashLowHp: (player: Player) => void;
+  onParryCounter: (player: Player, isJustGuard: boolean) => void;
+  onPaladinFinisherPillar?: (player: Player) => void;
+  onPaladinDiveLand?: (player: Player) => void;
+  onMercenaryEarthShatter?: (player: Player) => void;
+  onMercenaryWhirlwindTick?: (player: Player) => void;
+  onWitchHunterAirStep?: (player: Player) => void;
+  onClericJumpLand?: (player: Player) => void;
+  onSlideDust: (x: number, groundY: number, dir: 1 | -1) => void;
+  onBackhopBurst: (x: number, groundY: number, z: number, facing: 1 | -1) => void;
+  onBackhopAfterimage: (x: number, y: number, flipX: boolean, textureKey: string, frameIndex: number, tint: number) => void;
+  onStunStrikeStart?: (player: Player) => void;
+  onRisingLauncherStart?: (player: Player) => void;
+  onWeaponSlashVfx?: (
+    x: number,
+    groundY: number,
+    z: number,
+    facing: 1 | -1,
+    weaponId: WeaponId,
+    style: 'combo' | 'heavy' | 'stun' | 'launcher'
+  ) => void;
+}
+
+export class Player extends Fighter {
+  private static readonly SLIDE_DURATION_MS = 320;
+  private static readonly SLIDE_COOLDOWN_MS = 340;
+  private static readonly SLIDE_EVADE_IFRAME_MS = 165;
+  private static readonly BACKHOP_DOUBLE_TAP_MS = 225;
+  private static readonly BACKHOP_DURATION_MS = 290;
+  private static readonly BACKHOP_IFRAME_MS = 220;
+  private static readonly MEGA_CRASH_DURATION_MS = 340;
+  private static readonly MEGA_CRASH_IFRAME_MS = 460;
+  private static readonly MEGA_CRASH_COOLDOWN_MS = 550;
+  private static readonly MEGA_CRASH_HP_RATIO = 0.09;
+  private static readonly PALADIN_EMPOWER_MS = 3500;
+  private static readonly MERCENARY_WHIRLWIND_MS = 950;
+
+  public readonly classDef: ClassDefinition;
+  public guarding = false;
+  public guardStartTime = 0;
+
+  public comboStep = 0; // 0 = not attacking, 1..maxCombo
+  public attackTimer = 0;
+  public attackTotalMs = 0;
+  public attackHitFired = false;
+  public secondAttackHitFired = false;
+  public comboQueued = false;
+  public comboResetTimer = 0;
+
+  public dashTimer = 0;
+  public dashDir: 1 | -1 = 1;
+  public isDashAttack = false;
+  public isJumpAttack = false;
+  public isStunStrike = false;
+  public isRisingLauncher = false;
+  public magicCastTimer = 0;
+
+  // Class-specific unique combat states
+  public holyEmpowerTimer = 0; // Paladin: +25% ATK & golden aura for 3.5s after guard/parry
+  public paladinDiveArmed = false; // Paladin: diagonal dive slam -> landing shockwave
+  public clericJumpSlamArmed = false; // Cleric: jump slam -> 360° landing holy ring
+  public whirlwindTimer = 0; // Mercenary: 0.95s moveable 360° Flame Whirlwind
+  private whirlwindTickTimer = 0;
+  private whirlwindSpinTimer = 0;
+  public airStepUsedThisAir = false; // Witch Hunter: Air Step (2nd mid-air jump)
+  public lastTakenDamage = 0;
+
+  // Passive / Buff visual aura under player
+  private passiveAuraGfx: Phaser.GameObjects.Graphics;
+  private passiveAuraTime = 0;
+
+  // Unlocked Command Skills & Equipped Primary Weapon
+  public unlockedSkills = new Set<SkillId>();
+  public equippedWeaponId: WeaponId = 'iron_default';
+  public stunStrikeCooldownTimer = 0;
+  public risingLauncherCooldownTimer = 0;
+
+  // Mega Crash (Attack + Jump desperation attack) state
+  public megaCrashTimer = 0;
+  public megaCrashCooldownTimer = 0;
+
+  // Command Sliding state
+  public slideTimer = 0;
+  public slideDir: 1 | -1 = 1;
+  public slideCooldownTimer = 0;
+  private slideHitSet = new Set<object>();
+  private slideDustTimer = 0;
+
+  // Backhop (Double-tap Jump) state
+  public isBackhopping = false;
+  public backhopTimer = 0;
+  public backhopDir: 1 | -1 = -1;
+  private backhopUsedThisAir = false;
+  private backhopAfterimageTimer = 0;
+  private lastJumpPressTime = -9999;
+
+  // Evasion i-frames (separate from hurt invuln blinking)
+  public evadeInvulnTimer = 0;
+
+  public specialCooldownTimer = 0;
+  private callbacks: PlayerCallbacks;
+
+  constructor(
+    scene: Phaser.Scene,
+    classDef: ClassDefinition,
+    x: number,
+    groundY: number,
+    callbacks: PlayerCallbacks
+  ) {
+    super(scene, `hero_${classDef.id}`, x, groundY, classDef.stats.hp, 1.05);
+    this.classDef = classDef;
+    this.gravity = classDef.stats.gravity;
+    this.callbacks = callbacks;
+    this.passiveAuraGfx = scene.add.graphics().setDepth(groundY + 1);
+    this.playAnim('idle');
+  }
+
+  public isSliding(): boolean {
+    return this.slideTimer > 0;
+  }
+
+  public isLowProfile(): boolean {
+    return this.slideTimer > 0;
+  }
+
+  public isEvadeInvuln(): boolean {
+    return this.evadeInvulnTimer > 0;
+  }
+
+  public isWhirlwinding(): boolean {
+    return this.whirlwindTimer > 0;
+  }
+
+  /**
+   * Mercenary Blood Rage: lost HP ratio (0..1) -> up to +30% ATK bonus.
+   */
+  public getBloodRageBonusRatio(): number {
+    if (this.classDef.id !== 'mercenary') return 0;
+    const lost = Phaser.Math.Clamp(1 - this.hp / Math.max(1, this.maxHp), 0, 1);
+    return lost * 0.3;
+  }
+
+  /**
+   * Mercenary Super Armor during 3rd-hit Earth Shatter finisher and Flame Whirlwind.
+   */
+  public hasSuperArmor(): boolean {
+    if (this.classDef.id !== 'mercenary') return false;
+    return this.whirlwindTimer > 0 || (this.attackTimer > 0 && this.comboStep >= this.classDef.maxCombo);
+  }
+
+  public isHolyEmpowered(): boolean {
+    return this.classDef.id === 'paladin' && this.holyEmpowerTimer > 0;
+  }
+
+  public hasSkill(id: SkillId): boolean {
+    return this.unlockedSkills.has(id);
+  }
+
+  public unlockSkill(id: SkillId): void {
+    this.unlockedSkills.add(id);
+  }
+
+  public getUnlockedSkills(): SkillId[] {
+    return Array.from(this.unlockedSkills);
+  }
+
+  public equipWeapon(id: WeaponId): void {
+    this.equippedWeaponId = WEAPON_MAP[id] ? id : 'iron_default';
+  }
+
+  public getEquippedWeapon(): WeaponDefinition {
+    return WEAPON_MAP[this.equippedWeaponId] ?? WEAPON_MAP.iron_default;
+  }
+
+  public getEffectiveAtk(): number {
+    const raw = this.classDef.stats.atk + this.getEquippedWeapon().atkBonus;
+    if (this.classDef.id === 'paladin' && this.holyEmpowerTimer > 0) {
+      return Math.round(raw * 1.25);
+    }
+    if (this.classDef.id === 'mercenary') {
+      return Math.round(raw * (1 + this.getBloodRageBonusRatio()));
+    }
+    return raw;
+  }
+
+  public getSpecialReadyRatio(): number {
+    if (this.specialCooldownTimer <= 0) return 1;
+    return Phaser.Math.Clamp(1 - this.specialCooldownTimer / this.classDef.specialCooldownMs, 0, 1);
+  }
+
+  public getMegaCrashHpCost(): number {
+    return Math.max(1, Math.round(this.maxHp * Player.MEGA_CRASH_HP_RATIO));
+  }
+
+  public heal(amount: number): number {
+    const before = this.hp;
+    this.hp = Math.min(this.maxHp, this.hp + Math.round(amount));
+    return this.hp - before;
+  }
+
+  public startMagicPose(durationMs = 620): void {
+    this.magicCastTimer = durationMs;
+    this.invulnTimer = Math.max(this.invulnTimer, durationMs + 250);
+    this.attackTimer = 0;
+    this.whirlwindTimer = 0;
+    this.dashTimer = 0;
+    this.slideTimer = 0;
+    this.isBackhopping = false;
+    this.backhopTimer = 0;
+    this.guarding = false;
+    this.vx = 0;
+    this.vy = 0;
+    this.playAnim('magic', false);
+  }
+
+  public startMercenaryWhirlwind(): void {
+    this.whirlwindTimer = Player.MERCENARY_WHIRLWIND_MS;
+    this.whirlwindTickTimer = 0; // immediate first spin hit!
+    this.whirlwindSpinTimer = 0;
+    this.attackTimer = 0;
+    this.comboStep = 0;
+    this.comboQueued = false;
+    this.dashTimer = 0;
+    this.guarding = false;
+    this.playAnim('attack3', false);
+  }
+
+  public grantPaladinEmpower(): void {
+    if (this.classDef.id === 'paladin') {
+      this.holyEmpowerTimer = Player.PALADIN_EMPOWER_MS;
+    }
+  }
+
+  public takeDamage(
+    rawDamage: number,
+    sourceX: number,
+    knockbackX = 140,
+    launchZ = 0
+  ): 'hit' | 'guarded' | 'parried' | 'evaded' | 'armor' | 'ignored' {
+    if (!this.alive || this.invulnTimer > 0) return 'ignored';
+    if (this.evadeInvulnTimer > 0) return 'evaded';
+
+    const incomingFromFront = (sourceX >= this.x && this.facing === 1) || (sourceX <= this.x && this.facing === -1);
+    const now = this.scene.time.now;
+
+    if (this.guarding && incomingFromFront) {
+      const guardElapsed = now - this.guardStartTime;
+      // Just Guard / Parry window (260ms for Paladin, 175ms for others)
+      const parryWindow = this.classDef.id === 'paladin' ? 260 : 175;
+      if (guardElapsed <= parryWindow) {
+        soundEngine.playGuard(true);
+        this.invulnTimer = 380;
+        this.triggerHitFlash(100);
+        if (this.classDef.id === 'paladin') {
+          this.grantPaladinEmpower();
+        }
+        this.callbacks.onParryCounter(this, true);
+        return 'parried';
+      }
+
+      // Normal Guard
+      const reduced = Math.max(1, Math.round(rawDamage * (1 - this.classDef.stats.def)));
+      this.lastTakenDamage = reduced;
+      this.hp = Math.max(0, this.hp - reduced);
+      soundEngine.playGuard(false);
+      this.vx = (sourceX > this.x ? -1 : 1) * (this.classDef.id === 'paladin' ? 55 : 90);
+      this.invulnTimer = 280;
+      if (this.hp <= 0) {
+        this.alive = false;
+      } else if (this.classDef.id === 'paladin') {
+        // Paladin Aegis Counter also triggers on normal guard!
+        this.grantPaladinEmpower();
+        this.callbacks.onParryCounter(this, false);
+      }
+      return 'guarded';
+    }
+
+    // Mercenary Super Armor: ignores hitstun/knockback & reduces damage by 40%
+    if (this.hasSuperArmor()) {
+      const armorDmg = Math.max(1, Math.round(rawDamage * 0.6));
+      this.lastTakenDamage = armorDmg;
+      this.hp = Math.max(0, this.hp - armorDmg);
+      this.invulnTimer = 260;
+      this.triggerHitFlash(90);
+      soundEngine.playGuard(false);
+      if (this.hp <= 0) {
+        this.alive = false;
+        this.whirlwindTimer = 0;
+        this.attackTimer = 0;
+      }
+      return 'armor';
+    }
+
+    // Unblocked hit
+    const finalDmg = Math.round(rawDamage);
+    this.lastTakenDamage = finalDmg;
+    this.hp = Math.max(0, this.hp - finalDmg);
+    this.attackTimer = 0;
+    this.whirlwindTimer = 0;
+    this.comboStep = 0;
+    this.comboQueued = false;
+    this.dashTimer = 0;
+    this.slideTimer = 0;
+    this.isBackhopping = false;
+    this.backhopTimer = 0;
+    this.paladinDiveArmed = false;
+    this.clericJumpSlamArmed = false;
+    this.guarding = false;
+    this.invulnTimer = 680;
+    this.triggerHitFlash(110);
+    const dir = sourceX > this.x ? -1 : 1;
+    this.applyKnockback(dir, knockbackX, launchZ, 260);
+    soundEngine.playHit(launchZ > 0);
+    if (this.hp <= 0) {
+      this.alive = false;
+    }
+    return 'hit';
+  }
+
+  public updatePlayer(
+    dtSec: number,
+    input: InputSnapshot,
+    minX: number,
+    maxX: number,
+    controlsLocked: boolean
+  ): void {
+    const dtMs = dtSec * 1000;
+    const wasAirborne = this.z > 0;
+    this.passiveAuraTime += dtSec;
+
+    if (this.holyEmpowerTimer > 0) {
+      this.holyEmpowerTimer = Math.max(0, this.holyEmpowerTimer - dtMs);
+    }
+    if (this.specialCooldownTimer > 0) {
+      this.specialCooldownTimer = Math.max(0, this.specialCooldownTimer - dtMs);
+    }
+    if (this.stunStrikeCooldownTimer > 0) {
+      this.stunStrikeCooldownTimer = Math.max(0, this.stunStrikeCooldownTimer - dtMs);
+    }
+    if (this.risingLauncherCooldownTimer > 0) {
+      this.risingLauncherCooldownTimer = Math.max(0, this.risingLauncherCooldownTimer - dtMs);
+    }
+    if (this.megaCrashCooldownTimer > 0) {
+      this.megaCrashCooldownTimer = Math.max(0, this.megaCrashCooldownTimer - dtMs);
+    }
+    if (this.slideCooldownTimer > 0) {
+      this.slideCooldownTimer = Math.max(0, this.slideCooldownTimer - dtMs);
+    }
+    if (this.evadeInvulnTimer > 0) {
+      this.evadeInvulnTimer = Math.max(0, this.evadeInvulnTimer - dtMs);
+    }
+    if (this.comboResetTimer > 0) {
+      this.comboResetTimer -= dtMs;
+      if (this.comboResetTimer <= 0 && this.attackTimer <= 0) {
+        this.comboStep = 0;
+      }
+    }
+
+    // Reset air flags once safely landed on ground
+    if (this.z === 0 && this.vz === 0 && !this.isBackhopping) {
+      this.backhopUsedThisAir = false;
+      this.airStepUsedThisAir = false;
+    }
+
+    const finalizePhysics = () => {
+      this.updateBasePhysics(dtSec, minX, maxX);
+      // Detect landing events for Paladin dive slam & Cleric 360° holy ring!
+      if (wasAirborne && this.z === 0) {
+        this.airStepUsedThisAir = false;
+        this.backhopUsedThisAir = false;
+        if (this.paladinDiveArmed) {
+          this.paladinDiveArmed = false;
+          this.vx = 0;
+          this.callbacks.onPaladinDiveLand?.(this);
+        }
+        if (this.clericJumpSlamArmed) {
+          this.clericJumpSlamArmed = false;
+          this.callbacks.onClericJumpLand?.(this);
+        }
+      }
+      this.renderPassiveAura();
+    };
+
+    // Priority 0 (Highest): Mega Crash (Attack + Jump simultaneous desperation burst)
+    if (
+      input.megaCrashPressed &&
+      !controlsLocked &&
+      this.alive &&
+      this.magicCastTimer <= 0 &&
+      this.megaCrashTimer <= 0 &&
+      this.megaCrashCooldownTimer <= 0
+    ) {
+      if (this.hp <= 1) {
+        this.callbacks.onMegaCrashLowHp(this);
+      } else {
+        this.startMegaCrash(input.nowMs);
+        finalizePhysics();
+        return;
+      }
+    }
+
+    // Magic casting lock
+    if (this.magicCastTimer > 0) {
+      this.magicCastTimer -= dtMs;
+      this.vx = 0;
+      this.vy = 0;
+      finalizePhysics();
+      return;
+    }
+
+    // Active Mega Crash burst pose lock
+    if (this.megaCrashTimer > 0) {
+      this.megaCrashTimer = Math.max(0, this.megaCrashTimer - dtMs);
+      this.vx = 0;
+      this.vy = 0;
+      finalizePhysics();
+      return;
+    }
+
+    // Hurt / Knockdown lock
+    if (this.hurtTimer > 0 || this.knockdownTimer > 0) {
+      this.guarding = false;
+      this.slideTimer = 0;
+      this.whirlwindTimer = 0;
+      this.isBackhopping = false;
+      this.backhopTimer = 0;
+      this.paladinDiveArmed = false;
+      this.clericJumpSlamArmed = false;
+      finalizePhysics();
+      return;
+    }
+
+    if (controlsLocked || !this.alive) {
+      this.vx = 0;
+      this.vy = 0;
+      this.guarding = false;
+      this.slideTimer = 0;
+      this.whirlwindTimer = 0;
+      this.isBackhopping = false;
+      this.backhopTimer = 0;
+      this.playAnim('idle');
+      finalizePhysics();
+      return;
+    }
+
+    // Active Mercenary Flame Whirlwind (0.95s moveable 360° spinning multi-hit with Super Armor!)
+    if (this.whirlwindTimer > 0) {
+      this.whirlwindTimer = Math.max(0, this.whirlwindTimer - dtMs);
+      const spinSpd = this.classDef.stats.spd * 1.08;
+      this.vx = input.moveX * spinSpd;
+      this.vy = input.moveY * spinSpd * 0.72;
+
+      // Rapid visual spin flipping facing every 85ms
+      this.whirlwindSpinTimer -= dtMs;
+      if (this.whirlwindSpinTimer <= 0) {
+        this.whirlwindSpinTimer = 85;
+        this.facing = this.facing === 1 ? -1 : 1;
+        this.playAnim(this.facing > 0 ? 'attack3' : 'attack1', false);
+        soundEngine.playSwing(0.75);
+      }
+
+      // Multi-hit whirlwind damage ticks every 155ms (~6 hits over 950ms)
+      this.whirlwindTickTimer -= dtMs;
+      if (this.whirlwindTickTimer <= 0) {
+        this.whirlwindTickTimer = 155;
+        this.callbacks.onMercenaryWhirlwindTick?.(this);
+      }
+
+      finalizePhysics();
+      return;
+    }
+
+    // Active Command Slide state
+    if (this.slideTimer > 0) {
+      this.slideTimer -= dtMs;
+      const progress = Phaser.Math.Clamp(1 - Math.max(0, this.slideTimer) / Player.SLIDE_DURATION_MS, 0, 1);
+      const initialSpeed = this.classDef.stats.spd * 2.75;
+      const decay = Math.pow(1 - progress, 1.35);
+      this.vx = this.slideDir * initialSpeed * (0.1 + 0.9 * decay);
+      this.vy = 0;
+      this.facing = this.slideDir;
+      this.playAnim('slide');
+
+      this.slideDustTimer -= dtMs;
+      if (this.slideDustTimer <= 0 && progress < 0.85) {
+        this.slideDustTimer = 46;
+        this.callbacks.onSlideDust(this.x - this.slideDir * 14, this.groundY, this.slideDir);
+      }
+
+      if (progress >= 0.05 && progress <= 0.82) {
+        this.callbacks.onMeleeHitbox({
+          x: this.x + this.slideDir * 24,
+          groundY: this.groundY,
+          rangeX: 46,
+          rangeY: 28,
+          damage: Math.max(6, Math.round(this.getEffectiveAtk() * 0.72)),
+          knockbackX: 165,
+          launchZ: 155,
+          heavy: false,
+          undeadBonus: this.classDef.undeadBonus,
+          facing: this.slideDir,
+          hitSet: this.slideHitSet,
+          isLowSweep: true,
+        });
+      }
+
+      if (this.slideTimer <= 0) {
+        this.slideTimer = 0;
+        this.slideCooldownTimer = Player.SLIDE_COOLDOWN_MS;
+        this.vx = 0;
+      }
+
+      finalizePhysics();
+      return;
+    }
+
+    // Active Backhop state
+    if (this.isBackhopping) {
+      this.backhopTimer -= dtMs;
+      const progress = Phaser.Math.Clamp(1 - Math.max(0, this.backhopTimer) / Player.BACKHOP_DURATION_MS, 0, 1);
+      const backSpeed = Math.max(295, this.classDef.stats.spd * 1.68);
+      this.vx = this.backhopDir * backSpeed * (1 - 0.35 * progress);
+      this.vy = input.moveY * this.classDef.stats.spd * 0.22;
+      this.playAnim('backhop');
+
+      this.backhopAfterimageTimer -= dtMs;
+      if (this.backhopAfterimageTimer <= 0) {
+        this.backhopAfterimageTimer = 56;
+        this.callbacks.onBackhopAfterimage(
+          this.x,
+          this.groundY - this.z,
+          this.facing < 0,
+          this.textureKey,
+          17,
+          this.classDef.accentColor
+        );
+      }
+
+      finalizePhysics();
+
+      if ((this.z === 0 && this.vz === 0) || this.backhopTimer <= 0) {
+        this.isBackhopping = false;
+        this.backhopTimer = 0;
+        if (this.z === 0) {
+          this.vx = 0;
+          this.backhopUsedThisAir = false;
+        }
+      }
+      return;
+    }
+
+    // Priority 1A: Rising Launcher (↓ → ↑ + Attack) when unlocked!
+    if (
+      input.risingLauncherPressed &&
+      this.hasSkill('rising_launcher') &&
+      this.risingLauncherCooldownTimer <= 0 &&
+      this.z <= 12
+    ) {
+      this.startRisingLauncher();
+      finalizePhysics();
+      return;
+    }
+
+    // Priority 1B: Stun Heavy Strike (Forward + Attack Hold >= 0.16s OR →→/←← + Attack) when unlocked!
+    if (
+      input.stunStrikeDir !== 0 &&
+      this.hasSkill('stun_strike') &&
+      this.stunStrikeCooldownTimer <= 0 &&
+      this.z === 0 &&
+      !this.isStunStrike &&
+      !this.isRisingLauncher
+    ) {
+      this.startStunStrike(input.stunStrikeDir);
+      finalizePhysics();
+      return;
+    }
+
+    // Priority 1C: Class Special Skill Trigger (Command ↓↘→ / ↓→ + Attack OR U / V shortcut)
+    const specialTriggered = input.specialPressed || input.specialCommandDir !== 0;
+    if (specialTriggered && this.specialCooldownTimer <= 0 && this.z <= 12) {
+      if (input.specialCommandDir !== 0) {
+        this.facing = input.specialCommandDir;
+      }
+      this.specialCooldownTimer = this.classDef.specialCooldownMs;
+      this.attackTimer = 0;
+      this.comboStep = 0;
+      this.comboQueued = false;
+      this.isStunStrike = false;
+      this.isRisingLauncher = false;
+      this.dashTimer = 0;
+      this.guarding = false;
+      if (this.classDef.id === 'mercenary') {
+        // Mercenary Flame Whirlwind is moveable — do NOT lock in magicCastTimer!
+        this.startMercenaryWhirlwind();
+        this.callbacks.onClassSpecial(this);
+      } else {
+        this.startMagicPose(340);
+        this.callbacks.onClassSpecial(this);
+      }
+      finalizePhysics();
+      return;
+    }
+
+    // Active Attack state
+    if (this.attackTimer > 0) {
+      this.attackTimer -= dtMs;
+      if (
+        input.attackPressed &&
+        !this.isJumpAttack &&
+        !this.isDashAttack &&
+        !this.isStunStrike &&
+        !this.isRisingLauncher &&
+        this.comboStep < this.classDef.maxCombo
+      ) {
+        this.comboQueued = true;
+      }
+
+      // Fire primary hitbox roughly 38% through swing
+      if (!this.attackHitFired && this.attackTimer <= this.attackTotalMs * 0.62) {
+        this.attackHitFired = true;
+        this.emitCurrentAttackHitbox();
+      }
+
+      // Mercenary Dash Attack: piercing 2-hit Bleed Cleave!
+      if (
+        this.isDashAttack &&
+        this.classDef.id === 'mercenary' &&
+        !this.secondAttackHitFired &&
+        this.attackTimer <= this.attackTotalMs * 0.28
+      ) {
+        this.secondAttackHitFired = true;
+        this.emitMercenaryDashSecondHit();
+      }
+
+      // Witch Hunter Air Jump Attack: 2nd angled downward Silver Bolt while hovering!
+      if (
+        this.isJumpAttack &&
+        this.classDef.id === 'witchhunter' &&
+        !this.secondAttackHitFired &&
+        this.attackTimer <= this.attackTotalMs * 0.34
+      ) {
+        this.secondAttackHitFired = true;
+        const baseAtk = this.getEffectiveAtk();
+        this.callbacks.onFireSilverBolt(
+          this.x + this.facing * 24,
+          this.groundY + 6,
+          Math.max(18, this.z + 20),
+          this.facing,
+          Math.round(baseAtk * 0.88),
+          28,
+          -275
+        );
+        soundEngine.playSwing(1.65);
+      }
+
+      // Movement physics during active attack
+      if (this.paladinDiveArmed && this.z > 0) {
+        // Paladin plunges diagonally downward fast
+        this.vx = this.facing * this.classDef.stats.spd * 1.45;
+      } else if (this.isDashAttack || this.isStunStrike) {
+        this.vx *= Math.pow(this.classDef.id === 'mercenary' && this.isDashAttack ? 0.32 : 0.14, dtSec);
+      } else if (this.isRisingLauncher) {
+        this.vx *= Math.pow(0.18, dtSec);
+      } else if (this.z === 0) {
+        this.vx = 0;
+        this.vy = 0;
+      }
+
+      if (this.attackTimer <= 0) {
+        this.isDashAttack = false;
+        this.isJumpAttack = false;
+        this.isStunStrike = false;
+        this.isRisingLauncher = false;
+        if (this.comboQueued && this.z === 0) {
+          this.comboQueued = false;
+          this.startComboAttack(this.comboStep + 1);
+        } else {
+          this.comboResetTimer = 360;
+        }
+      }
+
+      finalizePhysics();
+      return;
+    }
+
+    // Priority 2: Sliding (Command ↓↘→ / ↓→ + Jump OR Dedicated Shortcut I / F / LT / RT on ground)
+    const requestedSlideDir: -1 | 0 | 1 =
+      input.slideTriggerDir !== 0
+        ? input.slideTriggerDir
+        : input.slideShortcutPressed
+          ? input.moveX !== 0
+            ? input.moveX > 0
+              ? 1
+              : -1
+            : this.facing
+          : 0;
+    if (requestedSlideDir !== 0 && this.z === 0 && this.slideCooldownTimer <= 0) {
+      this.startSlide(requestedSlideDir);
+      finalizePhysics();
+      return;
+    }
+
+    // Priority 3A: Double-tap Jump -> Backhop (within 225ms of initial jump, once per jump)
+    if (
+      input.jumpPressed &&
+      !this.backhopUsedThisAir &&
+      input.nowMs - this.lastJumpPressTime <= Player.BACKHOP_DOUBLE_TAP_MS &&
+      (this.z > 0 || this.vz > 0)
+    ) {
+      this.startBackhop();
+      finalizePhysics();
+      return;
+    }
+
+    // Priority 3B: Witch Hunter unique Air Step (Mid-air 2nd Jump when outside backhop window!)
+    if (
+      this.classDef.id === 'witchhunter' &&
+      input.jumpPressed &&
+      this.z > 4 &&
+      !this.airStepUsedThisAir &&
+      input.nowMs - this.lastJumpPressTime > Player.BACKHOP_DOUBLE_TAP_MS
+    ) {
+      this.startWitchHunterAirStep(input);
+      finalizePhysics();
+      return;
+    }
+
+    // Guarding (only on ground)
+    if (input.guardHeld && this.z === 0 && this.dashTimer <= 0) {
+      if (!this.guarding) {
+        this.guarding = true;
+        this.guardStartTime = this.scene.time.now;
+      }
+      this.vx = 0;
+      this.vy = 0;
+      if (input.moveX !== 0) this.facing = input.moveX > 0 ? 1 : -1;
+      this.playAnim('guard');
+      finalizePhysics();
+      return;
+    } else {
+      this.guarding = false;
+    }
+
+    // Dash trigger
+    if (input.dashTriggerDir !== 0 && this.z === 0) {
+      this.dashTimer = 280;
+      this.dashDir = input.dashTriggerDir;
+      this.facing = input.dashTriggerDir;
+      soundEngine.playDash();
+    }
+
+    // Normal Jump trigger (uses per-class jumpVelocity & gravity)
+    if (input.jumpPressed && this.z === 0) {
+      this.vz = this.classDef.stats.jumpVelocity;
+      this.dashTimer = 0;
+      this.lastJumpPressTime = input.nowMs;
+      this.backhopUsedThisAir = false;
+      this.airStepUsedThisAir = false;
+      soundEngine.playJump();
+      this.playAnim('jump');
+    }
+
+    // Attack trigger
+    if (input.attackPressed) {
+      if (this.z > 8) {
+        this.startJumpAttack();
+      } else if (this.dashTimer > 0) {
+        this.startDashAttack();
+      } else {
+        const nextStep = this.comboResetTimer > 0 && this.comboStep < this.classDef.maxCombo ? this.comboStep + 1 : 1;
+        this.startComboAttack(nextStep);
+      }
+      finalizePhysics();
+      return;
+    }
+
+    // Movement (Dash or Walk)
+    if (this.dashTimer > 0) {
+      this.dashTimer -= dtMs;
+      const dashSpd = this.classDef.stats.spd * 2.15;
+      this.vx = this.dashDir * dashSpd;
+      this.vy = input.moveY * this.classDef.stats.spd * 0.45;
+      this.playAnim('walk');
+    } else {
+      const spd = this.classDef.stats.spd;
+      this.vx = input.moveX * spd;
+      this.vy = input.moveY * spd * 0.68;
+      if (input.moveX !== 0) {
+        this.facing = input.moveX > 0 ? 1 : -1;
+      }
+      if (this.z > 0) {
+        this.playAnim('jump');
+      } else if (Math.abs(this.vx) > 2 || Math.abs(this.vy) > 2) {
+        this.playAnim('walk');
+      } else {
+        this.playAnim('idle');
+      }
+    }
+
+    finalizePhysics();
+  }
+
+  private renderPassiveAura(): void {
+    if (!this.passiveAuraGfx.active) return;
+    this.passiveAuraGfx.clear();
+    if (!this.alive) return;
+
+    this.passiveAuraGfx.setDepth(this.groundY + 1);
+    const pulse = 0.65 + 0.35 * Math.sin(this.passiveAuraTime * 10);
+
+    // Paladin Holy Empower Aura (+25% ATK golden aura for 3.5s)
+    if (this.classDef.id === 'paladin' && this.holyEmpowerTimer > 0) {
+      const fade = Math.min(1, this.holyEmpowerTimer / 450);
+      this.passiveAuraGfx.fillStyle(0xffd952, 0.24 * pulse * fade);
+      this.passiveAuraGfx.fillEllipse(this.x, this.groundY, 82, 30);
+      this.passiveAuraGfx.lineStyle(2.5, 0xfff2a6, 0.9 * fade);
+      this.passiveAuraGfx.strokeEllipse(this.x, this.groundY, 76 + pulse * 8, 28);
+      // Rising golden holy sparks
+      for (let i = 0; i < 4; i++) {
+        const a = this.passiveAuraTime * 4.5 + (i * Math.PI) / 2;
+        const sx = this.x + Math.cos(a) * 28;
+        const sy = this.groundY - this.z - 12 - ((this.passiveAuraTime * 55 + i * 16) % 44);
+        this.passiveAuraGfx.fillStyle(0xffe875, 0.85 * fade);
+        this.passiveAuraGfx.fillCircle(sx, sy, 2.5);
+      }
+    }
+
+    // Mercenary Blood Rage Aura + Super Armor Crimson Flame Ring
+    if (this.classDef.id === 'mercenary') {
+      const rage = this.getBloodRageBonusRatio() / 0.3; // 0..1
+      const superArmor = this.hasSuperArmor();
+      if (superArmor || rage > 0.08) {
+        const alpha = superArmor ? 0.45 : Math.min(0.35, 0.1 + rage * 0.28);
+        this.passiveAuraGfx.fillStyle(0xe62929, alpha * pulse);
+        this.passiveAuraGfx.fillEllipse(this.x, this.groundY, superArmor ? 96 : 74 + rage * 18, superArmor ? 36 : 26);
+        this.passiveAuraGfx.lineStyle(superArmor ? 3 : 2, superArmor ? 0xffae42 : 0xff3b30, (superArmor ? 0.95 : 0.65) * pulse);
+        this.passiveAuraGfx.strokeEllipse(this.x, this.groundY, superArmor ? 94 : 72 + rage * 18, superArmor ? 34 : 24);
+      }
+      if (this.whirlwindTimer > 0) {
+        // Blazing 360° Flame Whirlwind vortex ring around Mercenary!
+        const cy = this.groundY - this.z - 32;
+        this.passiveAuraGfx.setDepth(this.groundY + 18);
+        this.passiveAuraGfx.lineStyle(6, 0xff4518, 0.85);
+        this.passiveAuraGfx.strokeEllipse(this.x, cy, 188, 72);
+        this.passiveAuraGfx.lineStyle(3, 0xffe066, 0.95);
+        this.passiveAuraGfx.strokeEllipse(this.x, cy, 152, 56);
+        for (let i = 0; i < 6; i++) {
+          const a = this.passiveAuraTime * 18 + (i * Math.PI) / 3;
+          const fx = this.x + Math.cos(a) * 86;
+          const fy = cy + Math.sin(a) * 32;
+          this.passiveAuraGfx.fillStyle(i % 2 === 0 ? 0xff7024 : 0xfff0a0, 0.92);
+          this.passiveAuraGfx.fillCircle(fx, fy, 5);
+        }
+      }
+    }
+  }
+
+  private startWitchHunterAirStep(input: InputSnapshot): void {
+    this.airStepUsedThisAir = true;
+    this.vz = Math.round(this.classDef.stats.jumpVelocity * 0.88);
+    if (input.moveX !== 0) {
+      this.facing = input.moveX > 0 ? 1 : -1;
+      this.vx = this.facing * this.classDef.stats.spd * 1.2;
+    }
+    this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, 130);
+    this.playAnim('jump', false);
+    soundEngine.playBackhop();
+    this.callbacks.onBackhopAfterimage(
+      this.x,
+      this.groundY - this.z,
+      this.facing < 0,
+      this.textureKey,
+      12,
+      0x8ce8ff
+    );
+    this.callbacks.onWitchHunterAirStep?.(this);
+  }
+
+  private startMegaCrash(nowMs: number): void {
+    const rawCost = this.getMegaCrashHpCost();
+    const actualCost = Math.min(rawCost, Math.max(0, this.hp - 1));
+    this.hp = Math.max(1, this.hp - actualCost);
+
+    if (this.z <= 28 && nowMs - this.lastJumpPressTime <= 90) {
+      this.z = 0;
+      this.vz = 0;
+    } else if (this.z > 0) {
+      this.vz = Math.max(this.vz * 0.2, 45);
+    }
+
+    this.hurtTimer = 0;
+    this.knockdownTimer = 0;
+    this.attackTimer = 0;
+    this.whirlwindTimer = 0;
+    this.attackHitFired = true;
+    this.comboStep = 0;
+    this.comboQueued = false;
+    this.isDashAttack = false;
+    this.isJumpAttack = false;
+    this.paladinDiveArmed = false;
+    this.clericJumpSlamArmed = false;
+    this.dashTimer = 0;
+    this.slideTimer = 0;
+    this.isBackhopping = false;
+    this.backhopTimer = 0;
+    this.guarding = false;
+    this.lastJumpPressTime = -9999;
+    this.vx = 0;
+    this.vy = 0;
+
+    this.megaCrashTimer = Player.MEGA_CRASH_DURATION_MS;
+    this.megaCrashCooldownTimer = Player.MEGA_CRASH_COOLDOWN_MS;
+    this.invulnTimer = Math.max(this.invulnTimer, Player.MEGA_CRASH_IFRAME_MS);
+    this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, Player.MEGA_CRASH_IFRAME_MS);
+    this.triggerHitFlash(110);
+    this.playAnim('magic', false);
+
+    this.callbacks.onMegaCrash(this, actualCost);
+  }
+
+  private startSlide(dir: 1 | -1): void {
+    this.slideTimer = Player.SLIDE_DURATION_MS;
+    this.slideDir = dir;
+    this.facing = dir;
+    this.dashTimer = 0;
+    this.guarding = false;
+    this.comboStep = 0;
+    this.comboQueued = false;
+    this.lastJumpPressTime = -9999;
+    this.slideHitSet.clear();
+    this.slideDustTimer = 0;
+    this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, Player.SLIDE_EVADE_IFRAME_MS);
+    this.vx = dir * this.classDef.stats.spd * 2.75;
+    this.vy = 0;
+    this.playAnim('slide', false);
+    soundEngine.playSlide();
+    this.callbacks.onSlideDust(this.x - dir * 10, this.groundY, dir);
+  }
+
+  private startBackhop(): void {
+    this.isBackhopping = true;
+    this.backhopUsedThisAir = true;
+    this.backhopTimer = Player.BACKHOP_DURATION_MS;
+    this.backhopDir = (this.facing * -1) as 1 | -1;
+    this.dashTimer = 0;
+    this.guarding = false;
+    this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, Player.BACKHOP_IFRAME_MS);
+
+    if (this.z < 50) {
+      this.vz = Math.max(150, 265 - this.z * 2.1);
+    } else {
+      this.vz = Math.min(this.vz, 130);
+    }
+    this.vx = this.backhopDir * Math.max(295, this.classDef.stats.spd * 1.68);
+    this.backhopAfterimageTimer = 0;
+
+    this.playAnim('backhop', false);
+    soundEngine.playBackhop();
+    this.callbacks.onBackhopBurst(this.x, this.groundY, this.z, this.facing);
+  }
+
+  private startStunStrike(dir: 1 | -1): void {
+    const sk = getClassSkill(this.classDef.id, 'stun_strike');
+    const w = this.getEquippedWeapon();
+    this.facing = dir;
+    this.dashTimer = 0;
+    this.guarding = false;
+    this.comboStep = 0;
+    this.comboQueued = false;
+    this.isDashAttack = false;
+    this.isJumpAttack = false;
+    this.isRisingLauncher = false;
+    this.isStunStrike = true;
+    this.attackTotalMs = Math.round(sk.durationMs * w.speedMult);
+    this.attackTimer = this.attackTotalMs;
+    this.attackHitFired = false;
+    this.secondAttackHitFired = false;
+    this.stunStrikeCooldownTimer = sk.cooldownMs;
+    if (sk.guardBonusMs > 0) {
+      this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, sk.guardBonusMs);
+    }
+    this.vx = dir * Math.max(330, this.classDef.stats.spd * sk.lungeSpeedMult);
+    this.vy = 0;
+    this.playAnim(this.classDef.id === 'witchhunter' ? 'attack2' : 'attack3', false);
+    soundEngine.playStunStrike();
+    this.callbacks.onStunStrikeStart?.(this);
+  }
+
+  private startRisingLauncher(): void {
+    const sk = getClassSkill(this.classDef.id, 'rising_launcher');
+    const w = this.getEquippedWeapon();
+    this.dashTimer = 0;
+    this.guarding = false;
+    this.comboStep = 0;
+    this.comboQueued = false;
+    this.isDashAttack = false;
+    this.isJumpAttack = false;
+    this.isStunStrike = false;
+    this.isRisingLauncher = true;
+    this.attackTotalMs = Math.round(sk.durationMs * w.speedMult);
+    this.attackTimer = this.attackTotalMs;
+    this.attackHitFired = false;
+    this.secondAttackHitFired = false;
+    this.risingLauncherCooldownTimer = sk.cooldownMs;
+    this.vx = this.facing * Math.round(this.classDef.stats.spd * sk.lungeSpeedMult);
+    this.vy = 0;
+    if (sk.selfLaunchVz > 0) {
+      this.vz = sk.selfLaunchVz;
+      this.backhopUsedThisAir = false;
+      this.airStepUsedThisAir = false;
+    }
+    this.playAnim('attack2', false);
+    soundEngine.playRisingLauncher();
+    this.callbacks.onRisingLauncherStart?.(this);
+  }
+
+  private startComboAttack(step: number): void {
+    this.comboStep = step;
+    const isFinisher = step >= this.classDef.maxCombo;
+    const w = this.getEquippedWeapon();
+    const speedFactor =
+      (this.classDef.id === 'witchhunter' ? 0.76 : this.classDef.id === 'mercenary' ? 1.12 : 0.96) * w.speedMult;
+    this.attackTotalMs = Math.round((isFinisher ? 315 : 210) * speedFactor);
+    this.attackTimer = this.attackTotalMs;
+    this.attackHitFired = false;
+    this.secondAttackHitFired = false;
+    this.comboQueued = false;
+    this.isDashAttack = false;
+    this.isJumpAttack = false;
+    this.isStunStrike = false;
+    this.isRisingLauncher = false;
+    this.vx = this.facing * 24;
+    this.vy = 0;
+
+    const animName = isFinisher ? 'attack3' : step % 2 === 1 ? 'attack1' : 'attack2';
+    this.playAnim(animName, false);
+    soundEngine.playSwing(isFinisher ? 0.8 : 1.0 + step * 0.12);
+  }
+
+  private startDashAttack(): void {
+    this.dashTimer = 0;
+    this.isDashAttack = true;
+    this.isJumpAttack = false;
+    this.isStunStrike = false;
+    this.isRisingLauncher = false;
+    this.comboStep = 0;
+    const w = this.getEquippedWeapon();
+    // Mercenary gets longer piercing 2-hit dash cleave
+    this.attackTotalMs = Math.round((this.classDef.id === 'mercenary' ? 370 : 310) * w.speedMult);
+    this.attackTimer = this.attackTotalMs;
+    this.attackHitFired = false;
+    this.secondAttackHitFired = false;
+    this.vx = this.facing * this.classDef.stats.spd * (this.classDef.id === 'mercenary' ? 2.6 : 2.25);
+    this.vy = 0;
+    this.playAnim('attack3', false);
+    soundEngine.playSwing(0.75);
+  }
+
+  private startJumpAttack(): void {
+    this.isJumpAttack = true;
+    this.isDashAttack = false;
+    this.isStunStrike = false;
+    this.isRisingLauncher = false;
+    this.comboStep = 0;
+    const w = this.getEquippedWeapon();
+    this.attackTotalMs = Math.round((this.classDef.id === 'witchhunter' ? 270 : 230) * w.speedMult);
+    this.attackTimer = this.attackTotalMs;
+    this.attackHitFired = false;
+    this.secondAttackHitFired = false;
+
+    if (this.classDef.id === 'paladin') {
+      // Paladin: fast diagonal dive-slam plunge!
+      this.paladinDiveArmed = true;
+      this.vx = this.facing * this.classDef.stats.spd * 1.45;
+      this.vz = Math.min(this.vz, -460);
+      this.playAnim('attack3', false);
+      soundEngine.playSwing(0.82);
+    } else if (this.classDef.id === 'witchhunter') {
+      // Witch Hunter: brief mid-air hover stall while firing 2 downward silver bolts!
+      this.vz = Math.max(this.vz, 135);
+      this.playAnim('attack2', false);
+      soundEngine.playSwing(1.5);
+    } else if (this.classDef.id === 'cleric') {
+      // Cleric: aerial slam armed for 360° holy ring wave on landing!
+      this.clericJumpSlamArmed = true;
+      this.playAnim('attack3', false);
+      soundEngine.playSwing(1.1);
+    } else {
+      this.playAnim('attack2', false);
+      soundEngine.playSwing(1.28);
+    }
+  }
+
+  private emitMercenaryDashSecondHit(): void {
+    const w = this.getEquippedWeapon();
+    const baseAtk = this.getEffectiveAtk();
+    const undeadBonus = this.classDef.undeadBonus + w.undeadBonusAdd;
+    soundEngine.playSwing(0.95);
+    this.callbacks.onWeaponSlashVfx?.(this.x, this.groundY, this.z, this.facing, this.equippedWeaponId, 'heavy');
+    this.callbacks.onMeleeHitbox({
+      x: this.x + this.facing * 44,
+      groundY: this.groundY,
+      rangeX: this.classDef.attackRangeX + 26 + w.rangeBonus,
+      rangeY: this.classDef.attackRangeY + 12,
+      damage: Math.round(baseAtk * 1.15),
+      knockbackX: 300,
+      launchZ: 215,
+      heavy: true,
+      undeadBonus,
+      facing: this.facing,
+      applyBleed: true,
+      weaponId: this.equippedWeaponId,
+    });
+  }
+
+  private emitCurrentAttackHitbox(): void {
+    const w = this.getEquippedWeapon();
+    const baseAtk = this.getEffectiveAtk();
+    const undeadBonus = this.classDef.undeadBonus + w.undeadBonusAdd;
+
+    if (this.isStunStrike) {
+      const sk = getClassSkill(this.classDef.id, 'stun_strike');
+      this.callbacks.onWeaponSlashVfx?.(this.x, this.groundY, this.z, this.facing, this.equippedWeaponId, 'stun');
+      this.callbacks.onMeleeHitbox({
+        x: this.x + this.facing * (this.classDef.id === 'witchhunter' ? 62 : 44),
+        groundY: this.groundY,
+        rangeX: this.classDef.attackRangeX + sk.rangeXBonus + w.rangeBonus,
+        rangeY: this.classDef.attackRangeY + sk.rangeYBonus,
+        damage: Math.round(baseAtk * sk.damageMult),
+        knockbackX: sk.knockbackX,
+        launchZ: sk.launchZ,
+        heavy: true,
+        undeadBonus: undeadBonus + sk.undeadBonusAdd,
+        facing: this.facing,
+        isStunStrike: true,
+        stunMs: sk.stunMs,
+        bossStunMs: sk.bossStunMs,
+        weaponId: this.equippedWeaponId,
+      });
+      return;
+    }
+
+    if (this.isRisingLauncher) {
+      const sk = getClassSkill(this.classDef.id, 'rising_launcher');
+      this.callbacks.onWeaponSlashVfx?.(this.x, this.groundY, this.z, this.facing, this.equippedWeaponId, 'launcher');
+      this.callbacks.onMeleeHitbox({
+        x: this.x + this.facing * (this.classDef.id === 'mercenary' ? 44 : 38),
+        groundY: this.groundY,
+        rangeX: this.classDef.attackRangeX + sk.rangeXBonus + w.rangeBonus,
+        rangeY: this.classDef.attackRangeY + sk.rangeYBonus,
+        damage: Math.round(baseAtk * sk.damageMult),
+        knockbackX: sk.knockbackX,
+        launchZ: sk.launchZ,
+        heavy: true,
+        undeadBonus: undeadBonus + sk.undeadBonusAdd,
+        facing: this.facing,
+        isRisingLauncher: true,
+        weaponId: this.equippedWeaponId,
+      });
+      return;
+    }
+
+    if (this.isDashAttack) {
+      const isMerc = this.classDef.id === 'mercenary';
+      this.callbacks.onWeaponSlashVfx?.(this.x, this.groundY, this.z, this.facing, this.equippedWeaponId, 'heavy');
+      this.callbacks.onMeleeHitbox({
+        x: this.x + this.facing * 42,
+        groundY: this.groundY,
+        rangeX: this.classDef.attackRangeX + (isMerc ? 26 : 20) + w.rangeBonus,
+        rangeY: this.classDef.attackRangeY + (isMerc ? 12 : 8),
+        damage: Math.round(baseAtk * (isMerc ? 1.1 : 1.55)),
+        knockbackX: isMerc ? 95 : 290,
+        launchZ: isMerc ? 0 : 210,
+        heavy: !isMerc,
+        undeadBonus,
+        facing: this.facing,
+        applyBleed: isMerc,
+        weaponId: this.equippedWeaponId,
+      });
+      return;
+    }
+
+    if (this.isJumpAttack) {
+      this.callbacks.onWeaponSlashVfx?.(this.x, this.groundY, this.z, this.facing, this.equippedWeaponId, 'combo');
+      this.callbacks.onMeleeHitbox({
+        x: this.x + this.facing * 32,
+        groundY: this.groundY,
+        rangeX: this.classDef.attackRangeX + 10 + w.rangeBonus,
+        rangeY: this.classDef.attackRangeY + 14,
+        damage: Math.round(baseAtk * (this.classDef.id === 'paladin' ? 1.42 : 1.28)),
+        knockbackX: 135,
+        launchZ: 175,
+        heavy: this.classDef.id === 'paladin',
+        undeadBonus,
+        facing: this.facing,
+        isAirAttack: true,
+        weaponId: this.equippedWeaponId,
+      });
+      // Witch Hunter fires 1st downward angled silver bolt immediately (2nd fires shortly after!)
+      if (this.classDef.id === 'witchhunter') {
+        this.callbacks.onFireSilverBolt(
+          this.x + this.facing * 24,
+          this.groundY - 4,
+          Math.max(20, this.z + 24),
+          this.facing,
+          Math.round(baseAtk * 0.88),
+          -24,
+          -260
+        );
+      }
+      return;
+    }
+
+    const idx = Math.min(this.comboStep - 1, this.classDef.comboMultipliers.length - 1);
+    const mult = this.classDef.comboMultipliers[Math.max(0, idx)] ?? 1;
+    const isFinisher = this.comboStep >= this.classDef.maxCombo;
+
+    this.callbacks.onWeaponSlashVfx?.(
+      this.x,
+      this.groundY,
+      this.z,
+      this.facing,
+      this.equippedWeaponId,
+      isFinisher ? 'heavy' : 'combo'
+    );
+
+    // ==================== CLASS-SPECIFIC COMBO DIFFERENTIATION ====================
+    // 1. Paladin: 3rd hit = heavy stagger shield bash, 4th hit = golden Holy Fire Pillar eruption!
+    if (this.classDef.id === 'paladin' && this.comboStep === 3) {
+      this.callbacks.onMeleeHitbox({
+        x: this.x + this.facing * 38,
+        groundY: this.groundY,
+        rangeX: this.classDef.attackRangeX + 8 + w.rangeBonus,
+        rangeY: this.classDef.attackRangeY + 6,
+        damage: Math.round(baseAtk * mult),
+        knockbackX: 170,
+        launchZ: 0,
+        heavy: false,
+        undeadBonus,
+        facing: this.facing,
+        stunMs: 650,
+        bossStunMs: 320,
+        weaponId: this.equippedWeaponId,
+      });
+      return;
+    }
+    if (this.classDef.id === 'paladin' && isFinisher) {
+      this.callbacks.onPaladinFinisherPillar?.(this);
+    }
+
+    // 2. Mercenary: 3rd hit = Earth Shatter circular shockwave knocking down all surrounding enemies!
+    if (this.classDef.id === 'mercenary' && isFinisher) {
+      this.callbacks.onMercenaryEarthShatter?.(this);
+    }
+
+    // 3. Witch Hunter: 3rd hit = Wrist Crossbow 3-bolt fan volley!
+    if (this.classDef.id === 'witchhunter' && this.comboStep === 3) {
+      const boltDmg = Math.round(baseAtk * 0.92);
+      [-76, 0, 76].forEach((vy) => {
+        this.callbacks.onFireSilverBolt(
+          this.x + this.facing * 26,
+          this.groundY,
+          34,
+          this.facing,
+          boltDmg,
+          vy,
+          0
+        );
+      });
+    }
+
+    // 4. Cleric: 3rd hit = Piercing Holy Energy Orb launched from Reliquary Censer!
+    if (this.classDef.id === 'cleric' && this.comboStep === 3) {
+      this.callbacks.onFireHolyOrb?.(
+        this.x + this.facing * 32,
+        this.groundY,
+        36,
+        this.facing,
+        Math.round(baseAtk * 1.45)
+      );
+    }
+
+    this.callbacks.onMeleeHitbox({
+      x: this.x + this.facing * 36,
+      groundY: this.groundY,
+      rangeX: this.classDef.attackRangeX + (isFinisher ? 18 : 0) + w.rangeBonus,
+      rangeY: this.classDef.attackRangeY + (isFinisher ? 10 : 0),
+      damage: Math.round(baseAtk * mult),
+      knockbackX: isFinisher ? (this.classDef.id === 'witchhunter' ? 230 : 310) : 72,
+      launchZ: isFinisher ? (this.classDef.id === 'witchhunter' ? 285 : 235) : 0,
+      heavy: isFinisher,
+      undeadBonus,
+      facing: this.facing,
+      weaponId: this.equippedWeaponId,
+    });
+  }
+
+  public override destroy(): void {
+    this.passiveAuraGfx.destroy();
+    super.destroy();
+  }
+}

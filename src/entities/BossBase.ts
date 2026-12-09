@@ -1,0 +1,125 @@
+import Phaser from 'phaser';
+import { RegularEnemyType } from '../types/game';
+import { Fighter } from './Fighter';
+import { Player } from './Player';
+import { ProjectileKind } from './Projectile';
+
+export type TelegraphStrikeStyle =
+  | 'crimson_lightning'
+  | 'cursed_bolt'
+  | 'blood_drain'
+  | 'molten_drop'
+  | 'eclipse_meteor';
+
+export interface BossCallbacks {
+  onPhase2Awaken: (boss: BossBase) => void;
+  onPhase3Awaken?: (boss: BossBase) => void;
+  onBossMeleeHit: (damage: number, knockbackX: number, launchZ: number) => void;
+  onSpawnProjectile: (
+    kind: ProjectileKind,
+    x: number,
+    groundY: number,
+    z: number,
+    vx: number,
+    vy: number,
+    damage: number,
+    lifeMs?: number
+  ) => void;
+  onSpawnTelegraphStrike: (
+    x: number,
+    groundY: number,
+    damage: number,
+    style: TelegraphStrikeStyle,
+    delayMs?: number,
+    radiusX?: number,
+    radiusY?: number,
+    onHitPlayer?: () => void
+  ) => void;
+  onSummonMinion: (type: RegularEnemyType, x: number, groundY: number) => void;
+  onSpawnAfterimage?: (
+    x: number,
+    y: number,
+    flipX: boolean,
+    textureKey: string,
+    frameIndex: number,
+    tint: number
+  ) => void;
+  onCameraShake: (durationMs: number, intensity: number) => void;
+  onFloatingText?: (x: number, y: number, text: string, color: string) => void;
+}
+
+export abstract class BossBase extends Fighter {
+  public abstract readonly displayNameKo: string;
+  public abstract readonly displayNameEn: string;
+  public abstract readonly phase2BannerKo: string;
+  public abstract readonly phase2LabelKo: string;
+  public readonly phase3BannerKo?: string;
+  public readonly phase3LabelKo?: string;
+  public abstract readonly hudBarColorPhase1: number;
+  public abstract readonly hudBarColorPhase2: number;
+  public readonly hudBarColorPhase3?: number;
+  public abstract readonly hudBorderColor: number;
+
+  public phase: 1 | 2 | 3 = 1;
+  public scoreValue = 3000;
+  protected stunGfx: Phaser.GameObjects.Graphics;
+  protected stunOrbitTime = 0;
+
+  constructor(
+    scene: Phaser.Scene,
+    textureKey: string,
+    x: number,
+    groundY: number,
+    maxHp: number,
+    shadowScale = 1.55
+  ) {
+    super(scene, textureKey, x, groundY, maxHp, shadowScale);
+    this.trailDelayMs = 360;
+    this.deathTrailDelayMs = 260;
+    this.trailDecayPerSec = 0.58;
+    this.trailEaseFactor = 1.5;
+    this.stunGfx = scene.add.graphics().setDepth(3200);
+  }
+
+  public applyStun(durationMs: number): boolean {
+    if (this.isInvulnerable()) return false;
+    this.stunTimer = Math.max(this.stunTimer, durationMs);
+    this.playAnim('hurt', false);
+    return true;
+  }
+
+  protected renderBossStunVisuals(dtSec: number): void {
+    if (!this.stunGfx.active) return;
+    this.stunGfx.clear();
+    if (!this.alive || this.stunTimer <= 0) return;
+    this.stunOrbitTime += dtSec;
+    const cx = Math.round(this.x);
+    const cy = Math.round(this.groundY - this.z - 104);
+    this.stunGfx.lineStyle(2, 0xffe46b, 0.65);
+    this.stunGfx.strokeEllipse(cx, cy, 48, 14);
+    for (let i = 0; i < 4; i++) {
+      const a = this.stunOrbitTime * 7.2 + (i * Math.PI * 2) / 4;
+      const sx = cx + Math.cos(a) * 24;
+      const sy = cy + Math.sin(a) * 7;
+      this.stunGfx.fillStyle(i % 2 === 0 ? 0xffe866 : 0x7ef2ff, 0.98);
+      this.stunGfx.fillCircle(sx, sy, 3.8);
+      this.stunGfx.fillStyle(0xffffff, 0.95);
+      this.stunGfx.fillCircle(sx, sy, 1.6);
+    }
+  }
+
+  public override destroy(): void {
+    this.stunGfx.destroy();
+    super.destroy();
+  }
+
+  public abstract isInvulnerable(): boolean;
+  public abstract takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number): boolean;
+  public abstract updateBoss(
+    dtSec: number,
+    player: Player,
+    minX: number,
+    maxX: number,
+    activeMinionCount?: number
+  ): void;
+}

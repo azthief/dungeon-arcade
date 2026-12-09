@@ -1,0 +1,340 @@
+import Phaser from 'phaser';
+import { BaseStageScene } from './BaseStageScene';
+import { STAGE_DEFS } from '../data/stages';
+import { CarryoverState, SecretDoorPlacement, StageId } from '../types/game';
+import { InputSnapshot } from '../systems/InputManager';
+import { FieldPickup } from '../entities/PropAndPickup';
+import { PlayerHitboxEvent } from '../entities/Player';
+import { getArcadePostFX } from '../graphics/Pipelines';
+import { soundEngine } from '../audio/SoundEngine';
+
+export interface SecretRoomInitData {
+  parentSceneKey: string;
+  stageId: StageId;
+  doorDef: SecretDoorPlacement;
+  carryover: CarryoverState;
+}
+
+export class SecretRoomScene extends BaseStageScene {
+  private parentSceneKey = 'Stage1Scene';
+  private doorDef!: SecretDoorPlacement;
+  private roomCleared = false;
+  private chestSpawned = false;
+  private chestOpened = false;
+  private exitingRoom = false;
+
+  private exitDoorX = 128;
+  private exitDoorSprite?: Phaser.GameObjects.Sprite;
+  private exitDoorGlow?: Phaser.GameObjects.Ellipse;
+  private exitPrompt?: Phaser.GameObjects.Container;
+  private lockBanner?: Phaser.GameObjects.Text;
+
+  private grandChestX = 520;
+  private grandChestY = 402;
+  private grandChestSprite?: Phaser.GameObjects.Sprite;
+  private grandChestGlow?: Phaser.GameObjects.Ellipse;
+  private grandChestPrompt?: Phaser.GameObjects.Text;
+
+  constructor() {
+    super('SecretRoomScene', 'stage1');
+    this.isSecretRoomScene = true;
+  }
+
+  public override init(data?: SecretRoomInitData): void {
+    const stageId: StageId = data?.stageId ?? 'stage1';
+    this.parentSceneKey = data?.parentSceneKey ?? 'Stage1Scene';
+    this.doorDef = data?.doorDef ?? STAGE_DEFS[stageId].secretDoors[0];
+    super.init({
+      stageId,
+      classId: data?.carryover?.classId ?? 'paladin',
+      carryover: data?.carryover,
+    });
+  }
+
+  protected override buildEnvironment(): void {
+    const { width, height } = this.scale;
+    this.roomCleared = false;
+    this.chestSpawned = false;
+    this.chestOpened = false;
+    this.exitingRoom = false;
+
+    soundEngine.playBgm('secret');
+
+    // Dedicated gothic treasure sanctuary room background
+    this.add.image(width / 2, height / 2, 'bg_secret_room').setDepth(-40);
+
+    // Warm gilded braziers along the sanctum back wall
+    const torchCoords = [
+      { x: 245, y: 210 },
+      { x: 480, y: 196 },
+      { x: 715, y: 210 },
+      { x: 865, y: 215 },
+    ];
+    torchCoords.forEach((t) => {
+      const sp = this.add.sprite(t.x, t.y, 'fx_torch').play('torch_burn').setDepth(6);
+      this.torchSprites.push(sp);
+    });
+
+    // Mystical floating gold & arcane dust particles
+    this.add
+      .particles(0, 0, 'fx_soul_mote', {
+        x: { min: 40, max: width - 40 },
+        y: { min: 140, max: height - 30 },
+        speedX: { min: -10, max: 10 },
+        speedY: { min: -28, max: -10 },
+        alpha: { start: 0.65, end: 0 },
+        scale: { start: 1.0, end: 0.25 },
+        lifespan: 3400,
+        frequency: 115,
+        tint: [0xffe066, 0xc77dff, 0x7ef2ff],
+      })
+      .setScrollFactor(0)
+      .setDepth(4200);
+
+    if (this.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
+      const fx = getArcadePostFX(this.cameras.main);
+      if (fx) {
+        fx.setThemeColors([0.96, 0.72, 0.34], [0.28, 0.08, 0.36]);
+        fx.crimsonIntensity = 0.2;
+      }
+    }
+  }
+
+  protected override buildStageEntities(): void {
+    // Exit / Return portal door on the left wall (locked until ambush is cleared)
+    const doorY = 324;
+    this.exitDoorGlow = this.add
+      .ellipse(this.exitDoorX, doorY - 46, 92, 114, 0x52ffaa, 0.28)
+      .setDepth(12)
+      .setVisible(false);
+    this.exitDoorSprite = this.add
+      .sprite(this.exitDoorX, doorY, 'prop_secret_door', 1)
+      .setOrigin(0.5, 1)
+      .setDepth(14);
+
+    this.lockBanner = this.add
+      .text(this.exitDoorX, doorY - 126, '봉인됨 (적 섬멸 필요)', {
+        fontSize: '10.5px',
+        fontStyle: 'bold',
+        color: '#ff8a9e',
+        backgroundColor: 'rgba(18, 6, 16, 0.88)',
+        padding: { x: 6, y: 2 },
+      })
+      .setOrigin(0.5)
+      .setDepth(4400);
+
+    const promptBg = this.add
+      .rectangle(0, 0, 218, 28, 0x0e1d1a, 0.94)
+      .setStrokeStyle(1.5, 0x7effb2);
+    const promptTxt = this.add
+      .text(0, 0, '[↑ / E] 원래 스테이지로 복귀', {
+        fontSize: '11.5px',
+        fontStyle: 'bold',
+        color: '#9cffc4',
+      })
+      .setOrigin(0.5);
+    this.exitPrompt = this.add
+      .container(this.exitDoorX, doorY - 136, [promptBg, promptTxt])
+      .setDepth(4500)
+      .setVisible(false);
+
+    // Spawn Ambush Elite Enemies
+    this.waveActive = true;
+    this.arenaMinX = 0;
+    this.arenaMaxX = this.scale.width;
+    this.pendingSpawns = this.doorDef.enemies.length;
+
+    this.doorDef.enemies.forEach((sp, idx) => {
+      this.time.delayedCall(260 + idx * 240, () => {
+        if (!this.scene.isActive() || this.stageEnded) {
+          this.pendingSpawns = Math.max(0, this.pendingSpawns - 1);
+          return;
+        }
+        this.drawRingBurstVfx(sp.x, sp.groundY - 24, 62, 0xc77dff, 340);
+        this.spawnRegularEnemy(sp.type, sp.x, sp.groundY);
+        this.pendingSpawns = Math.max(0, this.pendingSpawns - 1);
+      });
+    });
+  }
+
+  protected override onStageIntro(): void {
+    this.stageHudLabel.setText(`SECRET ROOM · ${this.doorDef.roomTitleKo}`).setColor('#d8a6ff');
+    this.cameras.main.fadeIn(280, 8, 4, 14);
+    this.showBanner(`숨겨진 밀실 — ${this.doorDef.roomTitleKo} (${this.doorDef.roomTitleEn})`, '#e0b3ff', 2400);
+    this.showGoBanner(false);
+    this.secretDoorCooldownMs = 420;
+  }
+
+  private spawnGrandTreasureChest(): void {
+    if (this.chestSpawned) return;
+    this.chestSpawned = true;
+    soundEngine.playTreasureFanfare();
+    this.drawPillarVfx(this.grandChestX, this.grandChestY, 64, 0xfff3a8, 0xf2b949, 580);
+    this.cameras.main.shake(150, 0.006);
+
+    this.grandChestGlow = this.add
+      .ellipse(this.grandChestX, this.grandChestY - 20, 96, 44, 0xffe066, 0.32)
+      .setDepth(this.grandChestY - 2);
+    this.tweens.add({
+      targets: this.grandChestGlow,
+      alpha: 0.56,
+      scaleX: 1.12,
+      duration: 600,
+      yoyo: true,
+      repeat: -1,
+    });
+
+    this.grandChestSprite = this.add
+      .sprite(this.grandChestX, this.grandChestY, 'prop_grand_chest', 0)
+      .setOrigin(0.5, 0.92)
+      .setDepth(this.grandChestY + 6);
+
+    this.grandChestPrompt = this.add
+      .text(this.grandChestX, this.grandChestY - 78, '★ 보물상자 (타격 또는 접근하여 개봉) ★', {
+        fontSize: '11.5px',
+        fontStyle: 'bold',
+        color: '#ffe680',
+        stroke: '#1a0a10',
+        strokeThickness: 4,
+      })
+      .setOrigin(0.5)
+      .setDepth(4500);
+  }
+
+  private openGrandChest(): void {
+    if (!this.chestSpawned || this.chestOpened) return;
+    this.chestOpened = true;
+    this.grandChestSprite?.setFrame(1);
+    this.grandChestPrompt?.setVisible(false);
+    this.grandChestGlow?.setFillStyle(0xffe066, 0.14);
+
+    soundEngine.playTreasureFanfare();
+    this.cameras.main.flash(220, 255, 240, 190, false);
+    this.spawnHitSparks(this.grandChestX, this.grandChestY - 26, 0xffe066, 18);
+    this.spawnFloatingText(this.grandChestX, this.grandChestY - 68, 'TREASURE OPEN!', '#ffe875', '18px');
+
+    // Drop large gold cache + rare primary weapon + bonus scroll/meat!
+    const goldPerPile = Math.round(this.doorDef.rewardGold / 2);
+    this.pickups.push(
+      new FieldPickup(this, 'gold', this.grandChestX - 58, this.grandChestY + 14, { goldValue: goldPerPile })
+    );
+    this.pickups.push(
+      new FieldPickup(this, 'gold', this.grandChestX + 58, this.grandChestY + 14, {
+        goldValue: this.doorDef.rewardGold - goldPerPile,
+      })
+    );
+    this.pickups.push(
+      new FieldPickup(this, 'weapon', this.grandChestX, this.grandChestY + 26, {
+        weaponId: this.doorDef.rewardWeaponId,
+      })
+    );
+    this.pickups.push(
+      new FieldPickup(this, this.doorDef.rewardExtraDrop ?? 'scroll', this.grandChestX - 30, this.grandChestY - 12)
+    );
+    this.pickups.push(new FieldPickup(this, 'meat', this.grandChestX + 34, this.grandChestY - 10));
+  }
+
+  protected override handlePlayerMeleeHitbox(evt: PlayerHitboxEvent): void {
+    super.handlePlayerMeleeHitbox(evt);
+    if (
+      this.chestSpawned &&
+      !this.chestOpened &&
+      Math.abs(this.grandChestX - evt.x) <= evt.rangeX + 24 &&
+      Math.abs(this.grandChestY - evt.groundY) <= evt.rangeY + 18
+    ) {
+      this.openGrandChest();
+    }
+  }
+
+  protected override updateWaves(): void {
+    if (this.stageEnded || this.roomCleared) return;
+    const anyAlive = this.enemies.some((e) => e.alive);
+    if (!anyAlive && this.pendingSpawns <= 0) {
+      this.roomCleared = true;
+      this.waveActive = false;
+      this.spawnGrandTreasureChest();
+
+      // Unlock the glowing return door on the left wall
+      this.exitDoorSprite?.setFrame(0);
+      this.exitDoorGlow?.setVisible(true);
+      this.lockBanner?.setVisible(false);
+      if (this.exitDoorGlow) {
+        this.tweens.add({
+          targets: this.exitDoorGlow,
+          alpha: 0.52,
+          scaleX: 1.1,
+          duration: 750,
+          yoyo: true,
+          repeat: -1,
+        });
+      }
+      this.showBanner('★ 매복 섬멸! 고급 보물상자 출현 & 귀환 문 개방 ★', '#8effb2', 2600);
+    }
+  }
+
+  protected override updateSecretDoors(input: InputSnapshot, realDtMs: number): boolean {
+    if (this.secretDoorCooldownMs > 0) {
+      this.secretDoorCooldownMs = Math.max(0, this.secretDoorCooldownMs - realDtMs);
+    }
+    if (this.exitingRoom || this.stageEnded || !this.player.alive) return false;
+
+    // Auto-open grand chest if the player walks right up to it
+    if (
+      this.chestSpawned &&
+      !this.chestOpened &&
+      Math.abs(this.player.x - this.grandChestX) <= 52 &&
+      Math.abs(this.player.groundY - this.grandChestY) <= 36
+    ) {
+      this.openGrandChest();
+    }
+
+    if (!this.roomCleared) {
+      this.exitPrompt?.setVisible(false);
+      return false;
+    }
+
+    const nearExit =
+      Math.abs(this.player.x - this.exitDoorX) <= 64 &&
+      this.player.groundY <= 372 &&
+      this.player.z <= 8;
+    this.exitPrompt?.setVisible(nearExit && !this.ringMenu.isOpen());
+
+    if (nearExit && !this.ringMenu.isOpen() && this.secretDoorCooldownMs <= 0) {
+      if (input.upJustPressed || input.ringNextPressed) {
+        this.exitBackToParentStage();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private exitBackToParentStage(): void {
+    if (this.exitingRoom) return;
+    this.exitingRoom = true;
+    this.secretRoomEntering = true;
+    this.exitPrompt?.setVisible(false);
+    this.player.vx = 0;
+    this.player.vy = 0;
+    soundEngine.playDoorEnter();
+
+    const elapsedSoFar = this.carriedElapsedSeconds + Math.max(0, (this.game.loop.time - this.stageStartTime) / 1000);
+    const updatedCarryover = this.buildCarryoverState(elapsedSoFar, false);
+
+    this.cameras.main.fadeOut(240, 8, 4, 14);
+    this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+      const parent = this.scene.get(this.parentSceneKey) as BaseStageScene | null;
+      this.scene.stop('SecretRoomScene');
+      if (parent) {
+        parent.returnFromSecretRoom(updatedCarryover, this.doorDef.id);
+      }
+    });
+  }
+
+  protected override finishStage(victory: boolean): void {
+    // If the player dies inside the secret room, stop the paused parent scene cleanly before ResultScene
+    if (!victory && this.scene.isPaused(this.parentSceneKey)) {
+      this.scene.stop(this.parentSceneKey);
+    }
+    super.finishStage(victory);
+  }
+}

@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230c040c'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%23ff3b4e'/%3E%3Ccircle cx='16' cy='16' r='8.5' fill='%23070308'/%3E%3C/svg%3E" />
+    <title>붉은 일식의 성채 | Citadel of the Blood Eclipse</title>
+    <style>
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        background: radial-gradient(circle at 50% 30%, #1c0b14 0%, #09050a 70%, #030205 100%);
+        color: #f3e5d0;
+        font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', ui-monospace, monospace;
+        overflow: hidden;
+        user-select: none;
+      }
+      #game-shell {
+        width: 100vw;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+      }
+      #game-container {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #game-container canvas {
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        box-shadow: 0 0 60px rgba(180, 22, 48, 0.35), 0 0 120px rgba(0, 0, 0, 0.9);
+        border: 2px solid #3c1b26;
+      }
+      #arcade-footer {
+        position: fixed;
+        bottom: 8px;
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 11px;
+        letter-spacing: 0.04em;
+        color: rgba(232, 206, 178, 0.72);
+        background: rgba(10, 6, 12, 0.72);
+        border: 1px solid rgba(154, 48, 66, 0.35);
+        padding: 4px 12px;
+        border-radius: 999px;
+        pointer-events: none;
+        white-space: nowrap;
+        z-index: 20;
+        transition: opacity 0.35s ease;
+      }
+      #arcade-footer b {
+        color: #f6c478;
+      }
+
+      /* ===== Three.js 3D Opening Cinematic Overlay (16:9 Arcade Frame) ===== */
+      #intro-cinematic-layer {
+        position: fixed;
+        inset: 0;
+        z-index: 40;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 35%, #160710 0%, #050207 72%, #020104 100%);
+        opacity: 1;
+      }
+      .intro-stage {
+        position: relative;
+        width: min(100vw, calc(100vh * 16 / 9));
+        height: min(100vh, calc(100vw * 9 / 16));
+        aspect-ratio: 16 / 9;
+        overflow: hidden;
+        background: #06020a;
+        border: 2px solid #4a1c2a;
+        box-shadow: 0 0 70px rgba(190, 22, 48, 0.42), 0 0 130px rgba(0, 0, 0, 0.95);
+        cursor: pointer;
+      }
+      .intro-canvas-host {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .intro-canvas-host canvas {
+        width: 100% !important;
+        height: 100% !important;
+        display: block;
+      }
+      .intro-vignette {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 48%, rgba(8, 2, 10, 0.72) 100%);
+      }
+      .intro-red-flash {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(circle at 50% 55%, rgba(255, 220, 200, 0.95) 0%, rgba(230, 24, 52, 0.85) 45%, rgba(120, 6, 24, 0.65) 100%);
+        opacity: 0;
+        mix-blend-mode: screen;
+      }
+      .intro-cut-fade {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: #040107;
+        opacity: 0;
+      }
+      .intro-letterbox {
+        position: absolute;
+        left: 0;
+        right: 0;
+        height: 9.2%;
+        background: linear-gradient(180deg, rgba(4, 1, 7, 0.96), rgba(4, 1, 7, 0.92));
+        pointer-events: none;
+        z-index: 5;
+      }
+      .intro-letterbox-top {
+        top: 0;
+        border-bottom: 1px solid rgba(164, 38, 62, 0.28);
+      }
+      .intro-letterbox-bottom {
+        bottom: 0;
+        border-top: 1px solid rgba(164, 38, 62, 0.28);
+        display: flex;
+        align-items: flex-end;
+      }
+      .intro-progress-track {
+        width: 100%;
+        height: 2px;
+        background: rgba(120, 34, 52, 0.25);
+      }
+      .intro-progress-bar {
+        width: 0%;
+        height: 100%;
+        background: linear-gradient(90deg, #a81c38, #f4b868);
+        box-shadow: 0 0 8px rgba(244, 100, 90, 0.8);
+      }
+      .intro-audio-btn,
+      .intro-skip-btn {
+        position: absolute;
+        z-index: 12;
+        font-family: inherit;
+        font-size: clamp(10px, 1.15vw, 12px);
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        color: #f0d7be;
+        background: rgba(14, 6, 16, 0.78);
+        border: 1px solid rgba(196, 62, 84, 0.45);
+        border-radius: 999px;
+        padding: 5px 12px;
+        cursor: pointer;
+        transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+      }
+      .intro-audio-btn:hover,
+      .intro-skip-btn:hover {
+        background: rgba(58, 16, 30, 0.92);
+        border-color: rgba(246, 196, 120, 0.85);
+        color: #fff2d6;
+      }
+      .intro-audio-btn {
+        top: 2.2%;
+        left: 2.2%;
+      }
+      .intro-audio-btn.is-active {
+        border-color: rgba(244, 184, 104, 0.55);
+        color: #ffe2a8;
+      }
+      .intro-skip-btn {
+        top: 2.2%;
+        right: 2.2%;
+      }
+      .intro-subtitles {
+        position: absolute;
+        left: 6%;
+        right: 6%;
+        bottom: 12.2%;
+        z-index: 10;
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        transform: translateY(8px);
+        transition: opacity 0.55s ease, transform 0.55s ease;
+      }
+      .intro-subtitles.is-visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+      .intro-subtitle-ko {
+        font-size: clamp(14px, 2.05vw, 23px);
+        font-weight: 700;
+        color: #fdf0d8;
+        letter-spacing: 0.04em;
+        text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98), 0 0 18px rgba(178, 20, 44, 0.55);
+      }
+      .intro-subtitle-en {
+        margin-top: 5px;
+        font-size: clamp(10px, 1.15vw, 13px);
+        font-weight: 500;
+        color: rgba(235, 192, 178, 0.85);
+        letter-spacing: 0.08em;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+      }
+      .intro-title-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding-top: 6%;
+        text-align: center;
+        pointer-events: none;
+        opacity: 0;
+        transform: scale(0.95);
+        transition: opacity 1.15s ease, transform 1.4s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .intro-title-overlay.is-visible {
+        opacity: 1;
+        transform: scale(1);
+      }
+      .intro-title-super {
+        font-size: clamp(11px, 1.35vw, 15px);
+        font-weight: 700;
+        letter-spacing: 0.36em;
+        color: #f06c80;
+        text-shadow: 0 0 18px rgba(230, 32, 62, 0.75), 0 2px 10px #000;
+      }
+      .intro-title-main {
+        margin-top: 10px;
+        font-size: clamp(28px, 4.8vw, 56px);
+        font-weight: 900;
+        letter-spacing: 0.14em;
+        color: #fff0d1;
+        text-shadow:
+          0 0 26px rgba(242, 62, 74, 0.85),
+          0 0 58px rgba(164, 16, 38, 0.7),
+          0 4px 16px rgba(0, 0, 0, 0.98);
+      }
+      .intro-title-rule {
+        margin: 14px 0 10px;
+        width: min(46%, 360px);
+        height: 2px;
+        background: linear-gradient(90deg, transparent, #e8445c 28%, #f8cf86 50%, #e8445c 72%, transparent);
+        box-shadow: 0 0 14px rgba(248, 122, 92, 0.75);
+      }
+      .intro-title-sub {
+        font-size: clamp(10px, 1.1vw, 12.5px);
+        font-weight: 600;
+        letter-spacing: 0.32em;
+        color: rgba(244, 214, 182, 0.85);
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.95);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game-shell">
+      <div id="game-container"></div>
+      <div id="arcade-footer">
+        <b>이동</b> WASD/방향키(더블탭·Shift 대시) &nbsp;|&nbsp;
+        <b>공격</b> J/Z &nbsp;|&nbsp;
+        <b>점프</b> K/X/Space &nbsp;|&nbsp;
+        <b>슬라이딩</b> I/F 또는 ↓↘→·↓→+점프 &nbsp;|&nbsp;
+        <b>특수기</b> ↓↘→·↓→+공격 (U/V) &nbsp;|&nbsp;
+        <b>메가크래시</b> 공격+점프(HP소모) &nbsp;|&nbsp;
+        <b>백점프</b> 점프×2 &nbsp;|&nbsp;
+        <b>가드</b> L/C &nbsp;|&nbsp;
+        <b>링</b> Tab/Q/E (Esc 닫기) &nbsp;|&nbsp;
+        <b>도움말</b> H
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

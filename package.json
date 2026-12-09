@@ -1,0 +1,22 @@
+{
+  "name": "citadel-of-the-blood-eclipse",
+  "version": "1.0.0",
+  "description": "《붉은 일식의 성채 / Citadel of the Blood Eclipse》 - WebGL2 Dark Fantasy Arcade D&D Beat 'em Up",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "phaser": "^3.88.2",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}

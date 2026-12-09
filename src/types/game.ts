@@ -1,0 +1,185 @@
+export type ClassId = 'paladin' | 'mercenary' | 'witchhunter' | 'cleric';
+
+export type StageId = 'stage1' | 'stage2a' | 'stage2b' | 'stage3' | 'stage4';
+
+export type RegularEnemyType =
+  | 'skeleton'
+  | 'cultist'
+  | 'wraith'
+  | 'ghoul'
+  | 'crimson_knight'
+  | 'hellhound'
+  | 'blood_bat'
+  | 'magma_spider';
+
+export type BossType = 'malakor' | 'ossian' | 'carmilla' | 'ignis' | 'ashvael';
+
+export type EnemyType = RegularEnemyType | BossType;
+
+export type RingItemId = 'dagger' | 'holy_water' | 'potion' | 'magic_scroll';
+
+export type WeaponId = 'iron_default' | 'crimson_flame' | 'silver_storm' | 'eclipse_relic';
+
+export type SkillId = 'stun_strike' | 'rising_launcher';
+
+export type RingSlotId = RingItemId | WeaponId;
+
+export type PickupType = 'gold' | 'meat' | 'scroll' | 'dagger_pack' | 'holy_water_pack' | 'weapon';
+
+export type PropType = 'chest' | 'urn';
+
+export type HazardType =
+  | 'spike_trap'
+  | 'curse_circle'
+  | 'falling_chandelier'
+  | 'flame_vent'
+  | 'lava_geyser'
+  | 'molten_slag'
+  | 'abyss_rift';
+
+export interface ClassStats {
+  hp: number;
+  atk: number;
+  spd: number;
+  def: number; // 0..1 damage reduction while guarding
+  jumpVelocity: number; // initial Z-axis jump velocity (px/s)
+  gravity: number;      // Z-axis gravity acceleration (px/s^2)
+  hpRating: number;  // 1..10 for UI
+  atkRating: number; // 1..10 for UI
+  spdRating: number; // 1..10 for UI
+  jmpRating: number; // 1..10 for UI
+  defRating: number; // 1..10 for UI
+}
+
+export interface ClassDefinition {
+  id: ClassId;
+  nameKo: string;
+  nameEn: string;
+  heroNameKo: string;
+  heroNameEn: string;
+  weaponKo: string;
+  roleKo: string;
+  jumpTraitKo: string;
+  passiveNameKo: string;
+  passiveSummaryKo: string;
+  combatTraitKo: string;
+  specialNameKo: string;
+  specialNameEn: string;
+  megaCrashNameKo: string;
+  megaCrashNameEn: string;
+  magicNameKo: string;
+  magicNameEn: string;
+  accentColor: number;
+  accentHex: string;
+  maxCombo: number;
+  undeadBonus: number; // e.g., 1.35 for cleric
+  stats: ClassStats;
+  attackRangeX: number;
+  attackRangeY: number;
+  comboMultipliers: number[];
+  specialCooldownMs: number;
+  descriptionKo: string;
+}
+
+export interface RingSlotState {
+  id: RingSlotId;
+  kind?: 'item' | 'weapon';
+  weaponId?: WeaponId;
+  equipped?: boolean;
+  rarityHex?: string;
+  nameKo: string;
+  nameEn: string;
+  shortDescKo: string;
+  count: number;
+  maxCount: number;
+  iconKey: string;
+  tint: number;
+}
+
+export interface CarryoverState {
+  classId: ClassId;
+  hp: number;
+  maxHp: number;
+  score: number;
+  gold: number;
+  kills: number;
+  maxCombo: number;
+  elapsedSeconds: number;
+  ringSlots: Array<{ id: RingItemId; count: number }>;
+  hpUpgradesPurchased?: number;
+  unlockedSkills?: SkillId[];
+  ownedWeapons?: WeaponId[];
+  equippedWeaponId?: WeaponId;
+}
+
+export interface SecretDoorPlacement {
+  id: string;
+  x: number;
+  labelKo: string;
+  roomTitleKo: string;
+  roomTitleEn: string;
+  enemies: Array<{ type: RegularEnemyType; x: number; groundY: number }>;
+  rewardGold: number;
+  rewardWeaponId: WeaponId;
+  rewardExtraDrop?: Exclude<PickupType, 'weapon'>;
+}
+
+export interface StageSceneInitData {
+  stageId?: StageId;
+  classId?: ClassId;
+  carryover?: CarryoverState;
+}
+
+export interface WaveSpawn {
+  type: RegularEnemyType;
+  offsetX: number; // relative to lockX (negative = left side, positive = right side)
+  groundY: number;
+  delayMs?: number;
+}
+
+export interface WaveDefinition {
+  id: number;
+  triggerX: number;
+  lockMinX: number;
+  lockMaxX: number;
+  isBoss?: boolean;
+  bannerText?: string;
+  spawns: WaveSpawn[];
+}
+
+export interface PropPlacement {
+  type: PropType;
+  x: number;
+  groundY: number;
+  guaranteedDrop?: PickupType;
+}
+
+export interface HazardPlacement {
+  type: HazardType;
+  x: number;
+  groundY: number;
+  intervalMs: number;
+  initialDelayMs: number;
+  damage: number;
+  radiusX?: number;
+  radiusY?: number;
+}
+
+export interface StageResultData {
+  stageId?: StageId;
+  stageTitleKo?: string;
+  bossNameKo?: string;
+  victory: boolean;
+  classId: ClassId;
+  score: number;
+  baseScore?: number;
+  clearBonus?: number;
+  hpBonus?: number;
+  bossGoldBonus?: number;
+  gold: number;
+  kills: number;
+  maxCombo: number;
+  elapsedSeconds: number;
+  remainingHpRatio?: number;
+  carryover?: CarryoverState;
+}
