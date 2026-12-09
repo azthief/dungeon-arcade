@@ -86,6 +86,7 @@ export interface NetPlayerState {
   z: number;
   facing: 1 | -1;
   animKey: string;
+  animState?: string;
   motion?: string;
   motionProg?: number;
   hp: number;
@@ -124,6 +125,7 @@ export interface NetEnemyState {
   z: number;
   facing: 1 | -1;
   animKey: string;
+  animState?: string;
   motion?: string;
   motionProg?: number;
   hp: number;
@@ -142,6 +144,7 @@ export interface NetBossState {
   z: number;
   facing: 1 | -1;
   animKey: string;
+  animState?: string;
   motion?: string;
   motionProg?: number;
   hp: number;

@@ -186,6 +186,12 @@ export class EndingScene extends Phaser.Scene {
     // Left Hero Portrait + Mini Hero Sprite
     const portX = width / 2 - 332;
     const resolvedHero = resolveFighterSprite(this, `hero_${cls.id}`);
+    const miniScale = resolvedHero.isExternal
+      ? (68 / Math.max(1, resolvedHero.displayHeight)) * resolvedHero.scale
+      : 0.62 * resolvedHero.scale;
+    const fullScale = resolvedHero.isExternal
+      ? (104 / Math.max(1, resolvedHero.displayHeight)) * resolvedHero.scale
+      : 1.25 * resolvedHero.scale;
     if (hasPortraitTexture(this, cls.id)) {
       createGothicPortraitFrame(this, {
         x: portX,
@@ -201,16 +207,16 @@ export class EndingScene extends Phaser.Scene {
       const mini = this.add
         .sprite(portX + 46, epiY + 42, resolvedHero.textureKey, 0)
         .setOrigin(resolvedHero.originX, resolvedHero.originY)
-        .setScale(0.62 * resolvedHero.scale);
-      if (this.anims.exists(`${resolvedHero.textureKey}_magic`)) {
+        .setScale(miniScale);
+      if (!resolvedHero.isSingleFrame && this.anims.exists(`${resolvedHero.textureKey}_magic`)) {
         mini.play(`${resolvedHero.textureKey}_magic`);
       }
     } else {
       const hero = this.add
         .sprite(portX, epiY + 26, resolvedHero.textureKey, 0)
         .setOrigin(resolvedHero.originX, resolvedHero.originY)
-        .setScale(1.25 * resolvedHero.scale);
-      if (this.anims.exists(`${resolvedHero.textureKey}_magic`)) {
+        .setScale(fullScale);
+      if (!resolvedHero.isSingleFrame && this.anims.exists(`${resolvedHero.textureKey}_magic`)) {
         hero.play(`${resolvedHero.textureKey}_magic`);
       }
     }

@@ -246,6 +246,8 @@ export class GuestWorldRenderer {
     if (animSuffix === 'hurt') return 'hurt';
     if (animSuffix === 'magic') return 'magic';
     if (animSuffix === 'jump') return 'jump';
+    if (animSuffix === 'run') return 'dash';
+    if (animSuffix === 'down') return 'hurt';
     if (animSuffix === 'walk') return 'walk';
     return 'idle';
   }
@@ -402,18 +404,41 @@ export class GuestWorldRenderer {
         p.kdPhase !== 'none' ? p.kdPhase : !p.alive ? 'down' : p.knockdown ? 'down' : 'none';
 
       p.sprite.setFlipX(p.facing !== p.defaultFacing);
+      const hasDownAnim = !p.isSingleFrame && this.scene.anims.exists(`${p.sprite.texture.key}_down`);
       if (effectiveKdPhase !== 'none') {
-        const kdOut = computeKnockdownPose({
-          phase: effectiveKdPhase,
-          dir: p.kdDir,
-          baseScale: p.baseScale,
-          progress: p.kdProg,
-          bounced: p.kdBounced,
-          z: p.z,
-        });
-        p.sprite.setPosition(Math.round(p.x + kdOut.offsetX), Math.round(p.groundY - p.z + kdOut.offsetY));
-        p.sprite.setScale(kdOut.scaleX, kdOut.scaleY);
-        p.sprite.setAngle(kdOut.angle);
+        if (hasDownAnim) {
+          if (effectiveKdPhase === 'launch') {
+            const rotP = p.kdBounced ? 1 : 1 - Math.pow(1 - p.kdProg, 2);
+            p.sprite.setPosition(Math.round(p.x), Math.round(p.groundY - p.z));
+            p.sprite.setScale(p.baseScale, p.baseScale);
+            p.sprite.setAngle(p.kdBounced ? 0 : p.kdDir * Phaser.Math.Linear(14, 28, rotP));
+          } else if (effectiveKdPhase === 'down') {
+            const downKey = `${p.sprite.texture.key}_down`;
+            if (p.sprite.anims.currentAnim?.key !== downKey) {
+              p.sprite.play(downKey, true);
+            }
+            p.sprite.setPosition(Math.round(p.x), Math.round(p.groundY - p.z));
+            p.sprite.setScale(p.baseScale, p.baseScale);
+            p.sprite.setAngle(0);
+          } else {
+            const sq = Math.sin(p.kdProg * Math.PI);
+            p.sprite.setPosition(Math.round(p.x), Math.round(p.groundY - p.z));
+            p.sprite.setScale(p.baseScale * (1 + 0.1 * sq), p.baseScale * (1 - 0.08 * sq));
+            p.sprite.setAngle(0);
+          }
+        } else {
+          const kdOut = computeKnockdownPose({
+            phase: effectiveKdPhase,
+            dir: p.kdDir,
+            baseScale: p.baseScale,
+            progress: p.kdProg,
+            bounced: p.kdBounced,
+            z: p.z,
+          });
+          p.sprite.setPosition(Math.round(p.x + kdOut.offsetX), Math.round(p.groundY - p.z + kdOut.offsetY));
+          p.sprite.setScale(kdOut.scaleX, kdOut.scaleY);
+          p.sprite.setAngle(kdOut.angle);
+        }
       } else if (p.isSingleFrame) {
         this.applySingleFramePuppetMotion(
           p.sprite,
@@ -555,7 +580,18 @@ export class GuestWorldRenderer {
         );
       } else {
         e.sprite.setPosition(Math.round(e.x), Math.round(e.groundY - e.z));
-        e.sprite.setAngle(e.knockdown && e.z <= 2 ? (e.facing > 0 ? -70 : 70) : 0);
+        const hasDownAnim = this.scene.anims.exists(`${e.sprite.texture.key}_down`);
+        if (e.knockdown && e.z <= 2) {
+          if (hasDownAnim) {
+            const downKey = `${e.sprite.texture.key}_down`;
+            if (e.sprite.anims.currentAnim?.key !== downKey) e.sprite.play(downKey, true);
+            e.sprite.setAngle(0);
+          } else {
+            e.sprite.setAngle(e.facing > 0 ? -70 : 70);
+          }
+        } else {
+          e.sprite.setAngle(0);
+        }
       }
       e.sprite.setDepth(e.groundY + 10);
 
@@ -581,7 +617,7 @@ export class GuestWorldRenderer {
         .setDepth(e.groundY - 1);
 
       const bx = Math.round(e.x);
-      const by = Math.round(e.groundY - e.z - (e.isSingleFrame ? e.displayHeight + 8 : 84));
+      const by = Math.round(e.groundY - e.z - Math.max(58, Math.round(e.displayHeight * 0.84) + 10));
       e.hpBg.setPosition(bx, by).setDepth(e.groundY + 30);
       e.hpTrail.setPosition(bx - e.barFillW / 2, by).setDepth(e.groundY + 31);
       e.hpFill.setPosition(bx - e.barFillW / 2, by).setDepth(e.groundY + 32);
@@ -652,7 +688,20 @@ export class GuestWorldRenderer {
     }
   }
 
-  private resolveRemoteAnimKey(spriteTexKey: string, rawAnimKey?: string): string | null {
+  private resolveRemoteAnimKey(spriteTexKey: string, rawAnimKey?: string, explicitState?: string): string | null {
+    if (explicitState) {
+      const candidates =
+        explicitState === 'run'
+          ? [`${spriteTexKey}_run`, `${spriteTexKey}_walk`]
+          : explicitState === 'down'
+            ? [`${spriteTexKey}_down`, `${spriteTexKey}_hurt`]
+            : explicitState === 'attack'
+              ? [`${spriteTexKey}_attack`, `${spriteTexKey}_attack1`]
+              : [`${spriteTexKey}_${explicitState}`];
+      for (const c of candidates) {
+        if (this.scene.anims.exists(c)) return c;
+      }
+    }
     if (!rawAnimKey) return null;
     if (rawAnimKey.startsWith(`${spriteTexKey}_`) && this.scene.anims.exists(rawAnimKey)) {
       return rawAnimKey;
@@ -765,7 +814,7 @@ export class GuestWorldRenderer {
       puppet.kdPhase = nextKdPhase;
       puppet.kdDir = ps.kdDir ?? (ps.facing > 0 ? -1 : 1);
       puppet.kdBounced = Boolean(ps.kdBounced);
-      puppet.animSuffix = this.extractAnimSuffix(ps.animKey);
+      puppet.animSuffix = ps.animState ?? this.extractAnimSuffix(ps.animKey);
       const nextMotion = this.resolveMotionAction(puppet.animSuffix, ps.motion);
       if (nextMotion !== puppet.motionAction || (ps.motionProg !== undefined && ps.motionProg < puppet.motionProg - 0.15)) {
         puppet.motionProg = ps.motionProg ?? 0;
@@ -775,7 +824,7 @@ export class GuestWorldRenderer {
       puppet.motionAction = nextMotion;
 
       if (!puppet.isSingleFrame) {
-        const targetAnim = this.resolveRemoteAnimKey(puppet.sprite.texture.key, ps.animKey);
+        const targetAnim = this.resolveRemoteAnimKey(puppet.sprite.texture.key, ps.animKey, ps.animState);
         if (targetAnim && this.scene.anims.exists(targetAnim)) {
           if (puppet.sprite.anims.currentAnim?.key !== targetAnim) {
             puppet.sprite.play(targetAnim, true);
@@ -883,7 +932,7 @@ export class GuestWorldRenderer {
       puppet.targetZ = es.z;
       puppet.facing = es.facing;
       puppet.knockdown = es.knockdown;
-      puppet.animSuffix = this.extractAnimSuffix(es.animKey);
+      puppet.animSuffix = es.animState ?? this.extractAnimSuffix(es.animKey);
       const nextEnemyMotion = this.resolveMotionAction(puppet.animSuffix, es.motion);
       if (
         nextEnemyMotion !== puppet.motionAction ||
@@ -896,7 +945,7 @@ export class GuestWorldRenderer {
       puppet.motionAction = nextEnemyMotion;
 
       if (!puppet.isSingleFrame) {
-        const targetAnim = this.resolveRemoteAnimKey(puppet.sprite.texture.key, es.animKey);
+        const targetAnim = this.resolveRemoteAnimKey(puppet.sprite.texture.key, es.animKey, es.animState);
         if (targetAnim && this.scene.anims.exists(targetAnim)) {
           if (puppet.sprite.anims.currentAnim?.key !== targetAnim) {
             puppet.sprite.play(targetAnim, true);
@@ -975,7 +1024,7 @@ export class GuestWorldRenderer {
     this.boss.targetGroundY = bs.groundY;
     this.boss.targetZ = bs.z;
     this.boss.facing = bs.facing;
-    this.boss.animSuffix = this.extractAnimSuffix(bs.animKey);
+    this.boss.animSuffix = bs.animState ?? this.extractAnimSuffix(bs.animKey);
     const nextBossMotion = this.resolveMotionAction(this.boss.animSuffix, bs.motion);
     if (
       nextBossMotion !== this.boss.motionAction ||
@@ -987,7 +1036,7 @@ export class GuestWorldRenderer {
     }
     this.boss.motionAction = nextBossMotion;
     if (!this.boss.isSingleFrame) {
-      const bossAnim = this.resolveRemoteAnimKey(this.boss.sprite.texture.key, bs.animKey);
+      const bossAnim = this.resolveRemoteAnimKey(this.boss.sprite.texture.key, bs.animKey, bs.animState);
       if (bossAnim && this.scene.anims.exists(bossAnim)) {
         if (this.boss.sprite.anims.currentAnim?.key !== bossAnim) {
           this.boss.sprite.play(bossAnim, true);

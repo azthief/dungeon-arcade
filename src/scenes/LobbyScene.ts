@@ -6,7 +6,7 @@ import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
 import {
   getExternalBackgroundKey,
-  getExternalSpritePublicUrl,
+  getExternalSpritePreviewInfo,
   hasExternalBackground,
 } from '../assets/AssetManifest';
 import { coopManager } from '../net/CoopManager';
@@ -324,6 +324,16 @@ export class LobbyScene extends Phaser.Scene {
     });
   }
 
+  private renderHeroThumbHtml(classId: ClassId, sizePx: number, alt: string): string {
+    const info = getExternalSpritePreviewInfo(`hero_${classId}`);
+    if (!info) return '';
+    const safeUrl = this.escapeHtml(info.url);
+    if (info.isSpritesheet) {
+      return `<div role="img" aria-label="${this.escapeHtml(alt)}" style="width:${sizePx}px; height:${sizePx}px; flex-shrink:0; background-image:url('${safeUrl}'); background-repeat:no-repeat; background-position:0 0; background-size:auto 100%; filter:drop-shadow(0 2px 3px rgba(0,0,0,0.85));"></div>`;
+    }
+    return `<img src="${safeUrl}" alt="${this.escapeHtml(alt)}" style="width:${sizePx}px; height:${sizePx}px; flex-shrink:0; object-fit:contain; filter:drop-shadow(0 2px 3px rgba(0,0,0,0.85));" />`;
+  }
+
   private renderWaitingRoom(room: RoomState): void {
     if (!this.overlayEl) return;
     const isHost = coopManager.isHost();
@@ -346,14 +356,14 @@ export class LobbyScene extends Phaser.Scene {
         }
         const cls = CLASS_MAP[m.classId] ?? CLASS_MAP.paladin;
         const isMe = m.slot === coopManager.mySlot;
-        const heroThumb = getExternalSpritePublicUrl(`hero_${m.classId}`);
+        const heroThumbHtml = this.renderHeroThumbHtml(m.classId, 38, cls.nameKo);
         return `
           <div class="coop-slot ${isMe ? 'is-me' : ''}" data-testid="lobby-slot-${slot}">
             <div class="coop-slot-tag">P${slot + 1} ${m.isHost ? '★ HOST' : ''} ${isMe ? '(나)' : ''}</div>
             ${
-              heroThumb
+              heroThumbHtml
                 ? `<div style="display:flex; align-items:center; gap:8px; margin:2px 0;">
-                    <img src="${this.escapeHtml(heroThumb)}" alt="${cls.nameKo}" style="width:36px; height:36px; object-fit:contain; filter:drop-shadow(0 2px 3px rgba(0,0,0,0.8));" />
+                    ${heroThumbHtml}
                     <div>
                       <div class="coop-slot-name">${this.escapeHtml(m.name)}</div>
                       <div class="coop-slot-class" style="color:${cls.accentHex};">${cls.nameKo} · ${cls.heroNameKo}</div>
@@ -372,14 +382,10 @@ export class LobbyScene extends Phaser.Scene {
 
     const classButtonsHtml = CLASS_LIST.map((cls) => {
       const active = cls.id === this.selectedClass;
-      const thumbUrl = getExternalSpritePublicUrl(`hero_${cls.id}`);
+      const thumbHtml = this.renderHeroThumbHtml(cls.id, 44, cls.nameKo);
       return `
         <button class="coop-class-btn ${active ? 'active' : ''}" data-testid="class-btn-${cls.id}" data-class-id="${cls.id}" style="display:flex; align-items:center; gap:8px; text-align:left;">
-          ${
-            thumbUrl
-              ? `<img src="${this.escapeHtml(thumbUrl)}" alt="${cls.nameKo}" style="width:42px; height:42px; flex-shrink:0; object-fit:contain; filter:drop-shadow(0 2px 3px rgba(0,0,0,0.85));" />`
-              : ''
-          }
+          ${thumbHtml}
           <div>
             <div style="font-size:13px; font-weight:800; color:${cls.accentHex};">${cls.nameKo}</div>
             <div style="font-size:10.5px; color:#f4e3cc; margin:2px 0;">${cls.heroNameKo} (${cls.weaponKo})</div>

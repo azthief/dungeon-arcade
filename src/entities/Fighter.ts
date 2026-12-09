@@ -446,6 +446,7 @@ export class Fighter {
   protected baseOriginX = 0.46;
   protected baseOriginY = 0.92;
   protected defaultFacing: 1 | -1 = 1;
+  protected isExternalSprite = false;
   protected isSingleFrameSprite = false;
   protected displayHeightPx = 78;
   protected currentAnimSuffix = 'idle';
@@ -477,6 +478,7 @@ export class Fighter {
     this.baseOriginX = resolved.originX;
     this.baseOriginY = resolved.originY;
     this.defaultFacing = resolved.defaultFacing;
+    this.isExternalSprite = resolved.isExternal;
     this.isSingleFrameSprite = resolved.isSingleFrame;
     this.displayHeightPx = resolved.displayHeight;
     this.isFloatingSprite = textureKey === 'enemy_wraith' || textureKey === 'enemy_blood_bat';
@@ -510,6 +512,21 @@ export class Fighter {
 
   public getAnimKey(): string {
     return this.sprite.anims.currentAnim?.key ?? `${this.textureKey}_${this.currentAnimSuffix}`;
+  }
+
+  public getAnimState(): string {
+    return this.currentAnimSuffix;
+  }
+
+  public getCurrentFrameIndex(): number {
+    if (this.isSingleFrameSprite) return 0;
+    const raw = Number(this.sprite.frame?.name ?? 0);
+    return Number.isFinite(raw) ? raw : 0;
+  }
+
+  public hasAnim(suffix: string): boolean {
+    if (this.isSingleFrameSprite) return false;
+    return this.scene.anims.exists(`${this.textureKey}_${suffix}`);
   }
 
   public getMotionAction(): FighterMotionAction {
@@ -562,6 +579,12 @@ export class Fighter {
       } else if (suffix === 'jump') {
         this.motionAction = 'jump';
         this.motionActionTimer = 0;
+      } else if (suffix === 'run') {
+        this.motionAction = 'dash';
+        this.motionActionTimer = 0;
+      } else if (suffix === 'down') {
+        this.motionAction = 'hurt';
+        this.motionActionTimer = 0;
       } else if (suffix === 'walk') {
         if (this.motionAction !== 'dash') {
           this.motionAction = 'walk';
@@ -578,9 +601,20 @@ export class Fighter {
     // Multi-frame spritesheets ALWAYS play their own animations with priority!
     if (this.isSingleFrameSprite) return;
 
-    const key = `${this.textureKey}_${suffix}`;
-    if (this.scene.anims.exists(key)) {
-      this.sprite.play(key, ignoreIfPlaying);
+    const tryKeys =
+      suffix === 'run'
+        ? [`${this.textureKey}_run`, `${this.textureKey}_walk`]
+        : suffix === 'down'
+          ? [`${this.textureKey}_down`, `${this.textureKey}_hurt`]
+          : suffix === 'attack'
+            ? [`${this.textureKey}_attack`, `${this.textureKey}_attack1`]
+            : [`${this.textureKey}_${suffix}`];
+
+    for (const key of tryKeys) {
+      if (this.scene.anims.exists(key)) {
+        this.sprite.play(key, ignoreIfPlaying);
+        return;
+      }
     }
   }
 
@@ -959,22 +993,52 @@ export class Fighter {
     let scaleY = this.baseScale;
     let angle = 0;
 
+    const hasDedicatedDownFrame = !this.isSingleFrameSprite && this.hasAnim('down');
+
     if (this.knockdownPhase !== 'none') {
-      const kdOut = computeKnockdownPose({
-        phase: this.knockdownPhase,
-        dir: this.knockdownDir,
-        baseScale: this.baseScale,
-        progress: this.knockdownPhaseProgress,
-        bounced: this.knockdownBounced,
-        z: this.z,
-      });
-      offsetX = kdOut.offsetX;
-      offsetY = kdOut.offsetY;
-      scaleX = kdOut.scaleX;
-      scaleY = kdOut.scaleY;
-      angle = kdOut.angle;
+      if (hasDedicatedDownFrame) {
+        // Multi-frame spritesheet has a true flat-drawn 'down' pose: avoid artificial 86-deg rotation!
+        if (this.knockdownPhase === 'launch') {
+          const rotP = this.knockdownBounced ? 1 : 1 - Math.pow(1 - this.knockdownPhaseProgress, 2);
+          angle = this.knockdownBounced ? 0 : this.knockdownDir * Phaser.Math.Linear(14, 28, rotP);
+          if (this.knockdownBounced && this.currentAnimSuffix !== 'down') {
+            this.playAnim('down', true);
+          }
+        } else if (this.knockdownPhase === 'down') {
+          if (this.currentAnimSuffix !== 'down') {
+            this.playAnim('down', true);
+          }
+          angle = 0;
+        } else if (this.knockdownPhase === 'getup') {
+          const sq = Math.sin(this.knockdownPhaseProgress * Math.PI);
+          scaleX = this.baseScale * (1 + 0.1 * sq);
+          scaleY = this.baseScale * (1 - 0.08 * sq);
+          angle = 0;
+        }
+      } else {
+        const kdOut = computeKnockdownPose({
+          phase: this.knockdownPhase,
+          dir: this.knockdownDir,
+          baseScale: this.baseScale,
+          progress: this.knockdownPhaseProgress,
+          bounced: this.knockdownBounced,
+          z: this.z,
+        });
+        offsetX = kdOut.offsetX;
+        offsetY = kdOut.offsetY;
+        scaleX = kdOut.scaleX;
+        scaleY = kdOut.scaleY;
+        angle = kdOut.angle;
+      }
     } else if (this.knockdownTimer > 120 && this.z <= 2) {
-      angle = this.facing > 0 ? -72 : 72;
+      if (hasDedicatedDownFrame) {
+        if (this.currentAnimSuffix !== 'down') {
+          this.playAnim('down', true);
+        }
+        angle = 0;
+      } else {
+        angle = this.facing > 0 ? -72 : 72;
+      }
     } else if (this.isSingleFrameSprite) {
       // Determine effective procedural action
       let effectiveAction: FighterMotionAction = this.motionAction;
@@ -1015,7 +1079,7 @@ export class Fighter {
     this.sprite.setDepth(this.groundY + 10);
 
     const zRatio = Phaser.Math.Clamp(1 - this.z / 280, 0.35, 1);
-    const shadowY = this.isSingleFrameSprite ? Math.round(this.groundY) : Math.round(this.groundY + 1);
+    const shadowY = this.isExternalSprite ? Math.round(this.groundY) : Math.round(this.groundY + 1);
     const shadowScaleX =
       this.knockdownPhase === 'down'
         ? this.shadowBaseScale * 1.38

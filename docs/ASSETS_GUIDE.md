@@ -144,19 +144,23 @@ public/assets/
 
 ---
 
-### 4-4. 캐릭터·적·보스 스프라이트 시트 (`sprites`)
+### 4-4. 캐릭터·적·마수·보스 멀티프레임 스프라이트 시트 (`sprites`)
 
-| 항목 | 권장 규격 |
+모든 플레이어(4직업), 일반 적·마수(8종), 보스(5종)는 **투명 배경 가로 멀티프레임 스프라이트 시트 PNG (`*_sheet.png`)**가 기본 활성화(`"enabled": true`, `"mode": "spritesheet"`)되어 있으며, 동일한 규격(또는 `manifest.json`의 `animations` 재매핑)으로 외부 에셋팩 스프라이트 시트로 즉시 교체할 수 있습니다.
+
+| 항목 | 표준 규격 |
 | --- | --- |
-| 포맷 | **투명 배경 가로(또는 그리드) 스프라이트 시트 PNG** |
-| 기본 프레임 크기 | 플레이어 / 일반 적 / 마수: **112×112** · 보스: **168×168** |
-| 고해상도 시트 | 더 큰 프레임(예: 256×256)을 쓸 경우 `"scale": 0.45`, `"filter": "LINEAR"` 지정 가능 |
-| 기준점(Origin) | 기본 `"originX": 0.46`, `"originY": 0.92` (캐릭터 발바닥 중앙) |
+| 포맷 | **투명 배경 가로 스트립 스프라이트 시트 RGBA PNG** |
+| 프레임 크기 | 플레이어 / 일반 적 / 마수: **128×128** · 보스: **192×192** |
+| 기준점(Origin) & 바닥 정렬 | `"originX": 0.5`, `"originY": 1.0`, `"defaultFacing": 1` (우측 정면). 각 프레임의 발바닥을 `y = frameHeight - 2` (`126px` / `190px`)에 정렬하면 `walkMinY=318` 바닥 타일 및 접지 그림자와 정확히 맞물립니다. |
+| 재생성 스크립트 | `node scripts/generate-sprite-sheets.mjs` (`scripts/sprite-rig-renderer.js` 기반 2D 관절 리깅 시트 재생성) |
+| 고해상도 외부 시트 | 임의 프레임 크기를 쓸 경우 `"frameWidth"`, `"frameHeight"`, `"targetHeight"`, `"filter": "LINEAR"` 지정 |
 
-지원 엔티티 키:
-- **플레이어 (4직업)**: `hero_paladin`, `hero_mercenary`, `hero_witchhunter`, `hero_cleric`
-- **일반 적 / 마수 (8종)**: `enemy_skeleton`, `enemy_cultist`, `enemy_wraith`, `enemy_ghoul`, `enemy_crimson_knight`, `enemy_hellhound`, `enemy_blood_bat`, `enemy_magma_spider`
-- **보스 (5종)**: `enemy_malakor`, `enemy_ossian`, `enemy_carmilla`, `enemy_ignis`, `enemy_ashvael`
+지원 엔티티 키 및 기본 활성 파일 (총 17종 스프라이트 시트 + 6종 프롭/픽업):
+- **플레이어 (4직업, 128×128 × 31프레임 = 3968×128)**: `hero_paladin` (`paladin_sheet.png`), `hero_mercenary` (`mercenary_sheet.png`), `hero_witchhunter` (`witchhunter_sheet.png`), `hero_cleric` (`cleric_sheet.png`)
+- **일반 적 (4종, 128×128 × 12프레임 = 1536×128)**: `enemy_skeleton` (`skeleton_sheet.png`), `enemy_cultist` (`cultist_sheet.png`), `enemy_wraith` (`wraith_sheet.png`), `enemy_crimson_knight` (`crimson_knight_sheet.png`)
+- **마수 & 구울 (4종, 128×128 × 12프레임 = 1536×128)**: `enemy_ghoul` (`ghoul_sheet.png`), `enemy_hellhound` (`hellhound_sheet.png`), `enemy_blood_bat` (`blood_bat_sheet.png`), `enemy_magma_spider` (`magma_spider_sheet.png`)
+- **보스 (5종, 192×192 × 15프레임 = 2880×192)**: `enemy_malakor` (`boss_malakor_sheet.png`), `enemy_ossian` (`boss_ossian_sheet.png`), `enemy_carmilla` (`boss_carmilla_sheet.png`), `enemy_ignis` (`boss_ignis_sheet.png`), `enemy_ashvael` (`boss_ashvael_sheet.png`)
 - **필드 프롭 / 픽업 (6종)**: `pickup_chest`, `pickup_chest_open`, `pickup_gold`, `pickup_meat`, `secret_door`, `secret_door_open`
 
 #### 비밀문 외부 PNG 드롭인 슬롯 (`secret_door`, `secret_door_open`)
@@ -186,41 +190,77 @@ public/assets/
 }
 ```
 
-#### 기본 18프레임 규격 (`animations` 생략 시 자동 적용)
+#### 표준 스프라이트 시트 프레임 인덱스 표
 
-| 애니메이션 키 | 기본 프레임 인덱스 | FPS | 반복 (`repeat`) | 용도 |
-| --- | --- | --- | --- | --- |
-| `idle` | `[0, 1]` | 4 | `-1` (무한) | 대기 |
-| `walk` | `[2, 3, 4, 5]` | 9 | `-1` (무한) | 이동 |
-| `attack1` | `[6, 7]` | 14 | `0` | 콤보 1타 |
-| `attack2` | `[8, 9]` | 14 | `0` | 콤보 2타 |
-| `attack3` | `[10, 11]` | 12 | `0` | 콤보 3·4타 / 피니시 |
-| `jump` | `[12]` | 1 | `0` | 점프 / 공중 |
-| `guard` | `[13]` | 1 | `0` | 가드 / 방패 막기 |
-| `hurt` | `[14]` | 1 | `0` | 피격 / 경직 |
-| `magic` | `[15]` | 1 | `0` | 대마법 / 특수기 |
-| `slide` | `[16]` | 1 | `0` | 슬라이딩 회피 |
-| `backhop` | `[17]` | 1 | `0` | 백스텝 / 백홉 |
+##### A. 플레이어 4직업 (`128×128 × 31프레임`)
 
-커스텀 프레임 수/구성을 사용할 때 예시:
+| 애니메이션 키 | 프레임 인덱스 | 프레임 수 | 기본 FPS | 반복 (`repeat`) | 동작 설명 |
+| --- | --- | :---: | :---: | :---: | --- |
+| `idle` | `[0, 1, 2, 3]` | 4 | 6~7 | `-1` | 호흡, 무기 미세 움직임, 망토/베일 흔들림 |
+| `walk` | `[4, 5, 6, 7, 8, 9]` | 6 | 10~11 | `-1` | 6단계 양다리 교차 보행 + 팔 스윙 + 망토 펄럭임 |
+| `run` | `[10, 11, 12, 13]` | 4 | 13~14 | `-1` | 상체 전경사 질주(대시) + 큰 보폭 + 망토 휘날림 |
+| `attack1` | `[14, 15, 16]` | 3 | 13~16 | `0` | 콤보 1타 (예비 동작 → 전방 베기+검기 → 팔로우쓰루) |
+| `attack2` | `[17, 18, 19]` | 3 | 13~16 | `0` | 콤보 2타 (하단 코일 → 올려베기/역베기 → 마무리) |
+| `jump` | `[20, 21]` | 2 | 5 | `0` | 도약 무릎 접음(`20`) → 하강 착지 준비(`21`) |
+| `guard` | `[22]` | 1 | 1 | `0` | 방패/무기 정면 방어 자세 |
+| `hurt` | `[23]` | 1 | 1 | `0` | 뒤로 젖혀지는 피격 경직 |
+| `down` | `[24]` | 1 | 1 | `0` | 바닥(`y=126`)에 완전히 쓰러진 넉다운 포즈 |
+| `magic` | `[25]` | 1 | 1 | `0` | 무기/성물 거양 대마법·특수기 영창 |
+| `slide` | `[26]` | 1 | 1 | `0` | 저자세 고속 슬라이딩 |
+| `backhop` | `[27]` | 1 | 1 | `0` | 공중 후방 회피 백홉 |
+| `attack3` | `[28, 29, 30]` | 3 | 12~15 | `0` | 콤보 피니시 / 대시 강공격 (머리 위 풀스윙 내려치기) |
+
+##### B. 일반 적 4종 & 마수/구울 4종 (`128×128 × 12프레임`)
+
+| 애니메이션 키 | 프레임 인덱스 | 프레임 수 | 기본 FPS | 반복 (`repeat`) | 동작 설명 |
+| --- | --- | :---: | :---: | :---: | --- |
+| `idle` | `[0, 1]` | 2 | 4~6 | `-1` | 대기 호흡 / 호버링 |
+| `walk` | `[2, 3, 4, 5]` | 4 | 8~12 | `-1` | 보행 / 사냥개 4다리 갤럽 / 박쥐 날개짓 / 거미 8다리 보행 / 구울 질주 |
+| `attack` (`attack1`~`3`, `magic`) | `[6, 7, 8]` | 3 | 10~13 | `0` | 예비 동작 → 무기 휘두름·도약 물기·급강하·독니·양손 할퀴기 → 회복 |
+| `guard` | `[9]` | 1 | 1 | `0` | 방패 가드(핏빛 기사) / 공격 직전 웅크림·날개 접기 예고 |
+| `hurt` | `[10]` | 1 | 1 | `0` | 피격 경직 |
+| `down` | `[11]` | 1 | 1 | `0` | 바닥 넉다운 / 격파 쓰러짐 |
+
+##### C. 보스 5종 (`192×192 × 15프레임`)
+
+| 애니메이션 키 | 프레임 인덱스 | 프레임 수 | 기본 FPS | 반복 (`repeat`) | 동작 설명 |
+| --- | --- | :---: | :---: | :---: | --- |
+| `idle` | `[0, 1, 2]` | 3 | 4~6 | `-1` | 위압적 대기 호흡 / 날개·망토·일식 후광 맥동 |
+| `walk` | `[3, 4, 5, 6]` | 4 | 7~10 | `-1` | 중갑 보행 / 리치 부유 / 카르밀라·아슈바엘 날개짓 보행 |
+| `attack` (`attack1`~`3`) | `[7, 8, 9, 10]` | 4 | 10~14 | `0` | 거대 대검·지팡이·혈검·용암해머·일식대검 4단계 풀스윙 |
+| `magic` | `[11]` | 1 | 2 | `0` | 광역 마법·낙뢰·운석 소환 포즈 |
+| `guard` | `[12]` | 1 | 1 | `0` | 돌진/강공격 웅크림 예고 및 방어 |
+| `hurt` | `[13]` | 1 | 1 | `0` | 피격 경직 / 기절 |
+| `down` | `[14]` | 1 | 1 | `0` | 격파 붕괴 포즈 (`y=190` 정렬) |
+| `jump` | `[12, 8]` | 2 | 6 | `0` | 공중 도약 / 급강하(카르밀라) |
+
+외부 에셋팩 시트로 교체할 때 예시:
 ```json
 "hero_paladin": {
   "enabled": true,
-  "path": "assets/sprites/hero_paladin.png",
+  "mode": "spritesheet",
+  "path": "assets/sprites/my_custom_paladin_sheet.png",
   "frameWidth": 128,
   "frameHeight": 128,
-  "filter": "NEAREST",
-  "scale": 0.9,
+  "targetHeight": 104,
+  "defaultFacing": 1,
   "originX": 0.5,
-  "originY": 0.92,
+  "originY": 1.0,
+  "filter": "LINEAR",
   "animations": {
     "idle": { "frames": [0, 1, 2, 3], "frameRate": 6, "repeat": -1 },
     "walk": { "frames": [4, 5, 6, 7, 8, 9], "frameRate": 10, "repeat": -1 },
-    "attack1": { "frames": [10, 11, 12], "frameRate": 15, "repeat": 0 }
+    "run": { "frames": [10, 11, 12, 13], "frameRate": 13, "repeat": -1 },
+    "attack1": { "frames": [14, 15, 16], "frameRate": 14, "repeat": 0 },
+    "attack2": { "frames": [17, 18, 19], "frameRate": 14, "repeat": 0 },
+    "jump": { "frames": [20, 21], "frameRate": 5, "repeat": 0 },
+    "guard": { "frames": [22], "frameRate": 1, "repeat": 0 },
+    "hurt": { "frames": [23], "frameRate": 1, "repeat": 0 },
+    "down": { "frames": [24], "frameRate": 1, "repeat": 0 }
   }
 }
 ```
-> 생략된 애니메이션 키는 기본 프레임 매핑을 사용하며, 시트의 총 프레임 수를 초과하는 인덱스는 마지막 프레임으로 자동 보정(clamp)되어 크래시가 발생하지 않습니다.
+> 생략된 애니메이션 키는 자동으로 유사 키(`run`→`walk`, `attack`↔`attack1`, `down`→`hurt`) 또는 기본 매핑으로 폴백되며, 시트 총 프레임 수를 초과하는 인덱스는 안전하게 보정(clamp)됩니다.
 
 ---
 

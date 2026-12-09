@@ -92,11 +92,11 @@ export function createGothicPortraitFrame(
     children.push(portrait);
   } else {
     const resolvedHero = resolveFighterSprite(scene, `hero_${classId}`);
-    const spriteScale = resolvedHero.isSingleFrame
-      ? ((size * 0.88) / Math.max(1, resolvedHero.displayHeight)) * resolvedHero.scale
+    const spriteScale = resolvedHero.isExternal
+      ? ((size * 0.96) / Math.max(1, resolvedHero.displayHeight)) * resolvedHero.scale
       : Math.max(0.45, (size / 76) * 0.92) * resolvedHero.scale;
     fallbackSprite = scene.add
-      .sprite(0, Math.round(size * (resolvedHero.isSingleFrame ? 0.44 : 0.34)), resolvedHero.textureKey, 0)
+      .sprite(0, Math.round(size * (resolvedHero.isExternal ? 0.46 : 0.34)), resolvedHero.textureKey, 0)
       .setOrigin(resolvedHero.originX, resolvedHero.originY)
       .setScale(spriteScale)
       .setAlpha(alpha);

@@ -85,15 +85,17 @@ export abstract class BossBase extends Fighter {
 
   public override playAnim(suffix: string, ignoreIfPlaying = true): void {
     super.playAnim(suffix, ignoreIfPlaying);
-    // Give bosses heavier, grander 3-stage strike timings on single-frame PNG sprites
-    if (suffix === 'attack3') {
-      this.setMotionAction('attack_heavy', 380);
-    } else if (suffix === 'attack2') {
-      this.setMotionAction('attack_thrust', 310);
-    } else if (suffix === 'attack1') {
-      this.setMotionAction('attack_h1', 300);
-    } else if (suffix === 'guard') {
-      this.setMotionAction('windup', 380);
+    // Give bosses heavier, grander 3-stage strike timings when falling back to single-frame PNG sprites
+    if (this.isSingleFrameSprite) {
+      if (suffix === 'attack3') {
+        this.setMotionAction('attack_heavy', 380);
+      } else if (suffix === 'attack2') {
+        this.setMotionAction('attack_thrust', 310);
+      } else if (suffix === 'attack1') {
+        this.setMotionAction('attack_h1', 300);
+      } else if (suffix === 'guard') {
+        this.setMotionAction('windup', 380);
+      }
     }
   }
 

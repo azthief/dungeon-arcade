@@ -177,12 +177,15 @@ export const PROCEDURAL_ICON_TO_SLOT: Record<string, IconSlotId> = {
 const DEFAULT_FIGHTER_ANIMATIONS: Record<string, SpriteAnimConfig> = {
   idle: { frames: [0, 1], frameRate: 4, repeat: -1 },
   walk: { frames: [2, 3, 4, 5], frameRate: 9, repeat: -1 },
+  run: { frames: [2, 3, 4, 5], frameRate: 12, repeat: -1 },
+  attack: { frames: [6, 7], frameRate: 14, repeat: 0 },
   attack1: { frames: [6, 7], frameRate: 14, repeat: 0 },
   attack2: { frames: [8, 9], frameRate: 14, repeat: 0 },
   attack3: { frames: [10, 11], frameRate: 12, repeat: 0 },
   jump: { frames: [12], frameRate: 1, repeat: 0 },
   guard: { frames: [13], frameRate: 1, repeat: 0 },
   hurt: { frames: [14], frameRate: 1, repeat: 0 },
+  down: { frames: [14], frameRate: 1, repeat: 0 },
   magic: { frames: [15], frameRate: 1, repeat: 0 },
   slide: { frames: [16], frameRate: 1, repeat: 0 },
   backhop: { frames: [17], frameRate: 1, repeat: 0 },
@@ -366,6 +369,25 @@ export function getExternalSpritePublicUrl(entityKey: string): string | null {
   const entry = loadedSpriteOverrides.get(entityKey) ?? getAssetManifest().sprites?.[entityKey];
   if (!entry?.enabled || !entry.path?.trim()) return null;
   return resolvePublicAssetUrl(entry.path);
+}
+
+export interface SpritePreviewInfo {
+  url: string;
+  isSpritesheet: boolean;
+  frameWidth: number;
+  frameHeight: number;
+}
+
+export function getExternalSpritePreviewInfo(entityKey: string): SpritePreviewInfo | null {
+  const entry = loadedSpriteOverrides.get(entityKey) ?? getAssetManifest().sprites?.[entityKey];
+  if (!entry?.enabled || !entry.path?.trim()) return null;
+  const single = isSingleFrameSpriteEntry(entry);
+  return {
+    url: resolvePublicAssetUrl(entry.path),
+    isSpritesheet: !single,
+    frameWidth: entry.frameWidth ?? 128,
+    frameHeight: entry.frameHeight ?? 128,
+  };
 }
 
 /**
@@ -692,9 +714,33 @@ export function finalizeManifestTextures(scene: Phaser.Scene, manifest: AssetMan
         ...(entry.animations ?? {}),
       };
 
+      // Ensure aliases like 'attack' -> 'attack1' and 'run' -> 'walk' point to actual custom frames if omitted
+      if (entry.animations) {
+        if (!entry.animations.attack && entry.animations.attack1) {
+          mergedAnims.attack = entry.animations.attack1;
+        }
+        if (!entry.animations.attack1 && entry.animations.attack) {
+          mergedAnims.attack1 = entry.animations.attack;
+        }
+        if (!entry.animations.attack2 && entry.animations.attack) {
+          mergedAnims.attack2 = entry.animations.attack;
+        }
+        if (!entry.animations.attack3 && entry.animations.attack) {
+          mergedAnims.attack3 = entry.animations.attack;
+        }
+        if (!entry.animations.run && entry.animations.walk) {
+          mergedAnims.run = { ...entry.animations.walk, frameRate: Math.round((entry.animations.walk.frameRate ?? 9) * 1.35) };
+        }
+        if (!entry.animations.down && entry.animations.hurt) {
+          mergedAnims.down = entry.animations.hurt;
+        }
+      }
+
       for (const [animSuffix, cfg] of Object.entries(mergedAnims)) {
         const animKey = `${extKey}_${animSuffix}`;
-        if (scene.anims.exists(animKey)) continue;
+        if (scene.anims.exists(animKey)) {
+          scene.anims.remove(animKey);
+        }
         const clampedFrames = (cfg.frames?.length ? cfg.frames : [0]).map((f) =>
           Phaser.Math.Clamp(Math.floor(f), 0, usableFrameCount - 1)
         );

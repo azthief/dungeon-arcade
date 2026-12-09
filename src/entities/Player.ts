@@ -265,6 +265,7 @@ export class Player extends Fighter {
       this.knockdownPhase = 'down';
       this.knockdownDownTimer = Player.KNOCKDOWN_DOWN_MS;
       this.knockdownPhaseProgress = 0;
+      this.playAnim('down', false);
       this.spawnKnockdownDustRing(false);
       this.callbacks.onKnockdownBounce?.(this, false);
     }
@@ -610,6 +611,7 @@ export class Player extends Fighter {
         this.knockdownTimer = Math.max(this.knockdownTimer, 300);
       } else if (this.knockdownPhase === 'down') {
         this.knockdownTimer = Math.max(this.knockdownTimer, 220);
+        this.playAnim('down', true);
         if (this.alive) {
           this.knockdownDownTimer = Math.max(0, this.knockdownDownTimer - dtMs);
           this.knockdownPhaseProgress = Phaser.Math.Clamp(
@@ -677,6 +679,7 @@ export class Player extends Fighter {
         // Ensure downed/dead player always stays collapsed flat on the ground
         this.knockdownPhase = 'down';
         this.knockdownPhaseProgress = 1;
+        this.playAnim('down', true);
       } else {
         this.playAnim('idle');
       }
@@ -773,7 +776,7 @@ export class Player extends Fighter {
           this.groundY - this.z,
           this.getFlipX(),
           this.textureKey,
-          17,
+          this.getCurrentFrameIndex(),
           this.classDef.accentColor
         );
       }
@@ -995,6 +998,7 @@ export class Player extends Fighter {
       this.dashTimer = 320;
       this.dashDir = input.dashTriggerDir;
       this.facing = input.dashTriggerDir;
+      this.playAnim('run', false);
       this.setMotionAction('dash', 320);
       this.spawnFootDustPuff(true);
       this.spawnMotionAfterimage(this.classDef.accentColor, 0.52, 200);
@@ -1032,7 +1036,7 @@ export class Player extends Fighter {
       const dashSpd = this.classDef.stats.spd * 2.15;
       this.vx = this.dashDir * dashSpd;
       this.vy = input.moveY * this.classDef.stats.spd * 0.45;
-      this.playAnim('walk');
+      this.playAnim('run');
       this.motionAction = 'dash';
     } else {
       const spd = this.classDef.stats.spd;
@@ -1166,7 +1170,7 @@ export class Player extends Fighter {
       this.groundY - this.z,
       this.getFlipX(),
       this.textureKey,
-      12,
+      this.getCurrentFrameIndex(),
       0x8ce8ff
     );
     this.callbacks.onWitchHunterAirStep?.(this);

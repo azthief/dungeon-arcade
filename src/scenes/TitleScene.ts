@@ -214,8 +214,8 @@ export class TitleScene extends Phaser.Scene {
       let sprite: Phaser.GameObjects.Sprite;
 
       const resolvedHero = resolveFighterSprite(this, `hero_${cls.id}`);
-      const cardScale = resolvedHero.isSingleFrame
-        ? ((hasPortrait ? 64 : 92) / Math.max(1, resolvedHero.displayHeight)) * resolvedHero.scale
+      const cardScale = resolvedHero.isExternal
+        ? ((hasPortrait ? 78 : 110) / Math.max(1, resolvedHero.displayHeight)) * resolvedHero.scale
         : (hasPortrait ? 0.72 : 1.16) * resolvedHero.scale;
       if (hasPortrait) {
         portraitHandle = createGothicPortraitFrame(this, {

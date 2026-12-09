@@ -2055,7 +2055,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
   ): void {
     const baseEntityKey = textureKey.startsWith('ext_sprite_') ? textureKey.slice('ext_sprite_'.length) : textureKey;
     const resolved = resolveFighterSprite(this, baseEntityKey);
-    const useFrame = resolved.isSingleFrame ? 0 : frameIndex;
+    const tex = this.textures.get(resolved.textureKey);
+    const maxFrame = Math.max(0, (tex?.frameTotal ?? 1) - 2);
+    const useFrame = resolved.isSingleFrame ? 0 : Phaser.Math.Clamp(Math.floor(frameIndex), 0, maxFrame);
     const ghost = this.add
       .sprite(Math.round(x), Math.round(y), resolved.textureKey, useFrame)
       .setOrigin(resolved.originX, resolved.originY)
@@ -5022,6 +5024,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         z: Math.round(m.player.z * 10) / 10,
         facing: m.player.facing,
         animKey: m.player.getAnimKey(),
+        animState: m.player.getAnimState(),
         motion: m.player.getMotionAction(),
         motionProg: Math.round(m.player.getMotionProgress() * 100) / 100,
         hp: m.player.hp,
@@ -5078,6 +5081,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         z: Math.round(e.z * 10) / 10,
         facing: e.facing,
         animKey: e.getAnimKey(),
+        animState: e.getAnimState(),
         motion: e.getMotionAction(),
         motionProg: Math.round(e.getMotionProgress() * 100) / 100,
         hp: e.hp,
@@ -5097,6 +5101,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
               z: Math.round(this.boss.z * 10) / 10,
               facing: this.boss.facing,
               animKey: this.boss.getAnimKey(),
+              animState: this.boss.getAnimState(),
               motion: this.boss.getMotionAction(),
               motionProg: Math.round(this.boss.getMotionProgress() * 100) / 100,
               hp: this.boss.hp,

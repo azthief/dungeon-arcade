@@ -732,13 +732,14 @@ export class StageTransitionScene extends Phaser.Scene {
         .setAlpha(0.84);
       const bossBaseKey = isStage4 ? 'enemy_ashvael' : 'enemy_ignis';
       const resolvedBoss = resolveFighterSprite(this, bossBaseKey);
-      const bossPreviewScale = resolvedBoss.isSingleFrame
-        ? (100 / Math.max(1, resolvedBoss.displayHeight)) * resolvedBoss.scale
+      const bossPreviewScale = resolvedBoss.isExternal
+        ? (116 / Math.max(1, resolvedBoss.displayHeight)) * resolvedBoss.scale
         : 0.76 * resolvedBoss.scale;
       const bossSp = this.add
         .sprite(width / 2 + 218, cardY - 12, resolvedBoss.textureKey, 0)
         .setOrigin(resolvedBoss.originX, resolvedBoss.originY)
-        .setScale(bossPreviewScale);
+        .setScale(bossPreviewScale)
+        .setFlipX(resolvedBoss.defaultFacing === 1);
       if (!resolvedBoss.isSingleFrame && this.anims.exists(`${resolvedBoss.textureKey}_idle`)) {
         bossSp.play(`${resolvedBoss.textureKey}_idle`);
       }
@@ -927,11 +928,15 @@ export class StageTransitionScene extends Phaser.Scene {
       : 'bg_2a_mid';
     const aPreview = this.add.image(leftX, cardY - 62, aPreviewKey).setDisplaySize(366, 98).setAlpha(0.82);
     const resolvedOssian = resolveFighterSprite(this, 'enemy_ossian');
+    const aBossScale = resolvedOssian.isExternal
+      ? (108 / Math.max(1, resolvedOssian.displayHeight)) * resolvedOssian.scale
+      : 0.68 * resolvedOssian.scale;
     const aBoss = this.add
-      .sprite(leftX + 106, cardY - 22, resolvedOssian.textureKey, 0)
-      .setOrigin(0.5, 0.9)
-      .setScale(0.68 * resolvedOssian.scale);
-    if (this.anims.exists(`${resolvedOssian.textureKey}_idle`)) {
+      .sprite(leftX + 106, cardY - 14, resolvedOssian.textureKey, 0)
+      .setOrigin(resolvedOssian.originX, resolvedOssian.originY)
+      .setScale(aBossScale)
+      .setFlipX(resolvedOssian.defaultFacing === 1);
+    if (!resolvedOssian.isSingleFrame && this.anims.exists(`${resolvedOssian.textureKey}_idle`)) {
       aBoss.play(`${resolvedOssian.textureKey}_idle`);
     }
     const aBadge = this.add.text(leftX - 178, cardY - 118, '◀ LEFT ROUTE  ·  난이도 ★★☆', {
@@ -989,11 +994,15 @@ export class StageTransitionScene extends Phaser.Scene {
       : 'bg_2b_mid';
     const bPreview = this.add.image(rightX, cardY - 62, bPreviewKey).setDisplaySize(366, 98).setAlpha(0.84);
     const resolvedCarmilla = resolveFighterSprite(this, 'enemy_carmilla');
+    const bBossScale = resolvedCarmilla.isExternal
+      ? (108 / Math.max(1, resolvedCarmilla.displayHeight)) * resolvedCarmilla.scale
+      : 0.68 * resolvedCarmilla.scale;
     const bBoss = this.add
-      .sprite(rightX + 106, cardY - 22, resolvedCarmilla.textureKey, 0)
-      .setOrigin(0.5, 0.9)
-      .setScale(0.68 * resolvedCarmilla.scale);
-    if (this.anims.exists(`${resolvedCarmilla.textureKey}_idle`)) {
+      .sprite(rightX + 106, cardY - 14, resolvedCarmilla.textureKey, 0)
+      .setOrigin(resolvedCarmilla.originX, resolvedCarmilla.originY)
+      .setScale(bBossScale)
+      .setFlipX(resolvedCarmilla.defaultFacing === 1);
+    if (!resolvedCarmilla.isSingleFrame && this.anims.exists(`${resolvedCarmilla.textureKey}_idle`)) {
       bBoss.play(`${resolvedCarmilla.textureKey}_idle`);
     }
     const bBadge = this.add.text(rightX - 178, cardY - 118, 'RIGHT ROUTE ▶  ·  난이도 ★★★', {

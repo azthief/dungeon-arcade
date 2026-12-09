@@ -67,7 +67,7 @@ export class BossAshvael extends BossBase {
     this.isUndead = true;
     this.facing = -1;
     this.callbacks = callbacks;
-    if (!this.isSingleFrameSprite) {
+    if (!this.isExternalSprite) {
       this.applyScaleMultiplier(1.14);
     }
     this.telegraphGfx = scene.add.graphics().setDepth(310);
@@ -404,7 +404,14 @@ export class BossAshvael extends BossBase {
         if (!this.hitTriggered && this.stateTimer <= 240) {
           this.hitTriggered = true;
           this.callbacks.onCameraShake(180, 0.011);
-          this.callbacks.onSpawnAfterimage?.(this.x, this.groundY, this.getFlipX(), this.textureKey, 11, 0xb84dff);
+          this.callbacks.onSpawnAfterimage?.(
+            this.x,
+            this.groundY,
+            this.getFlipX(),
+            this.textureKey,
+            this.getCurrentFrameIndex(),
+            0xb84dff
+          );
           if (Math.abs(player.x - (this.x + this.facing * 42)) <= 104 && absY <= 46 && player.z < 64) {
             this.callbacks.onBossMeleeHit(22 + this.phase * 3, 270, 200);
           }
@@ -558,7 +565,14 @@ export class BossAshvael extends BossBase {
         this.afterimageTimer -= dtMs;
         if (this.afterimageTimer <= 0) {
           this.afterimageTimer = 50;
-          this.callbacks.onSpawnAfterimage?.(this.x, this.groundY - this.z, this.getFlipX(), this.textureKey, 13, 0xff2b55);
+          this.callbacks.onSpawnAfterimage?.(
+            this.x,
+            this.groundY - this.z,
+            this.getFlipX(),
+            this.textureKey,
+            this.getCurrentFrameIndex(),
+            0xff2b55
+          );
         }
 
         if (!this.hitTriggered && Math.abs(player.x - this.x) <= 74 && absY <= 36 && player.z < 56) {

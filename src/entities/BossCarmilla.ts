@@ -220,7 +220,7 @@ export class BossCarmilla extends BossBase {
             this.groundY - this.z,
             this.getFlipX(),
             this.textureKey,
-            7,
+            this.getCurrentFrameIndex(),
             0xff2454
           );
         }

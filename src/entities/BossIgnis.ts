@@ -48,7 +48,7 @@ export class BossIgnis extends BossBase {
     this.isUndead = false;
     this.facing = -1;
     this.callbacks = callbacks;
-    if (!this.isSingleFrameSprite) {
+    if (!this.isExternalSprite) {
       this.applyScaleMultiplier(1.06);
     }
     this.telegraphGfx = scene.add.graphics().setDepth(310);
@@ -331,7 +331,7 @@ export class BossIgnis extends BossBase {
             this.groundY - this.z,
             this.getFlipX(),
             this.textureKey,
-            9,
+            this.getCurrentFrameIndex(),
             0xff6a24
           );
         }
