@@ -157,6 +157,34 @@ public/assets/
 - **플레이어 (4직업)**: `hero_paladin`, `hero_mercenary`, `hero_witchhunter`, `hero_cleric`
 - **일반 적 / 마수 (8종)**: `enemy_skeleton`, `enemy_cultist`, `enemy_wraith`, `enemy_ghoul`, `enemy_crimson_knight`, `enemy_hellhound`, `enemy_blood_bat`, `enemy_magma_spider`
 - **보스 (5종)**: `enemy_malakor`, `enemy_ossian`, `enemy_carmilla`, `enemy_ignis`, `enemy_ashvael`
+- **필드 프롭 / 픽업 (6종)**: `pickup_chest`, `pickup_chest_open`, `pickup_gold`, `pickup_meat`, `secret_door`, `secret_door_open`
+
+#### 비밀문 외부 PNG 드롭인 슬롯 (`secret_door`, `secret_door_open`)
+
+- `secret_door`: 기본/봉인 상태 고딕 석조 비밀문 (`assets/sprites/secret_door.png`, 기본 `"enabled": false` → 내장 고디테일 고딕 석조 아치 문 폴백)
+- `secret_door_open`: 접근/개방 상태 빛샘 비밀문 (`assets/sprites/secret_door_open.png`, 기본 `"enabled": false` → `secret_door` 또는 내장 빛샘 프레임으로 폴백)
+- 권장 규격: **투명 배경 PNG (세로 256~512px, 하단 문턱이 이미지 맨 아래에 맞닿는 구도)**, `"originX": 0.5`, `"originY": 1.0`, `"targetHeight": 138` (자동으로 `walkMinY=318` 석조 걸레받이 경계선에 정렬됩니다.)
+
+```json
+"secret_door": {
+  "enabled": true,
+  "mode": "single",
+  "path": "assets/sprites/secret_door.png",
+  "targetHeight": 138,
+  "originX": 0.5,
+  "originY": 1.0,
+  "filter": "LINEAR"
+},
+"secret_door_open": {
+  "enabled": true,
+  "mode": "single",
+  "path": "assets/sprites/secret_door_open.png",
+  "targetHeight": 138,
+  "originX": 0.5,
+  "originY": 1.0,
+  "filter": "LINEAR"
+}
+```
 
 #### 기본 18프레임 규격 (`animations` 생략 시 자동 적용)
 

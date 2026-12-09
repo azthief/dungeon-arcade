@@ -4,10 +4,13 @@ import { Fighter } from './Fighter';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
 
+export type EnemySlashStyle = 'blade' | 'claw' | 'heavy' | 'bite';
+
 export interface EnemyCallbacks {
   onEnemyMeleeHit: (enemy: Enemy, damage: number, knockbackX: number, launchZ: number) => void;
   onEnemyFireOrb: (x: number, groundY: number, facing: 1 | -1, damage: number) => void;
   onEnemyFireMagmaWeb?: (x: number, groundY: number, facing: 1 | -1, damage: number) => void;
+  onEnemyAttackSlash?: (enemy: Enemy, style: EnemySlashStyle, color: number) => void;
 }
 
 export class Enemy extends Fighter {
@@ -82,6 +85,20 @@ export class Enemy extends Fighter {
     this.strafeOffsetY = (Math.random() - 0.5) * 28;
     this.zigzagPhase = Math.random() * Math.PI * 2;
     this.attackCooldown = 450 + Math.random() * 500;
+    this.motionTrailTint =
+      enemyType === 'ghoul'
+        ? 0x38d9a9
+        : enemyType === 'hellhound'
+          ? 0xff5a26
+          : enemyType === 'blood_bat'
+            ? 0xe82868
+            : enemyType === 'magma_spider'
+              ? 0xff9426
+              : enemyType === 'wraith'
+                ? 0x9c66ff
+                : enemyType === 'crimson_knight'
+                  ? 0xff3b52
+                  : 0xff6e7a;
 
     // Giant Blood Bat starts hovering airborne above its ground shadow
     if (enemyType === 'blood_bat') {
@@ -268,20 +285,26 @@ export class Enemy extends Fighter {
       if (this.stateTimer <= 0) {
         this.state = 'windup';
         this.stateTimer = 340;
+        this.setMotionAction('windup', 340);
       }
     } else if (this.state === 'windup') {
       this.vx = 0;
       this.vy = 0;
       this.facing = dx >= 0 ? 1 : -1;
       this.stateTimer -= dtMs;
+      if (this.motionAction !== 'windup') {
+        this.setMotionAction('windup', Math.max(120, this.stateTimer));
+      }
       if (this.enemyType === 'blood_bat') {
         // Wing-fold telegraph while rising slightly before dive swoop
         this.z += (62 - this.z) * Math.min(1, dtSec * 8);
         this.vz = 0;
         this.playAnim('guard');
+        this.motionAction = 'windup';
       } else if (this.enemyType === 'hellhound') {
         // Coiled crouch telegraph
         this.playAnim('guard');
+        this.motionAction = 'windup';
       }
       const flashTint =
         this.enemyType === 'ghoul'
@@ -294,8 +317,8 @@ export class Enemy extends Fighter {
                 ? 0xff3670
                 : this.enemyType === 'magma_spider'
                   ? 0xffb336
-                  : 0xff7a7a;
-      this.sprite.setTint(Math.floor(this.stateTimer / 70) % 2 === 0 ? flashTint : 0xffffff);
+                  : 0xff4c5e;
+      this.sprite.setTint(Math.floor(this.stateTimer / 65) % 2 === 0 ? flashTint : 0xff2b45);
       if (this.stateTimer <= 0) {
         this.sprite.clearTint();
         this.state = 'attack';
@@ -330,7 +353,25 @@ export class Enemy extends Fighter {
                 : 'attack1';
         this.playAnim(attackAnim, false);
 
-        if (this.enemyType === 'wraith') {
+        if (this.enemyType === 'cultist' || (this.enemyType === 'magma_spider' && this.attackVariant === 'ranged')) {
+          this.setMotionAction('magic', this.stateTimer);
+        } else if (this.enemyType === 'crimson_knight') {
+          this.setMotionAction('attack_heavy', this.stateTimer);
+        } else if (
+          this.enemyType === 'wraith' ||
+          this.enemyType === 'ghoul' ||
+          this.enemyType === 'hellhound' ||
+          this.enemyType === 'blood_bat'
+        ) {
+          this.setMotionAction('enemy_lunge', this.stateTimer);
+        } else {
+          this.setMotionAction('attack_h1', this.stateTimer);
+        }
+
+        if (this.enemyType === 'skeleton') {
+          // Crisp forward slash step so skeleton melee feels weighty and unmistakable
+          this.vx = this.facing * 145;
+        } else if (this.enemyType === 'wraith') {
           this.vx = this.facing * 260;
         } else if (this.enemyType === 'ghoul') {
           // Feral leaping claw lunge
@@ -350,6 +391,19 @@ export class Enemy extends Fighter {
           this.vz = 0;
         } else if (this.enemyType === 'magma_spider' && this.attackVariant === 'melee') {
           this.vx = this.facing * 180;
+        }
+
+        // Emit distinct enemy melee slash / beast claw VFX right as the lunge swings!
+        if (this.enemyType !== 'cultist' && !(this.enemyType === 'magma_spider' && this.attackVariant === 'ranged')) {
+          const slashStyle: EnemySlashStyle =
+            this.enemyType === 'crimson_knight'
+              ? 'heavy'
+              : this.enemyType === 'magma_spider'
+                ? 'bite'
+                : this.enemyType === 'ghoul' || this.enemyType === 'hellhound' || this.enemyType === 'blood_bat'
+                  ? 'claw'
+                  : 'blade';
+          this.callbacks.onEnemyAttackSlash?.(this, slashStyle, this.motionTrailTint);
         }
 
         soundEngine.playSwing(
@@ -418,6 +472,8 @@ export class Enemy extends Fighter {
           if (!this.secondHitFired && this.stateTimer <= 115) {
             this.secondHitFired = true;
             soundEngine.playSwing(1.4);
+            this.setMotionAction('attack_h2', 140);
+            this.callbacks.onEnemyAttackSlash?.(this, 'bite', this.motionTrailTint);
             if (Math.abs(player.x - this.x) <= 82 && Math.abs(player.groundY - this.groundY) <= 32 && player.z < 44) {
               this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.85), 165, 0);
             }
@@ -515,6 +571,7 @@ export class Enemy extends Fighter {
           this.state = 'windup';
           this.stateTimer = 420;
           this.playAnim('magic');
+          this.setMotionAction('windup', 420);
         }
       } else if (this.enemyType === 'hellhound') {
         // Fast zigzag bounding chase toward pounce range!
@@ -529,6 +586,7 @@ export class Enemy extends Fighter {
           this.state = 'windup';
           this.stateTimer = 360;
           this.playAnim('guard');
+          this.setMotionAction('windup', 360);
         }
       } else if (this.enemyType === 'blood_bat') {
         // Aerial circling orbit above ground shadow
@@ -547,6 +605,7 @@ export class Enemy extends Fighter {
           this.state = 'windup';
           this.stateTimer = 410;
           this.playAnim('guard');
+          this.setMotionAction('windup', 410);
         }
       } else if (this.enemyType === 'magma_spider') {
         // Agile lateral scuttling arachnid: shoots magma web from mid-range or multi-bites up close!
@@ -569,11 +628,13 @@ export class Enemy extends Fighter {
             this.state = 'windup';
             this.stateTimer = 310;
             this.playAnim('attack1');
+            this.setMotionAction('windup', 310);
           } else if (absX <= this.preferredRangeX + 45) {
             this.attackVariant = 'ranged';
             this.state = 'windup';
             this.stateTimer = 420;
             this.playAnim('magic');
+            this.setMotionAction('windup', 420);
           }
         }
       } else {
@@ -602,6 +663,7 @@ export class Enemy extends Fighter {
             this.stateTimer =
               this.enemyType === 'ghoul' ? 260 : this.enemyType === 'wraith' ? 310 : this.enemyType === 'crimson_knight' ? 420 : 390;
             this.playAnim('idle');
+            this.setMotionAction('windup', this.stateTimer);
           }
         }
       }

@@ -170,6 +170,7 @@ export class BossMalakor extends BossBase {
           this.stateTimer = 290;
           this.hitTriggered = false;
           this.playAnim('attack1', false);
+          this.callbacks.onBossAttackSlash?.(this, 'blade', 0xff5a36);
           soundEngine.playSwing(0.62);
         }
         break;
@@ -202,6 +203,7 @@ export class BossMalakor extends BossBase {
           this.stateTimer = 360;
           this.hitTriggered = false;
           this.playAnim('attack3', false);
+          this.callbacks.onBossAttackSlash?.(this, 'heavy', 0xff3b2f);
         }
         break;
       }

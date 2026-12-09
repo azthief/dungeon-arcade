@@ -148,6 +148,12 @@ export interface ResolvedPropSprite {
   displayHeight: number;
 }
 
+export type SecretDoorVisualState = 'active' | 'open' | 'sealed';
+
+export interface ResolvedSecretDoorSprite extends ResolvedPropSprite {
+  frameIndex: number;
+}
+
 export const PROCEDURAL_ICON_TO_SLOT: Record<string, IconSlotId> = {
   icon_weapon_iron: 'iron_default',
   icon_weapon_flame: 'crimson_flame',
@@ -446,6 +452,52 @@ export function resolvePropSprite(
     originX: 0.5,
     originY: fallbackOriginY,
     displayHeight: overrideTargetHeight ?? 46,
+  };
+}
+
+/**
+ * Resolves the secret door visual (external `secret_door` / `secret_door_open` PNG overrides
+ * when enabled in manifest.json, otherwise falling back to the high-detail procedural
+ * `prop_secret_door` 3-frame gothic arch door).
+ * - 'active': enterable closed gothic door with glowing runes & portal seam light (frame 0)
+ * - 'open':   approached / unlocked portal door with bright light spill (frame 2, or external secret_door_open)
+ * - 'sealed': cleared / locked dim stone door (frame 1, or external secret_door)
+ */
+export function resolveSecretDoorSprite(
+  scene: Phaser.Scene,
+  state: SecretDoorVisualState,
+  targetHeight = 138
+): ResolvedSecretDoorSprite {
+  const tryOrder = state === 'open' ? ['secret_door_open', 'secret_door'] : ['secret_door'];
+  for (const slotKey of tryOrder) {
+    const entry = loadedSpriteOverrides.get(slotKey);
+    const extKey = getExternalSpriteKey(slotKey);
+    if (entry && isTextureUsable(scene, extKey)) {
+      const tex = scene.textures.get(extKey);
+      const srcH = Math.max(1, tex?.source?.[0]?.height ?? 256);
+      const desiredH = entry.targetHeight && entry.targetHeight > 0 ? entry.targetHeight : targetHeight;
+      const scale = (desiredH / srcH) * (entry.scale ?? 1.0);
+      return {
+        textureKey: extKey,
+        isExternal: true,
+        scale,
+        originX: entry.originX ?? 0.5,
+        originY: entry.originY ?? 1.0,
+        displayHeight: Math.round(srcH * scale),
+        frameIndex: 0,
+      };
+    }
+  }
+
+  const fallbackFrame = state === 'sealed' ? 1 : state === 'open' ? 2 : 0;
+  return {
+    textureKey: 'prop_secret_door',
+    isExternal: false,
+    scale: 1.0,
+    originX: 0.5,
+    originY: 1.0,
+    displayHeight: targetHeight,
+    frameIndex: fallbackFrame,
   };
 }
 

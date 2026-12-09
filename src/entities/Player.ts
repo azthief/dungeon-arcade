@@ -61,7 +61,7 @@ export interface PlayerCallbacks {
     z: number,
     facing: 1 | -1,
     weaponId: WeaponId,
-    style: 'combo' | 'heavy' | 'stun' | 'launcher'
+    style: 'combo' | 'combo1' | 'combo2' | 'heavy' | 'thrust' | 'stun' | 'launcher'
   ) => void;
 }
 
@@ -154,6 +154,7 @@ export class Player extends Fighter {
     super(scene, `hero_${classDef.id}`, x, groundY, classDef.stats.hp, 1.05);
     this.classDef = classDef;
     this.gravity = classDef.stats.gravity;
+    this.motionTrailTint = classDef.accentColor;
     this.callbacks = callbacks;
     this.passiveAuraGfx = scene.add.graphics().setDepth(groundY + 1);
     this.playAnim('idle');
@@ -267,6 +268,7 @@ export class Player extends Fighter {
     this.dashTimer = 0;
     this.guarding = false;
     this.playAnim('attack3', false);
+    this.setMotionAction('attack_whirlwind', Player.MERCENARY_WHIRLWIND_MS);
   }
 
   public grantPaladinEmpower(): void {
@@ -500,6 +502,7 @@ export class Player extends Fighter {
         this.whirlwindSpinTimer = 85;
         this.facing = this.facing === 1 ? -1 : 1;
         this.playAnim(this.facing > 0 ? 'attack3' : 'attack1', false);
+        this.setMotionAction('attack_whirlwind', Math.max(120, this.whirlwindTimer));
         soundEngine.playSwing(0.75);
       }
 
@@ -569,11 +572,11 @@ export class Player extends Fighter {
 
       this.backhopAfterimageTimer -= dtMs;
       if (this.backhopAfterimageTimer <= 0) {
-        this.backhopAfterimageTimer = 56;
+        this.backhopAfterimageTimer = 52;
         this.callbacks.onBackhopAfterimage(
           this.x,
           this.groundY - this.z,
-          this.facing < 0,
+          this.getFlipX(),
           this.textureKey,
           17,
           this.classDef.accentColor
@@ -638,7 +641,14 @@ export class Player extends Fighter {
         this.startMercenaryWhirlwind();
         this.callbacks.onClassSpecial(this);
       } else {
-        this.startMagicPose(340);
+        this.startMagicPose(360);
+        if (this.classDef.id === 'paladin') {
+          this.setMotionAction('special_paladin', 360);
+        } else if (this.classDef.id === 'cleric') {
+          this.setMotionAction('special_cleric', 360);
+        } else {
+          this.setMotionAction('special_hunter', 360);
+        }
         this.callbacks.onClassSpecial(this);
       }
       finalizePhysics();
@@ -787,9 +797,12 @@ export class Player extends Fighter {
 
     // Dash trigger
     if (input.dashTriggerDir !== 0 && this.z === 0) {
-      this.dashTimer = 280;
+      this.dashTimer = 320;
       this.dashDir = input.dashTriggerDir;
       this.facing = input.dashTriggerDir;
+      this.setMotionAction('dash', 320);
+      this.spawnFootDustPuff(true);
+      this.spawnMotionAfterimage(this.classDef.accentColor, 0.52, 200);
       soundEngine.playDash();
     }
 
@@ -825,6 +838,7 @@ export class Player extends Fighter {
       this.vx = this.dashDir * dashSpd;
       this.vy = input.moveY * this.classDef.stats.spd * 0.45;
       this.playAnim('walk');
+      this.motionAction = 'dash';
     } else {
       const spd = this.classDef.stats.spd;
       this.vx = input.moveX * spd;
@@ -834,10 +848,13 @@ export class Player extends Fighter {
       }
       if (this.z > 0) {
         this.playAnim('jump');
+        this.motionAction = 'jump';
       } else if (Math.abs(this.vx) > 2 || Math.abs(this.vy) > 2) {
         this.playAnim('walk');
+        this.motionAction = 'walk';
       } else {
         this.playAnim('idle');
+        this.motionAction = 'idle';
       }
     }
 
@@ -851,6 +868,46 @@ export class Player extends Fighter {
 
     this.passiveAuraGfx.setDepth(this.groundY + 1);
     const pulse = 0.65 + 0.35 * Math.sin(this.passiveAuraTime * 10);
+
+    // Defensive Shield / Holy Guard Barrier Aura right in front of the player when guarding
+    if (this.guarding) {
+      const guardElapsed = this.scene.time.now - this.guardStartTime;
+      const parryWindow = this.classDef.id === 'paladin' ? 260 : 175;
+      const isParryHot = guardElapsed <= parryWindow;
+      const shieldColor = isParryHot
+        ? 0xfff08a
+        : this.classDef.id === 'paladin'
+          ? 0xf4c85d
+          : this.classDef.id === 'cleric'
+            ? 0xd6a6ff
+            : this.classDef.id === 'witchhunter'
+              ? 0x6ce8ff
+              : 0xff8a65;
+      const cx = this.x + this.facing * 24;
+      const cy = this.groundY - this.z - 40;
+      this.passiveAuraGfx.setDepth(this.groundY + 16);
+
+      // Soft translucent energy barrier disc
+      this.passiveAuraGfx.fillStyle(shieldColor, isParryHot ? 0.3 : 0.16 * pulse);
+      this.passiveAuraGfx.fillEllipse(cx, cy, 24, 62);
+
+      // Curved front shield arc (outer glow + crisp white core)
+      const startA = this.facing > 0 ? -Math.PI * 0.44 : Math.PI * 0.56;
+      const endA = this.facing > 0 ? Math.PI * 0.44 : Math.PI * 1.44;
+      this.passiveAuraGfx.lineStyle(isParryHot ? 6 : 4, shieldColor, isParryHot ? 0.95 : 0.78);
+      this.passiveAuraGfx.beginPath();
+      this.passiveAuraGfx.arc(this.x + this.facing * 4, cy, 34, startA, endA, false);
+      this.passiveAuraGfx.strokePath();
+
+      this.passiveAuraGfx.lineStyle(2, 0xffffff, isParryHot ? 0.98 : 0.72);
+      this.passiveAuraGfx.beginPath();
+      this.passiveAuraGfx.arc(this.x + this.facing * 5, cy, 31, startA + 0.08, endA - 0.08, false);
+      this.passiveAuraGfx.strokePath();
+
+      // Ground brace ring
+      this.passiveAuraGfx.lineStyle(1.8, shieldColor, 0.55);
+      this.passiveAuraGfx.strokeEllipse(this.x, this.groundY, 56, 18);
+    }
 
     // Paladin Holy Empower Aura (+25% ATK golden aura for 3.5s)
     if (this.classDef.id === 'paladin' && this.holyEmpowerTimer > 0) {
@@ -912,7 +969,7 @@ export class Player extends Fighter {
     this.callbacks.onBackhopAfterimage(
       this.x,
       this.groundY - this.z,
-      this.facing < 0,
+      this.getFlipX(),
       this.textureKey,
       12,
       0x8ce8ff
@@ -1026,6 +1083,7 @@ export class Player extends Fighter {
     this.vx = dir * Math.max(330, this.classDef.stats.spd * sk.lungeSpeedMult);
     this.vy = 0;
     this.playAnim(this.classDef.id === 'witchhunter' ? 'attack2' : 'attack3', false);
+    this.setMotionAction('attack_stun', this.attackTotalMs);
     soundEngine.playStunStrike();
     this.callbacks.onStunStrikeStart?.(this);
   }
@@ -1054,6 +1112,7 @@ export class Player extends Fighter {
       this.airStepUsedThisAir = false;
     }
     this.playAnim('attack2', false);
+    this.setMotionAction('attack_launcher', this.attackTotalMs);
     soundEngine.playRisingLauncher();
     this.callbacks.onRisingLauncherStart?.(this);
   }
@@ -1073,11 +1132,21 @@ export class Player extends Fighter {
     this.isJumpAttack = false;
     this.isStunStrike = false;
     this.isRisingLauncher = false;
-    this.vx = this.facing * 24;
+    this.vx = this.facing * (isFinisher ? 52 : 28);
     this.vy = 0;
 
     const animName = isFinisher ? 'attack3' : step % 2 === 1 ? 'attack1' : 'attack2';
     this.playAnim(animName, false);
+    if (isFinisher) {
+      this.setMotionAction(this.classDef.id === 'witchhunter' ? 'attack_thrust' : 'attack_heavy', this.attackTotalMs);
+    } else if (step === 1) {
+      this.setMotionAction('attack_h1', this.attackTotalMs);
+    } else if (step === 2) {
+      this.setMotionAction('attack_h2', this.attackTotalMs);
+    } else {
+      // 3rd hit of 4-hit combo (Paladin shield bash / Witch Hunter triple bolt thrust)
+      this.setMotionAction('attack_thrust', this.attackTotalMs);
+    }
     soundEngine.playSwing(isFinisher ? 0.8 : 1.0 + step * 0.12);
   }
 
@@ -1097,6 +1166,10 @@ export class Player extends Fighter {
     this.vx = this.facing * this.classDef.stats.spd * (this.classDef.id === 'mercenary' ? 2.6 : 2.25);
     this.vy = 0;
     this.playAnim('attack3', false);
+    this.setMotionAction(
+      this.classDef.id === 'witchhunter' || this.classDef.id === 'paladin' ? 'attack_thrust' : 'attack_heavy',
+      this.attackTotalMs
+    );
     soundEngine.playSwing(0.75);
   }
 
@@ -1118,19 +1191,23 @@ export class Player extends Fighter {
       this.vx = this.facing * this.classDef.stats.spd * 1.45;
       this.vz = Math.min(this.vz, -460);
       this.playAnim('attack3', false);
+      this.setMotionAction('attack_dive', 420);
       soundEngine.playSwing(0.82);
     } else if (this.classDef.id === 'witchhunter') {
       // Witch Hunter: brief mid-air hover stall while firing 2 downward silver bolts!
       this.vz = Math.max(this.vz, 135);
       this.playAnim('attack2', false);
+      this.setMotionAction('special_hunter', this.attackTotalMs);
       soundEngine.playSwing(1.5);
     } else if (this.classDef.id === 'cleric') {
       // Cleric: aerial slam armed for 360° holy ring wave on landing!
       this.clericJumpSlamArmed = true;
       this.playAnim('attack3', false);
+      this.setMotionAction('attack_heavy', this.attackTotalMs);
       soundEngine.playSwing(1.1);
     } else {
       this.playAnim('attack2', false);
+      this.setMotionAction('attack_h2', this.attackTotalMs);
       soundEngine.playSwing(1.28);
     }
   }
@@ -1206,7 +1283,14 @@ export class Player extends Fighter {
 
     if (this.isDashAttack) {
       const isMerc = this.classDef.id === 'mercenary';
-      this.callbacks.onWeaponSlashVfx?.(this.x, this.groundY, this.z, this.facing, this.equippedWeaponId, 'heavy');
+      this.callbacks.onWeaponSlashVfx?.(
+        this.x,
+        this.groundY,
+        this.z,
+        this.facing,
+        this.equippedWeaponId,
+        isMerc ? 'heavy' : 'thrust'
+      );
       this.callbacks.onMeleeHitbox({
         x: this.x + this.facing * 42,
         groundY: this.groundY,
@@ -1259,13 +1343,23 @@ export class Player extends Fighter {
     const mult = this.classDef.comboMultipliers[Math.max(0, idx)] ?? 1;
     const isFinisher = this.comboStep >= this.classDef.maxCombo;
 
+    const comboSlashStyle = isFinisher
+      ? this.classDef.id === 'witchhunter'
+        ? 'thrust'
+        : 'heavy'
+      : this.comboStep === 1
+        ? 'combo1'
+        : this.comboStep === 2
+          ? 'combo2'
+          : 'thrust';
+
     this.callbacks.onWeaponSlashVfx?.(
       this.x,
       this.groundY,
       this.z,
       this.facing,
       this.equippedWeaponId,
-      isFinisher ? 'heavy' : 'combo'
+      comboSlashStyle
     );
 
     // ==================== CLASS-SPECIFIC COMBO DIFFERENTIATION ====================

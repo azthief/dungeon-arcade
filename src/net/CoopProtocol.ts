@@ -85,6 +85,8 @@ export interface NetPlayerState {
   z: number;
   facing: 1 | -1;
   animKey: string;
+  motion?: string;
+  motionProg?: number;
   hp: number;
   maxHp: number;
   trailHp: number;
@@ -117,6 +119,8 @@ export interface NetEnemyState {
   z: number;
   facing: 1 | -1;
   animKey: string;
+  motion?: string;
+  motionProg?: number;
   hp: number;
   maxHp: number;
   trailHp: number;
@@ -133,6 +137,8 @@ export interface NetBossState {
   z: number;
   facing: 1 | -1;
   animKey: string;
+  motion?: string;
+  motionProg?: number;
   hp: number;
   maxHp: number;
   trailHp: number;
@@ -199,7 +205,26 @@ export type NetVfxEvent =
   | { t: 'ring'; x: number; y: number; radius: number; color: number; dur: number }
   | { t: 'pillar'; x: number; gy: number; w: number; inner: number; outer: number; dur: number }
   | { t: 'shock'; x: number; gy: number; rx: number; ry: number; color: number; dur: number }
-  | { t: 'slash'; x: number; gy: number; z: number; facing: 1 | -1; weaponId: WeaponId; style: 'combo' | 'heavy' | 'stun' | 'launcher'; classId: ClassId }
+  | {
+      t: 'slash';
+      x: number;
+      gy: number;
+      z: number;
+      facing: 1 | -1;
+      weaponId: WeaponId;
+      style: 'combo' | 'combo1' | 'combo2' | 'heavy' | 'thrust' | 'stun' | 'launcher';
+      classId: ClassId;
+    }
+  | {
+      t: 'enemy_slash';
+      x: number;
+      gy: number;
+      z: number;
+      facing: 1 | -1;
+      style: 'blade' | 'claw' | 'heavy' | 'bite';
+      color: number;
+      scale?: number;
+    }
   | { t: 'banner'; text: string; color: string; dur: number }
   | { t: 'shake'; dur: number; inten: number }
   | { t: 'flash'; dur: number; r: number; g: number; b: number }

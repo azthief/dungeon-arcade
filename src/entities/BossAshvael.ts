@@ -253,6 +253,7 @@ export class BossAshvael extends BossBase {
           this.hitTriggered = false;
           this.vx = this.facing * 230;
           this.playAnim('attack1', false);
+          this.callbacks.onBossAttackSlash?.(this, 'blade', 0xff2864);
           soundEngine.playSwing(0.75);
         }
         break;
@@ -273,6 +274,7 @@ export class BossAshvael extends BossBase {
           this.hitTriggered = false;
           this.vx = this.facing * 290;
           this.playAnim('attack3', false);
+          this.callbacks.onBossAttackSlash?.(this, 'heavy', 0xc752ff);
           soundEngine.playSwing(0.62);
         }
         break;

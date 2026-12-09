@@ -1,13 +1,14 @@
 import Phaser from 'phaser';
 import { BaseStageScene } from './BaseStageScene';
 import { STAGE_DEFS } from '../data/stages';
+import { STAGE1_CONFIG } from '../data/stage1';
 import { CarryoverState, SecretDoorPlacement, StageId } from '../types/game';
 import { InputSnapshot } from '../systems/InputManager';
 import { FieldPickup } from '../entities/PropAndPickup';
 import { PlayerHitboxEvent } from '../entities/Player';
 import { getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
-import { resolvePropSprite } from '../assets/AssetManifest';
+import { resolvePropSprite, resolveSecretDoorSprite, SecretDoorVisualState } from '../assets/AssetManifest';
 import { coopManager } from '../net/CoopManager';
 import { WorldSnapshot } from '../net/CoopProtocol';
 
@@ -28,7 +29,10 @@ export class SecretRoomScene extends BaseStageScene {
 
   private exitDoorX = 128;
   private exitDoorSprite?: Phaser.GameObjects.Sprite;
-  private exitDoorGlow?: Phaser.GameObjects.Ellipse;
+  private exitDoorGlow?: Phaser.GameObjects.Image;
+  private exitDoorSeamGlow?: Phaser.GameObjects.Image;
+  private exitDoorFloorSpill?: Phaser.GameObjects.Image;
+  private exitDoorSconces: Phaser.GameObjects.Image[] = [];
   private exitPrompt?: Phaser.GameObjects.Container;
   private lockBanner?: Phaser.GameObjects.Text;
 
@@ -103,20 +107,92 @@ export class SecretRoomScene extends BaseStageScene {
     }
   }
 
+  private applyExitDoorState(state: SecretDoorVisualState): void {
+    const resolved = resolveSecretDoorSprite(this, state, 146);
+    this.exitDoorSprite
+      ?.setTexture(resolved.textureKey, resolved.frameIndex)
+      .setOrigin(resolved.originX, resolved.originY)
+      .setScale(resolved.scale);
+    if (resolved.isExternal && state === 'sealed') {
+      this.exitDoorSprite?.setTint(0x7c748a);
+    } else {
+      this.exitDoorSprite?.clearTint();
+    }
+    const unlocked = state !== 'sealed';
+    this.exitDoorGlow?.setVisible(unlocked);
+    this.exitDoorSeamGlow?.setVisible(unlocked);
+    this.exitDoorFloorSpill?.setVisible(unlocked);
+    this.exitDoorSconces.forEach((sg) => sg.setVisible(unlocked));
+  }
+
   protected override buildStageEntities(): void {
     // Exit / Return portal door on the left wall (locked until ambush is cleared)
-    const doorY = 324;
+    const doorY = STAGE1_CONFIG.walkMinY + 2;
+    const resolvedSealed = resolveSecretDoorSprite(this, 'sealed', 146);
+
+    this.add
+      .image(this.exitDoorX, doorY + 4, 'fx_soft_glow')
+      .setDisplaySize(134, 22)
+      .setTint(0x050208)
+      .setAlpha(0.72)
+      .setDepth(10);
+    this.exitDoorFloorSpill = this.add
+      .image(this.exitDoorX, doorY + 11, 'fx_soft_glow')
+      .setDisplaySize(124, 34)
+      .setTint(0x52ffaa)
+      .setAlpha(0.45)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(11)
+      .setVisible(false);
     this.exitDoorGlow = this.add
-      .ellipse(this.exitDoorX, doorY - 46, 92, 114, 0x52ffaa, 0.28)
+      .image(this.exitDoorX, doorY - 64, 'fx_soft_glow')
+      .setDisplaySize(156, 174)
+      .setTint(0x52ffaa)
+      .setAlpha(0.42)
+      .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(12)
       .setVisible(false);
     this.exitDoorSprite = this.add
-      .sprite(this.exitDoorX, doorY, 'prop_secret_door', 1)
-      .setOrigin(0.5, 1)
+      .sprite(this.exitDoorX, doorY, resolvedSealed.textureKey, resolvedSealed.frameIndex)
+      .setOrigin(resolvedSealed.originX, resolvedSealed.originY)
+      .setScale(resolvedSealed.scale)
       .setDepth(14);
+    if (resolvedSealed.isExternal) {
+      this.exitDoorSprite.setTint(0x7c748a);
+    }
+    this.exitDoorSeamGlow = this.add
+      .image(this.exitDoorX, doorY - 58, 'fx_soft_glow')
+      .setDisplaySize(48, 114)
+      .setTint(0x8effc8)
+      .setAlpha(0.5)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(15)
+      .setVisible(false);
+
+    this.exitDoorSconces = [];
+    for (const side of [-1, 1] as const) {
+      const sg = this.add
+        .image(this.exitDoorX + side * 52, doorY - 82, 'fx_soft_glow')
+        .setDisplaySize(60, 60)
+        .setTint(0xffaa44)
+        .setAlpha(0.45)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(15)
+        .setVisible(false);
+      this.tweens.add({
+        targets: sg,
+        alpha: 0.65,
+        scaleX: sg.scaleX * 1.14,
+        scaleY: sg.scaleY * 1.14,
+        duration: 440 + (side > 0 ? 90 : 0),
+        yoyo: true,
+        repeat: -1,
+      });
+      this.exitDoorSconces.push(sg);
+    }
 
     this.lockBanner = this.add
-      .text(this.exitDoorX, doorY - 126, '봉인됨 (적 섬멸 필요)', {
+      .text(this.exitDoorX, doorY - 150, '봉인됨 (적 섬멸 필요)', {
         fontSize: '10.5px',
         fontStyle: 'bold',
         color: '#ff8a9e',
@@ -137,7 +213,7 @@ export class SecretRoomScene extends BaseStageScene {
       })
       .setOrigin(0.5);
     this.exitPrompt = this.add
-      .container(this.exitDoorX, doorY - 136, [promptBg, promptTxt])
+      .container(this.exitDoorX, doorY - 158, [promptBg, promptTxt])
       .setDepth(4500)
       .setVisible(false);
 
@@ -278,8 +354,7 @@ export class SecretRoomScene extends BaseStageScene {
     if (state.cleared && !this.roomCleared) {
       this.roomCleared = true;
       this.waveActive = false;
-      this.exitDoorSprite?.setFrame(0);
-      this.exitDoorGlow?.setVisible(true);
+      this.applyExitDoorState('open');
       this.lockBanner?.setVisible(false);
     }
     if (state.chestSpawned && !this.chestSpawned) {
@@ -310,17 +385,16 @@ export class SecretRoomScene extends BaseStageScene {
       this.spawnGrandTreasureChest();
 
       // Unlock the glowing return door on the left wall
-      this.exitDoorSprite?.setFrame(0);
-      this.exitDoorGlow?.setVisible(true);
+      this.applyExitDoorState('open');
       this.lockBanner?.setVisible(false);
       if (this.exitDoorGlow) {
         this.tweens.add({
-          targets: this.exitDoorGlow,
-          alpha: 0.52,
-          scaleX: 1.1,
+          targets: [this.exitDoorGlow, this.exitDoorSeamGlow, this.exitDoorFloorSpill].filter(Boolean),
+          alpha: '+=0.18',
           duration: 750,
           yoyo: true,
           repeat: -1,
+          ease: 'Sine.easeInOut',
         });
       }
       this.showBanner('★ 매복 섬멸! 고급 보물상자 출현 & 귀환 문 개방 ★', '#8effb2', 2600);

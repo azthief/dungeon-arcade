@@ -3,6 +3,8 @@ import { CLASS_MAP } from '../data/classes';
 import { WEAPON_MAP } from '../data/weapons';
 import { ProjectileKind } from '../entities/Projectile';
 import { TelegraphStrikeStyle } from '../entities/BossBase';
+import { computeSingleFrameMotion, FighterMotionAction } from '../entities/Fighter';
+import { EnemySlashStyle } from '../entities/Enemy';
 import {
   NetBossState,
   NetEnemyState,
@@ -22,21 +24,31 @@ interface GuestPlayerPuppet {
   classId: string;
   sprite: Phaser.GameObjects.Sprite;
   shadow: Phaser.GameObjects.Image;
+  guardGfx: Phaser.GameObjects.Graphics;
   tagText: Phaser.GameObjects.Text;
   baseScale: number;
   isSingleFrame: boolean;
   defaultFacing: 1 | -1;
   displayHeight: number;
   animSuffix: string;
+  motionAction: FighterMotionAction;
+  motionProg: number;
   phase: number;
+  trailTint: number;
+  landingSquashTimer: number;
+  dustTimer: number;
+  trailTimer: number;
+  wasAirborne: boolean;
   targetX: number;
   targetGroundY: number;
   targetZ: number;
   x: number;
   groundY: number;
   z: number;
+  estVz: number;
   facing: 1 | -1;
   alive: boolean;
+  guarding: boolean;
   knockdown: boolean;
 }
 
@@ -53,14 +65,23 @@ interface GuestEnemyPuppet {
   defaultFacing: 1 | -1;
   displayHeight: number;
   isFloating: boolean;
+  isQuadruped: boolean;
   animSuffix: string;
+  motionAction: FighterMotionAction;
+  motionProg: number;
   phase: number;
+  trailTint: number;
+  landingSquashTimer: number;
+  dustTimer: number;
+  trailTimer: number;
+  wasAirborne: boolean;
   targetX: number;
   targetGroundY: number;
   targetZ: number;
   x: number;
   groundY: number;
   z: number;
+  estVz: number;
   facing: 1 | -1;
   knockdown: boolean;
 }
@@ -73,13 +94,20 @@ interface GuestBossPuppet {
   isSingleFrame: boolean;
   defaultFacing: 1 | -1;
   animSuffix: string;
+  motionAction: FighterMotionAction;
+  motionProg: number;
   phase: number;
+  landingSquashTimer: number;
+  dustTimer: number;
+  trailTimer: number;
+  wasAirborne: boolean;
   targetX: number;
   targetGroundY: number;
   targetZ: number;
   x: number;
   groundY: number;
   z: number;
+  estVz: number;
   facing: 1 | -1;
 }
 
@@ -135,8 +163,17 @@ export interface GuestEventReplayHooks {
     z: number,
     facing: 1 | -1,
     weaponId: import('../types/game').WeaponId,
-    style: 'combo' | 'heavy' | 'stun' | 'launcher',
+    style: 'combo' | 'combo1' | 'combo2' | 'heavy' | 'thrust' | 'stun' | 'launcher',
     classId: import('../types/game').ClassId
+  ) => void;
+  onEnemySlashVfx?: (
+    x: number,
+    gy: number,
+    z: number,
+    facing: 1 | -1,
+    style: EnemySlashStyle,
+    color: number,
+    scale?: number
   ) => void;
   onBanner: (text: string, color: string, dur: number) => void;
 }
@@ -185,85 +222,141 @@ export class GuestWorldRenderer {
     return lastUnderscore > 0 ? rawAnimKey.slice(lastUnderscore + 1) : rawAnimKey;
   }
 
+  private resolveMotionAction(animSuffix: string, explicitMotion?: string): FighterMotionAction {
+    if (explicitMotion) return explicitMotion as FighterMotionAction;
+    if (animSuffix === 'attack1') return 'attack_h1';
+    if (animSuffix === 'attack2') return 'attack_h2';
+    if (animSuffix === 'attack3') return 'attack_heavy';
+    if (animSuffix === 'slide') return 'slide';
+    if (animSuffix === 'backhop') return 'backhop';
+    if (animSuffix === 'guard') return 'guard';
+    if (animSuffix === 'hurt') return 'hurt';
+    if (animSuffix === 'magic') return 'magic';
+    if (animSuffix === 'jump') return 'jump';
+    if (animSuffix === 'walk') return 'walk';
+    return 'idle';
+  }
+
+  private spawnPuppetDust(x: number, groundY: number, facing: 1 | -1, isDash: boolean, tint: number): void {
+    if (!this.scene?.sys?.isActive()) return;
+    const gy = Math.round(groundY);
+    const fx = Math.round(x - facing * (isDash ? 14 : 9));
+    const count = isDash ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      const puff = this.scene.add
+        .circle(fx + (Math.random() - 0.5) * 8, gy - 2 - Math.random() * 4, isDash ? 4.5 + Math.random() * 3 : 3 + Math.random() * 2, isDash ? 0xe8d9c8 : 0xc8b9aa, isDash ? 0.6 : 0.42)
+        .setDepth(gy + 4);
+      this.scene.tweens.add({
+        targets: puff,
+        x: puff.x - facing * (isDash ? 22 + Math.random() * 16 : 10 + Math.random() * 8),
+        y: puff.y - (isDash ? 8 + Math.random() * 8 : 4 + Math.random() * 6),
+        scale: isDash ? 1.8 : 1.45,
+        alpha: 0,
+        duration: isDash ? 210 : 185,
+        ease: 'Quad.easeOut',
+        onComplete: () => puff.destroy(),
+      });
+    }
+    if (isDash) {
+      const wind = this.scene.add.graphics().setDepth(gy + 12);
+      const wy = gy - 10 - Math.random() * 22;
+      wind.lineStyle(2, 0xf2f6ff, 0.7);
+      wind.lineBetween(fx, wy, fx - facing * 24, wy);
+      wind.lineStyle(1.5, tint, 0.8);
+      wind.lineBetween(fx + facing * 4, gy - 4, fx - facing * 20, gy - 6);
+      this.scene.tweens.add({
+        targets: wind,
+        x: -facing * 16,
+        alpha: 0,
+        duration: 155,
+        onComplete: () => wind.destroy(),
+      });
+    }
+  }
+
+  private spawnPuppetLandingDust(x: number, groundY: number): void {
+    if (!this.scene?.sys?.isActive()) return;
+    const cx = Math.round(x);
+    const cy = Math.round(groundY);
+    const ring = this.scene.add.graphics().setDepth(cy + 3);
+    ring.lineStyle(2.5, 0xdfd0be, 0.72);
+    ring.strokeEllipse(0, 0, 26, 9);
+    ring.setPosition(cx, cy);
+    this.scene.tweens.add({
+      targets: ring,
+      scaleX: 2.3,
+      scaleY: 1.95,
+      alpha: 0,
+      duration: 230,
+      ease: 'Quad.easeOut',
+      onComplete: () => ring.destroy(),
+    });
+  }
+
+  private spawnPuppetAfterimage(sprite: Phaser.GameObjects.Sprite, isSingleFrame: boolean, tint: number): void {
+    if (!this.scene?.sys?.isActive() || !sprite.visible) return;
+    const frameName = isSingleFrame ? 0 : (sprite.frame?.name ?? 0);
+    const ghost = this.scene.add
+      .sprite(sprite.x, sprite.y, sprite.texture.key, frameName)
+      .setOrigin(sprite.originX, sprite.originY)
+      .setScale(sprite.scaleX, sprite.scaleY)
+      .setFlipX(sprite.flipX)
+      .setAngle(sprite.angle)
+      .setTint(tint)
+      .setAlpha(0.46)
+      .setDepth(Math.max(1, sprite.depth - 1));
+    this.scene.tweens.add({
+      targets: ghost,
+      alpha: 0,
+      duration: 185,
+      ease: 'Quad.easeOut',
+      onComplete: () => ghost.destroy(),
+    });
+  }
+
   private applySingleFramePuppetMotion(
     sprite: Phaser.GameObjects.Sprite,
     x: number,
     groundY: number,
     z: number,
+    vz: number,
     facing: 1 | -1,
     baseScale: number,
-    animSuffix: string,
+    action: FighterMotionAction,
+    progress: number,
     phase: number,
     isFloating: boolean,
-    knockdown: boolean
+    isQuadruped: boolean,
+    knockdown: boolean,
+    landingSquashTimer: number
   ): void {
-    let ox = 0;
-    let oy = 0;
-    let sx = baseScale;
-    let sy = baseScale;
-    let angle = 0;
-    const t = this.animTime + phase;
-
-    if (knockdown && z <= 2) {
-      angle = facing > 0 ? -70 : 70;
-    } else if (z > 4) {
-      sx = baseScale * 0.96;
-      sy = baseScale * 1.05;
-      angle = animSuffix === 'backhop' ? -facing * 14 : facing * 6;
-    } else if (animSuffix === 'hurt') {
-      ox = -facing * 4;
-      sx = baseScale * 0.92;
-      sy = baseScale * 1.06;
-      angle = -facing * 12;
-    } else if (animSuffix === 'attack1' || animSuffix === 'attack2' || animSuffix === 'attack3') {
-      const pulse = 0.55 + 0.45 * Math.abs(Math.sin(t * 16));
-      const heavy = animSuffix === 'attack3';
-      ox = facing * (heavy ? 11 : 7) * pulse;
-      oy = -(heavy ? 3 : 2) * pulse;
-      sx = baseScale * (1 + (heavy ? 0.12 : 0.08) * pulse);
-      sy = baseScale * (1 - (heavy ? 0.06 : 0.04) * pulse);
-      angle = facing * (heavy ? 13 : 8) * pulse;
-    } else if (animSuffix === 'magic') {
-      oy = -4;
-      sx = baseScale * 0.95;
-      sy = baseScale * 1.08;
-    } else if (animSuffix === 'slide') {
-      sx = baseScale * 1.2;
-      sy = baseScale * 0.72;
-      angle = -facing * 20;
-    } else if (animSuffix === 'guard') {
-      sx = baseScale * 1.06;
-      sy = baseScale * 0.91;
-      angle = -facing * 5;
-    } else if (animSuffix === 'walk') {
-      if (isFloating) {
-        oy = Math.sin(t * 5.6) * 4 - 3;
-        angle = facing * 4;
-      } else {
-        const stride = t * 11.5;
-        const hop = Math.abs(Math.sin(stride));
-        oy = -hop * 5.2;
-        angle = facing * (3 + Math.sin(stride) * 3.2);
-        sx = baseScale * (1 + (1 - hop) * 0.03);
-        sy = baseScale * (1 - (1 - hop) * 0.035);
-      }
-    } else {
-      const breath = Math.sin(t * 3.4);
-      oy = isFloating ? Math.sin(t * 4.2) * 4 - 4 : 0;
-      sx = baseScale * (1 - breath * 0.015);
-      sy = baseScale * (1 + breath * 0.024);
-    }
-
-    sprite.setPosition(Math.round(x + ox), Math.round(groundY - z + oy));
-    sprite.setScale(sx, sy);
-    sprite.setAngle(angle);
+    const out = computeSingleFrameMotion({
+      action,
+      progress,
+      motionTime: this.animTime + phase,
+      facing,
+      baseScale,
+      z,
+      vz,
+      isFloating,
+      isQuadruped,
+      knockdown,
+      landingSquashRatio: landingSquashTimer / 155,
+    });
+    sprite.setPosition(Math.round(x + out.offsetX), Math.round(groundY - z + out.offsetY));
+    sprite.setScale(out.scaleX, out.scaleY);
+    sprite.setAngle(out.angle);
   }
 
   public interpolate(dtSec: number): void {
     this.animTime += dtSec;
+    const dtMs = dtSec * 1000;
     const lerp = Math.min(1, dtSec * 19);
 
     for (const p of this.players.values()) {
+      const prevX = p.x;
+      const prevY = p.groundY;
+      const prevZ = p.z;
       if (Math.hypot(p.targetX - p.x, p.targetGroundY - p.groundY) > 180) {
         p.x = p.targetX;
         p.groundY = p.targetGroundY;
@@ -273,6 +366,16 @@ export class GuestWorldRenderer {
         p.groundY += (p.targetGroundY - p.groundY) * lerp;
         p.z += (p.targetZ - p.z) * lerp;
       }
+      p.estVz = (p.z - prevZ) / Math.max(0.008, dtSec);
+      const speedPx = Math.hypot(p.x - prevX, p.groundY - prevY) / Math.max(0.008, dtSec);
+      if (p.wasAirborne && p.z <= 1.5 && p.alive && !p.knockdown) {
+        p.landingSquashTimer = 155;
+        this.spawnPuppetLandingDust(p.x, p.groundY);
+      }
+      p.wasAirborne = p.z > 6;
+      if (p.landingSquashTimer > 0) p.landingSquashTimer = Math.max(0, p.landingSquashTimer - dtMs);
+      p.motionProg = Math.min(1, p.motionProg + dtSec * 3.4);
+
       p.sprite.setFlipX(p.facing !== p.defaultFacing);
       if (p.isSingleFrame) {
         this.applySingleFramePuppetMotion(
@@ -280,18 +383,70 @@ export class GuestWorldRenderer {
           p.x,
           p.groundY,
           p.z,
+          p.estVz,
           p.facing,
           p.baseScale,
-          p.animSuffix,
+          p.motionAction,
+          p.motionProg,
           p.phase,
           false,
-          !p.alive || p.knockdown
+          false,
+          !p.alive || p.knockdown,
+          p.landingSquashTimer
         );
       } else {
         p.sprite.setPosition(Math.round(p.x), Math.round(p.groundY - p.z));
         p.sprite.setAngle((!p.alive || p.knockdown) && p.z <= 2 ? (p.facing > 0 ? -70 : 70) : 0);
       }
       p.sprite.setDepth(p.groundY + 10);
+
+      // Guest footstep dust & 3~4 layer dash/slide/whirlwind afterimages
+      if (p.alive && !p.knockdown) {
+        const isDashing = p.motionAction === 'dash';
+        const isTrailed =
+          isDashing ||
+          p.motionAction === 'slide' ||
+          p.motionAction === 'attack_whirlwind' ||
+          p.motionAction === 'attack_dive';
+        if (p.z <= 2 && (isDashing || (p.motionAction === 'walk' && speedPx > 35))) {
+          p.dustTimer -= dtMs;
+          if (p.dustTimer <= 0) {
+            p.dustTimer = isDashing ? 45 : 185;
+            this.spawnPuppetDust(p.x, p.groundY, p.facing, isDashing, p.trailTint);
+          }
+        }
+        if (isTrailed) {
+          p.trailTimer -= dtMs;
+          if (p.trailTimer <= 0) {
+            p.trailTimer = 44;
+            this.spawnPuppetAfterimage(
+              p.sprite,
+              p.isSingleFrame,
+              p.motionAction === 'attack_whirlwind' ? 0xff6229 : p.trailTint
+            );
+          }
+        }
+      }
+
+      // Render player guard shield aura on Guest screen
+      p.guardGfx.clear();
+      if (p.alive && p.guarding) {
+        const cy = p.groundY - p.z - 40;
+        const startA = p.facing > 0 ? -Math.PI * 0.44 : Math.PI * 0.56;
+        const endA = p.facing > 0 ? Math.PI * 0.44 : Math.PI * 1.44;
+        p.guardGfx.setDepth(p.groundY + 16);
+        p.guardGfx.fillStyle(p.trailTint, 0.2);
+        p.guardGfx.fillEllipse(p.x + p.facing * 24, cy, 24, 62);
+        p.guardGfx.lineStyle(4, p.trailTint, 0.82);
+        p.guardGfx.beginPath();
+        p.guardGfx.arc(p.x + p.facing * 4, cy, 34, startA, endA, false);
+        p.guardGfx.strokePath();
+        p.guardGfx.lineStyle(2, 0xffffff, 0.78);
+        p.guardGfx.beginPath();
+        p.guardGfx.arc(p.x + p.facing * 5, cy, 31, startA + 0.08, endA - 0.08, false);
+        p.guardGfx.strokePath();
+      }
+
       const zRatio = Phaser.Math.Clamp(1 - p.z / 280, 0.35, 1);
       p.shadow
         .setPosition(Math.round(p.x), Math.round(p.groundY))
@@ -303,6 +458,9 @@ export class GuestWorldRenderer {
     }
 
     for (const e of this.enemies.values()) {
+      const prevX = e.x;
+      const prevY = e.groundY;
+      const prevZ = e.z;
       if (Math.hypot(e.targetX - e.x, e.targetGroundY - e.groundY) > 180) {
         e.x = e.targetX;
         e.groundY = e.targetGroundY;
@@ -312,6 +470,16 @@ export class GuestWorldRenderer {
         e.groundY += (e.targetGroundY - e.groundY) * lerp;
         e.z += (e.targetZ - e.z) * lerp;
       }
+      e.estVz = (e.z - prevZ) / Math.max(0.008, dtSec);
+      const speedPx = Math.hypot(e.x - prevX, e.groundY - prevY) / Math.max(0.008, dtSec);
+      if (e.wasAirborne && e.z <= 1.5 && !e.isFloating && !e.knockdown) {
+        e.landingSquashTimer = 155;
+        this.spawnPuppetLandingDust(e.x, e.groundY);
+      }
+      e.wasAirborne = e.z > 6;
+      if (e.landingSquashTimer > 0) e.landingSquashTimer = Math.max(0, e.landingSquashTimer - dtMs);
+      e.motionProg = Math.min(1, e.motionProg + dtSec * 3.4);
+
       e.sprite.setFlipX(e.facing !== e.defaultFacing);
       if (e.isSingleFrame) {
         this.applySingleFramePuppetMotion(
@@ -319,18 +487,38 @@ export class GuestWorldRenderer {
           e.x,
           e.groundY,
           e.z,
+          e.estVz,
           e.facing,
           e.baseScale,
-          e.animSuffix,
+          e.motionAction,
+          e.motionProg,
           e.phase,
           e.isFloating,
-          e.knockdown
+          e.isQuadruped,
+          e.knockdown,
+          e.landingSquashTimer
         );
       } else {
         e.sprite.setPosition(Math.round(e.x), Math.round(e.groundY - e.z));
         e.sprite.setAngle(e.knockdown && e.z <= 2 ? (e.facing > 0 ? -70 : 70) : 0);
       }
       e.sprite.setDepth(e.groundY + 10);
+
+      if (!e.knockdown && !e.isFloating && e.z <= 2 && e.motionAction === 'walk' && speedPx > 38) {
+        e.dustTimer -= dtMs;
+        if (e.dustTimer <= 0) {
+          e.dustTimer = e.isQuadruped ? 145 : 200;
+          this.spawnPuppetDust(e.x, e.groundY, e.facing, false, e.trailTint);
+        }
+      }
+      if (e.motionAction === 'enemy_lunge' && speedPx > 190) {
+        e.trailTimer -= dtMs;
+        if (e.trailTimer <= 0) {
+          e.trailTimer = 54;
+          this.spawnPuppetAfterimage(e.sprite, e.isSingleFrame, e.trailTint);
+        }
+      }
+
       const zRatio = Phaser.Math.Clamp(1 - e.z / 280, 0.35, 1);
       e.shadow
         .setPosition(Math.round(e.x), Math.round(e.groundY))
@@ -346,6 +534,7 @@ export class GuestWorldRenderer {
 
     if (this.boss) {
       const b = this.boss;
+      const prevZ = b.z;
       if (Math.hypot(b.targetX - b.x, b.targetGroundY - b.groundY) > 220) {
         b.x = b.targetX;
         b.groundY = b.targetGroundY;
@@ -355,6 +544,15 @@ export class GuestWorldRenderer {
         b.groundY += (b.targetGroundY - b.groundY) * lerp;
         b.z += (b.targetZ - b.z) * lerp;
       }
+      b.estVz = (b.z - prevZ) / Math.max(0.008, dtSec);
+      if (b.wasAirborne && b.z <= 1.5) {
+        b.landingSquashTimer = 155;
+        this.spawnPuppetLandingDust(b.x, b.groundY);
+      }
+      b.wasAirborne = b.z > 6;
+      if (b.landingSquashTimer > 0) b.landingSquashTimer = Math.max(0, b.landingSquashTimer - dtMs);
+      b.motionProg = Math.min(1, b.motionProg + dtSec * 3.0);
+
       b.sprite.setFlipX(b.facing !== b.defaultFacing);
       if (b.isSingleFrame) {
         this.applySingleFramePuppetMotion(
@@ -362,12 +560,16 @@ export class GuestWorldRenderer {
           b.x,
           b.groundY,
           b.z,
+          b.estVz,
           b.facing,
           b.baseScale,
-          b.animSuffix,
+          b.motionAction,
+          b.motionProg,
           b.phase,
           false,
-          false
+          false,
+          false,
+          b.landingSquashTimer
         );
       } else {
         b.sprite.setPosition(Math.round(b.x), Math.round(b.groundY - b.z));
@@ -425,10 +627,12 @@ export class GuestWorldRenderer {
         if (puppet) {
           puppet.sprite.destroy();
           puppet.shadow.destroy();
+          puppet.guardGfx.destroy();
           puppet.tagText.destroy();
         }
         const cls = CLASS_MAP[ps.classId] ?? CLASS_MAP.paladin;
         const shadow = this.scene.add.image(ps.x, ps.groundY, 'fx_shadow').setScale(1.05).setAlpha(0.75);
+        const guardGfx = this.scene.add.graphics().setDepth(ps.groundY + 16);
         const sprite = this.scene.add
           .sprite(ps.x, ps.groundY - ps.z, resolvedHero.textureKey, 0)
           .setOrigin(resolvedHero.originX, resolvedHero.originY)
@@ -451,21 +655,31 @@ export class GuestWorldRenderer {
           classId: ps.classId,
           sprite,
           shadow,
+          guardGfx,
           tagText,
           baseScale: resolvedHero.scale,
           isSingleFrame: resolvedHero.isSingleFrame,
           defaultFacing: resolvedHero.defaultFacing,
           displayHeight: resolvedHero.displayHeight,
           animSuffix: 'idle',
+          motionAction: 'idle',
+          motionProg: 0,
           phase: Math.random() * Math.PI * 2,
+          trailTint: cls.accentColor,
+          landingSquashTimer: 0,
+          dustTimer: 0,
+          trailTimer: 0,
+          wasAirborne: ps.z > 6,
           targetX: ps.x,
           targetGroundY: ps.groundY,
           targetZ: ps.z,
           x: ps.x,
           groundY: ps.groundY,
           z: ps.z,
+          estVz: 0,
           facing: ps.facing,
           alive: ps.alive,
+          guarding: ps.guarding,
           knockdown: ps.knockdown,
         };
         this.players.set(ps.slot, puppet);
@@ -476,8 +690,16 @@ export class GuestWorldRenderer {
       puppet.targetZ = ps.z;
       puppet.facing = ps.facing;
       puppet.alive = ps.alive;
+      puppet.guarding = ps.guarding;
       puppet.knockdown = ps.knockdown;
       puppet.animSuffix = this.extractAnimSuffix(ps.animKey);
+      const nextMotion = this.resolveMotionAction(puppet.animSuffix, ps.motion);
+      if (nextMotion !== puppet.motionAction || (ps.motionProg !== undefined && ps.motionProg < puppet.motionProg - 0.15)) {
+        puppet.motionProg = ps.motionProg ?? 0;
+      } else if (ps.motionProg !== undefined) {
+        puppet.motionProg = ps.motionProg;
+      }
+      puppet.motionAction = nextMotion;
 
       if (!puppet.isSingleFrame) {
         const targetAnim = this.resolveRemoteAnimKey(puppet.sprite.texture.key, ps.animKey);
@@ -507,6 +729,7 @@ export class GuestWorldRenderer {
       if (!seen.has(slot)) {
         puppet.sprite.destroy();
         puppet.shadow.destroy();
+        puppet.guardGfx.destroy();
         puppet.tagText.destroy();
         this.players.delete(slot);
       }
@@ -533,6 +756,18 @@ export class GuestWorldRenderer {
           .setStrokeStyle(1, 0x3d1422, 0.85);
         const hpTrail = this.scene.add.rectangle(es.x - fillW / 2, es.groundY - 84, fillW, 4, 0xffffff, 0.96).setOrigin(0, 0.5);
         const hpFill = this.scene.add.rectangle(es.x - fillW / 2, es.groundY - 84, fillW, 4, 0xd93448, 1).setOrigin(0, 0.5);
+        const trailTint =
+          es.type === 'ghoul'
+            ? 0x38d9a9
+            : es.type === 'hellhound'
+              ? 0xff5a26
+              : es.type === 'blood_bat'
+                ? 0xe82868
+                : es.type === 'magma_spider'
+                  ? 0xff9426
+                  : es.type === 'wraith'
+                    ? 0x9c66ff
+                    : 0xff4c5e;
         puppet = {
           id: es.id,
           sprite,
@@ -546,14 +781,23 @@ export class GuestWorldRenderer {
           defaultFacing: resolvedEnemy.defaultFacing,
           displayHeight: resolvedEnemy.displayHeight,
           isFloating: es.type === 'wraith' || es.type === 'blood_bat',
+          isQuadruped: es.type === 'hellhound' || es.type === 'magma_spider',
           animSuffix: 'idle',
+          motionAction: 'idle',
+          motionProg: 0,
           phase: Math.random() * Math.PI * 2,
+          trailTint,
+          landingSquashTimer: 0,
+          dustTimer: 0,
+          trailTimer: 0,
+          wasAirborne: es.z > 6,
           targetX: es.x,
           targetGroundY: es.groundY,
           targetZ: es.z,
           x: es.x,
           groundY: es.groundY,
           z: es.z,
+          estVz: 0,
           facing: es.facing,
           knockdown: es.knockdown,
         };
@@ -566,6 +810,16 @@ export class GuestWorldRenderer {
       puppet.facing = es.facing;
       puppet.knockdown = es.knockdown;
       puppet.animSuffix = this.extractAnimSuffix(es.animKey);
+      const nextEnemyMotion = this.resolveMotionAction(puppet.animSuffix, es.motion);
+      if (
+        nextEnemyMotion !== puppet.motionAction ||
+        (es.motionProg !== undefined && es.motionProg < puppet.motionProg - 0.15)
+      ) {
+        puppet.motionProg = es.motionProg ?? 0;
+      } else if (es.motionProg !== undefined) {
+        puppet.motionProg = es.motionProg;
+      }
+      puppet.motionAction = nextEnemyMotion;
 
       if (!puppet.isSingleFrame) {
         const targetAnim = this.resolveRemoteAnimKey(puppet.sprite.texture.key, es.animKey);
@@ -625,13 +879,20 @@ export class GuestWorldRenderer {
         isSingleFrame: resolvedBoss.isSingleFrame,
         defaultFacing: resolvedBoss.defaultFacing,
         animSuffix: 'idle',
+        motionAction: 'idle',
+        motionProg: 0,
         phase: Math.random() * Math.PI * 2,
+        landingSquashTimer: 0,
+        dustTimer: 0,
+        trailTimer: 0,
+        wasAirborne: bs.z > 6,
         targetX: bs.x,
         targetGroundY: bs.groundY,
         targetZ: bs.z,
         x: bs.x,
         groundY: bs.groundY,
         z: bs.z,
+        estVz: 0,
         facing: bs.facing,
       };
     }
@@ -641,6 +902,16 @@ export class GuestWorldRenderer {
     this.boss.targetZ = bs.z;
     this.boss.facing = bs.facing;
     this.boss.animSuffix = this.extractAnimSuffix(bs.animKey);
+    const nextBossMotion = this.resolveMotionAction(this.boss.animSuffix, bs.motion);
+    if (
+      nextBossMotion !== this.boss.motionAction ||
+      (bs.motionProg !== undefined && bs.motionProg < this.boss.motionProg - 0.15)
+    ) {
+      this.boss.motionProg = bs.motionProg ?? 0;
+    } else if (bs.motionProg !== undefined) {
+      this.boss.motionProg = bs.motionProg;
+    }
+    this.boss.motionAction = nextBossMotion;
     if (!this.boss.isSingleFrame) {
       const bossAnim = this.resolveRemoteAnimKey(this.boss.sprite.texture.key, bs.animKey);
       if (bossAnim && this.scene.anims.exists(bossAnim)) {
@@ -844,6 +1115,9 @@ export class GuestWorldRenderer {
       case 'slash':
         this.hooks.onSlashVfx(ev.x, ev.gy, ev.z, ev.facing, ev.weaponId, ev.style, ev.classId);
         break;
+      case 'enemy_slash':
+        this.hooks.onEnemySlashVfx?.(ev.x, ev.gy, ev.z, ev.facing, ev.style, ev.color, ev.scale);
+        break;
       case 'banner':
         this.hooks.onBanner(ev.text, ev.color, ev.dur);
         break;
@@ -907,6 +1181,7 @@ export class GuestWorldRenderer {
     for (const p of this.players.values()) {
       p.sprite.destroy();
       p.shadow.destroy();
+      p.guardGfx.destroy();
       p.tagText.destroy();
     }
     for (const e of this.enemies.values()) {

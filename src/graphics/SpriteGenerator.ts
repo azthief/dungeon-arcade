@@ -1426,6 +1426,496 @@ function createFighterAnims(scene: Phaser.Scene, key: string): void {
   });
 }
 
+/**
+ * Renders a high-detail 3-frame dark-fantasy gothic stone arch secret door spritesheet (140x146 per frame):
+ *  - Frame 0 (active):  Closed enterable iron-bound gothic oak doors, glowing golden/crimson runes,
+ *                       forged iron door-ring knockers, twin flanking candle sconces, subtle seam portal glow.
+ *  - Frame 1 (sealed):  Extinguished / cleared heavy gothic stone door with cross-iron seal bar.
+ *  - Frame 2 (open):    Doors cracked/parted open with radiant golden-crimson portal light spilling out.
+ * The bottom stone threshold sits flush at y = FH (146) so origin(0.5, 1.0) locks cleanly onto walkMinY (318).
+ */
+function createGothicSecretDoorSheet(): HTMLCanvasElement {
+  const FW = 140;
+  const FH = 146;
+  const canvas = document.createElement('canvas');
+  canvas.width = FW * 3;
+  canvas.height = FH;
+  const ctx = canvas.getContext('2d')!;
+
+  const tracePointedArch = (
+    cx: number,
+    baseY: number,
+    halfW: number,
+    springY: number,
+    apexY: number
+  ): void => {
+    ctx.beginPath();
+    ctx.moveTo(cx - halfW, baseY);
+    ctx.lineTo(cx - halfW, springY);
+    ctx.quadraticCurveTo(cx - halfW, apexY + (springY - apexY) * 0.28, cx, apexY);
+    ctx.quadraticCurveTo(cx + halfW, apexY + (springY - apexY) * 0.28, cx + halfW, springY);
+    ctx.lineTo(cx + halfW, baseY);
+    ctx.closePath();
+  };
+
+  for (let frame = 0; frame < 3; frame++) {
+    const isSealed = frame === 1;
+    const isOpen = frame === 2;
+    const ox = frame * FW;
+    const cx = ox + FW / 2;
+    const baseY = FH;
+
+    ctx.save();
+
+    // 1. Subtle wall ambient-occlusion drop shadow behind the gothic stone arch
+    ctx.save();
+    tracePointedArch(cx, baseY, 52, 62, 6);
+    ctx.fillStyle = 'rgba(6, 3, 10, 0.56)';
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Outer carved stone arch surround (beveled gothic masonry)
+    ctx.save();
+    tracePointedArch(cx, baseY - 2, 48, 62, 10);
+    const stoneGrad = ctx.createLinearGradient(cx - 48, 10, cx + 48, baseY);
+    stoneGrad.addColorStop(0, isSealed ? '#2c2833' : '#3a3442');
+    stoneGrad.addColorStop(0.45, isSealed ? '#3c3645' : '#504759');
+    stoneGrad.addColorStop(0.75, isSealed ? '#2b2633' : '#393242');
+    stoneGrad.addColorStop(1, '#1d1824');
+    ctx.fillStyle = stoneGrad;
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#110c17';
+    ctx.stroke();
+
+    // Clip to outer stone arch to draw sculpted voussoir stone joints & weathered texture
+    ctx.clip();
+
+    // Horizontal pillar courses
+    for (let sy = 64; sy < baseY - 6; sy += 13) {
+      ctx.fillStyle = 'rgba(10, 7, 15, 0.55)';
+      ctx.fillRect(cx - 50, sy, 100, 1.5);
+      ctx.fillStyle = 'rgba(182, 168, 194, 0.14)';
+      ctx.fillRect(cx - 50, sy + 1.5, 100, 1);
+    }
+
+    // Radial voussoir arch block joints around the pointed top
+    ctx.strokeStyle = 'rgba(10, 7, 15, 0.58)';
+    ctx.lineWidth = 1.6;
+    for (let i = -4; i <= 4; i++) {
+      if (i === 0) continue;
+      const a = -Math.PI / 2 + i * 0.28;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * 28, 60 + Math.sin(a) * 44);
+      ctx.lineTo(cx + Math.cos(a) * 54, 60 + Math.sin(a) * 58);
+      ctx.stroke();
+    }
+
+    // Inner stone bevel rim & warm bounce light when active/open
+    tracePointedArch(cx, baseY - 3, 41, 63, 18);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = isSealed ? 'rgba(130, 122, 140, 0.22)' : 'rgba(218, 188, 146, 0.34)';
+    ctx.stroke();
+
+    // Decorative gothic stone cracks & age speckles
+    ctx.strokeStyle = 'rgba(12, 8, 16, 0.48)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 43, 86);
+    ctx.lineTo(cx - 38, 92);
+    ctx.lineTo(cx - 40, 98);
+    ctx.moveTo(cx + 42, 74);
+    ctx.lineTo(cx + 37, 81);
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Recessed inner doorway aperture (dark interior or glowing portal chamber!)
+    ctx.save();
+    tracePointedArch(cx, baseY - 5, 34, 65, 24);
+    ctx.fillStyle = '#09040d';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#08040b';
+    ctx.stroke();
+    ctx.clip();
+
+    // Portal background glow inside doorway
+    if (!isSealed) {
+      const portalGrad = ctx.createRadialGradient(cx, 88, 4, cx, 88, 56);
+      if (isOpen) {
+        portalGrad.addColorStop(0, '#fff7cc');
+        portalGrad.addColorStop(0.28, '#ff9f43');
+        portalGrad.addColorStop(0.62, '#c81d4e');
+        portalGrad.addColorStop(1, '#1a071c');
+      } else {
+        portalGrad.addColorStop(0, 'rgba(255, 224, 130, 0.72)');
+        portalGrad.addColorStop(0.45, 'rgba(210, 42, 78, 0.45)');
+        portalGrad.addColorStop(1, '#120714');
+      }
+      ctx.fillStyle = portalGrad;
+      ctx.fillRect(cx - 38, 22, 76, 124);
+    }
+
+    // 4. Heavy Dark-Oak & Wrought-Iron Double Doors (slightly parted on frame 2!)
+    const gapHalf = isOpen ? 9 : isSealed ? 0.5 : 1.5;
+    const leafW = 35;
+
+    const drawDoorLeaf = (side: -1 | 1): void => {
+      const innerEdgeX = cx + side * gapHalf;
+      const leafX = side === -1 ? innerEdgeX - leafW : innerEdgeX;
+
+      // Aged dark cathedral oak gradient
+      const woodGrad = ctx.createLinearGradient(leafX, 24, leafX + leafW, baseY - 5);
+      if (isSealed) {
+        woodGrad.addColorStop(0, '#221c28');
+        woodGrad.addColorStop(0.5, '#1b1622');
+        woodGrad.addColorStop(1, '#130f18');
+      } else {
+        woodGrad.addColorStop(0, side === -1 ? '#2c1b24' : '#3a222b');
+        woodGrad.addColorStop(0.5, '#2b1822');
+        woodGrad.addColorStop(1, '#180d16');
+      }
+      ctx.fillStyle = woodGrad;
+      ctx.fillRect(leafX, 24, leafW, baseY - 29);
+
+      // Vertical timber plank grooves
+      ctx.fillStyle = 'rgba(8, 4, 10, 0.58)';
+      for (let px = 7; px < leafW; px += 8) {
+        ctx.fillRect(leafX + px, 24, 1.2, baseY - 29);
+      }
+      ctx.fillStyle = 'rgba(175, 138, 120, 0.08)';
+      for (let px = 8.5; px < leafW; px += 8) {
+        ctx.fillRect(leafX + px, 24, 1, baseY - 29);
+      }
+
+      // Recessed inner gothic lancet panel trim
+      const panelX = side === -1 ? innerEdgeX - 24 : innerEdgeX + 6;
+      ctx.strokeStyle = 'rgba(10, 5, 12, 0.72)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(panelX, 54, 18, 72);
+      ctx.strokeStyle = isSealed ? 'rgba(130, 124, 145, 0.14)' : 'rgba(210, 162, 118, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(panelX + 1.5, 55.5, 15, 69);
+
+      // Forged wrought-iron strap hinges & horizontal reinforcing bands
+      const bandYs = [52, 86, 122];
+      for (const by of bandYs) {
+        const ironGrad = ctx.createLinearGradient(0, by, 0, by + 6);
+        ironGrad.addColorStop(0, '#5a5368');
+        ironGrad.addColorStop(0.45, '#2d2838');
+        ironGrad.addColorStop(1, '#15111c');
+        ctx.fillStyle = ironGrad;
+        ctx.fillRect(leafX, by, leafW, 5.5);
+        ctx.fillStyle = 'rgba(220, 210, 232, 0.2)';
+        ctx.fillRect(leafX, by, leafW, 1);
+
+        // Forged iron rivets along the strap
+        for (let rx = 5; rx < leafW - 3; rx += 8) {
+          ctx.fillStyle = '#120d17';
+          ctx.beginPath();
+          ctx.arc(leafX + rx, by + 2.8, 1.7, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#8b839c';
+          ctx.beginPath();
+          ctx.arc(leafX + rx - 0.4, by + 2.3, 0.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Glowing etched Golden & Crimson Runes inlaid on each door leaf
+      const runeX = side === -1 ? innerEdgeX - 15 : innerEdgeX + 15;
+      if (!isSealed) {
+        const glowAlpha = isOpen ? 0.96 : 0.78;
+        // Soft crimson rune aura halo
+        const rg = ctx.createRadialGradient(runeX, 72, 1, runeX, 72, 16);
+        rg.addColorStop(0, `rgba(255, 206, 92, ${0.42 * glowAlpha})`);
+        rg.addColorStop(0.55, `rgba(220, 32, 72, ${0.28 * glowAlpha})`);
+        rg.addColorStop(1, 'rgba(220, 32, 72, 0)');
+        ctx.fillStyle = rg;
+        ctx.fillRect(runeX - 16, 56, 32, 32);
+
+        const rg2 = ctx.createRadialGradient(runeX, 108, 1, runeX, 108, 15);
+        rg2.addColorStop(0, `rgba(255, 190, 82, ${0.38 * glowAlpha})`);
+        rg2.addColorStop(0.55, `rgba(216, 28, 72, ${0.24 * glowAlpha})`);
+        rg2.addColorStop(1, 'rgba(216, 28, 72, 0)');
+        ctx.fillStyle = rg2;
+        ctx.fillRect(runeX - 15, 93, 30, 30);
+
+        // Upper gothic diamond + vertical rune sigil (gold + crimson core)
+        ctx.strokeStyle = isOpen ? '#fff2a8' : '#f7ca59';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(runeX, 62);
+        ctx.lineTo(runeX + 5, 69);
+        ctx.lineTo(runeX, 77);
+        ctx.lineTo(runeX - 5, 69);
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ff3864';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(runeX, 60);
+        ctx.lineTo(runeX, 79);
+        ctx.moveTo(runeX - 4, 69);
+        ctx.lineTo(runeX + 4, 69);
+        ctx.stroke();
+
+        // Lower ancient rune glyph
+        ctx.strokeStyle = isOpen ? '#ffe885' : '#e8b343';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(runeX, 99);
+        ctx.lineTo(runeX, 115);
+        ctx.moveTo(runeX - 4.5, 103);
+        ctx.lineTo(runeX + 4.5, 108);
+        ctx.moveTo(runeX + 4.5, 103);
+        ctx.lineTo(runeX - 4.5, 112);
+        ctx.stroke();
+      } else {
+        // Dim carved runes when sealed/cleared
+        ctx.strokeStyle = 'rgba(118, 110, 134, 0.36)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(runeX, 63);
+        ctx.lineTo(runeX + 4, 69);
+        ctx.lineTo(runeX, 76);
+        ctx.lineTo(runeX - 4, 69);
+        ctx.closePath();
+        ctx.moveTo(runeX, 100);
+        ctx.lineTo(runeX, 114);
+        ctx.stroke();
+      }
+
+      // Forged Iron Door-Ring Knocker (철제 문고리) on each leaf!
+      const ringX = side === -1 ? innerEdgeX - 8.5 : innerEdgeX + 8.5;
+      const ringY = 95;
+      // Escutcheon mounting plate
+      ctx.fillStyle = '#140f1a';
+      ctx.beginPath();
+      ctx.arc(ringX, ringY - 3, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = isSealed ? '#4a4557' : '#7b7188';
+      ctx.beginPath();
+      ctx.arc(ringX, ringY - 3, 3.0, 0, Math.PI * 2);
+      ctx.fill();
+      // Hanging forged iron pull ring
+      ctx.strokeStyle = '#120d17';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(ringX, ringY + 2.2, 4.8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = isSealed ? '#5e586b' : '#b2a6c0';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(ringX, ringY + 2.2, 4.8, 0, Math.PI * 2);
+      ctx.stroke();
+      // Metallic highlight glint on ring
+      ctx.strokeStyle = isSealed ? 'rgba(180,175,195,0.22)' : 'rgba(255, 232, 185, 0.62)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(ringX, ringY + 2.2, 4.6, -Math.PI * 0.85, -Math.PI * 0.25);
+      ctx.stroke();
+
+      // Inner edge warm rim highlight from portal light
+      if (!isSealed) {
+        ctx.fillStyle = isOpen ? 'rgba(255, 224, 130, 0.88)' : 'rgba(255, 184, 88, 0.52)';
+        ctx.fillRect(side === -1 ? innerEdgeX - 1.8 : innerEdgeX, 26, 1.8, baseY - 31);
+      }
+    };
+
+    drawDoorLeaf(-1);
+    drawDoorLeaf(1);
+
+    // 5. Central seam portal glow or sealed iron lockbar
+    if (isSealed) {
+      // Heavy iron seal cross-bar & dark central seam
+      ctx.fillStyle = '#09060c';
+      ctx.fillRect(cx - 1, 24, 2, baseY - 29);
+      ctx.fillStyle = '#26212f';
+      ctx.fillRect(cx - 26, 84, 52, 8);
+      ctx.strokeStyle = '#0e0a14';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(cx - 26, 84, 52, 8);
+      ctx.fillStyle = '#5d566b';
+      ctx.fillRect(cx - 5, 81, 10, 14);
+    } else if (isOpen) {
+      // Radiant golden-crimson portal shaft pouring through parted doors!
+      const beamGrad = ctx.createLinearGradient(cx - 12, 26, cx + 12, baseY - 4);
+      beamGrad.addColorStop(0, 'rgba(255, 210, 110, 0.55)');
+      beamGrad.addColorStop(0.45, 'rgba(255, 246, 198, 0.96)');
+      beamGrad.addColorStop(0.8, 'rgba(255, 110, 74, 0.85)');
+      beamGrad.addColorStop(1, 'rgba(255, 228, 142, 0.92)');
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(cx - 9, 26, 18, baseY - 31);
+
+      // Luminous center core line
+      ctx.fillStyle = 'rgba(255, 255, 240, 0.95)';
+      ctx.fillRect(cx - 3, 34, 6, baseY - 39);
+    } else {
+      // Subtle mystical golden-crimson seam light leak (active enterable state)
+      const seamGlow = ctx.createLinearGradient(cx - 7, 0, cx + 7, 0);
+      seamGlow.addColorStop(0, 'rgba(255, 92, 64, 0)');
+      seamGlow.addColorStop(0.35, 'rgba(255, 166, 68, 0.45)');
+      seamGlow.addColorStop(0.5, 'rgba(255, 244, 185, 0.92)');
+      seamGlow.addColorStop(0.65, 'rgba(255, 166, 68, 0.45)');
+      seamGlow.addColorStop(1, 'rgba(255, 92, 64, 0)');
+      ctx.fillStyle = seamGlow;
+      ctx.fillRect(cx - 7, 30, 14, baseY - 36);
+
+      // Central mystical blood-eclipse medallion bridging the closed leaves
+      const medG = ctx.createRadialGradient(cx, 88, 1, cx, 88, 12);
+      medG.addColorStop(0, 'rgba(255, 242, 175, 0.95)');
+      medG.addColorStop(0.45, 'rgba(240, 48, 86, 0.85)');
+      medG.addColorStop(1, 'rgba(180, 20, 62, 0)');
+      ctx.fillStyle = medG;
+      ctx.beginPath();
+      ctx.arc(cx, 88, 12, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#ffd978';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(cx, 88, 6.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#ff2e5c';
+      ctx.beginPath();
+      ctx.arc(cx, 88, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff4c8';
+      ctx.beginPath();
+      ctx.arc(cx - 0.8, 87.2, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 6. Sculpted Gothic Arch Keystone Crest at the Apex
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx - 9, 12);
+    ctx.lineTo(cx + 9, 12);
+    ctx.lineTo(cx + 6, 28);
+    ctx.lineTo(cx, 31);
+    ctx.lineTo(cx - 6, 28);
+    ctx.closePath();
+    ctx.fillStyle = isSealed ? '#3b3545' : '#584d64';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#120b18';
+    ctx.stroke();
+
+    // Crimson-gold eclipse gem inlaid in keystone
+    if (!isSealed) {
+      const kg = ctx.createRadialGradient(cx, 20, 1, cx, 20, 11);
+      kg.addColorStop(0, '#fff5bd');
+      kg.addColorStop(0.45, '#ff365e');
+      kg.addColorStop(1, 'rgba(255, 42, 82, 0)');
+      ctx.fillStyle = kg;
+      ctx.beginPath();
+      ctx.arc(cx, 20, 11, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = isSealed ? '#5a5266' : '#ff2e58';
+    ctx.beginPath();
+    ctx.moveTo(cx, 15.5);
+    ctx.lineTo(cx + 4, 20);
+    ctx.lineTo(cx, 24.5);
+    ctx.lineTo(cx - 4, 20);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = isSealed ? '#282330' : '#ffe078';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    ctx.restore();
+
+    // 7. Twin Flanking Wrought-Iron Wall Sconces / Candelabra (left & right pillars)
+    for (const side of [-1, 1] as const) {
+      const sx = cx + side * 52;
+      const sy = 76;
+
+      // Iron wall bracket
+      ctx.fillStyle = '#17121e';
+      ctx.fillRect(sx - 3, sy + 2, 6, 16);
+      ctx.fillStyle = '#4c4559';
+      ctx.fillRect(sx - 2, sy + 3, 2, 13);
+      // Cupped sconce dish
+      ctx.fillStyle = '#2c2638';
+      ctx.beginPath();
+      ctx.moveTo(sx - 7, sy + 1);
+      ctx.lineTo(sx + 7, sy + 1);
+      ctx.lineTo(sx + 4, sy + 6);
+      ctx.lineTo(sx - 4, sy + 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#0e0a14';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Pillar wax candle stub
+      ctx.fillStyle = isSealed ? '#5a535e' : '#e6d5b8';
+      ctx.fillRect(sx - 2.5, sy - 7, 5, 8);
+      ctx.fillStyle = isSealed ? '#3c3640' : '#b89f7c';
+      ctx.fillRect(sx + 0.5, sy - 7, 2, 8);
+
+      if (!isSealed) {
+        // Warm candle/torch glow halo
+        const flameR = isOpen ? 20 : 16;
+        const fg = ctx.createRadialGradient(sx, sy - 11, 1, sx, sy - 11, flameR);
+        fg.addColorStop(0, 'rgba(255, 248, 196, 0.92)');
+        fg.addColorStop(0.35, 'rgba(255, 146, 48, 0.55)');
+        fg.addColorStop(0.7, 'rgba(220, 46, 38, 0.18)');
+        fg.addColorStop(1, 'rgba(220, 46, 38, 0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(sx, sy - 11, flameR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Teardrop flame core
+        ctx.fillStyle = '#ff7b24';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 18);
+        ctx.quadraticCurveTo(sx + 4.2, sy - 11, sx, sy - 7);
+        ctx.quadraticCurveTo(sx - 4.2, sy - 11, sx, sy - 18);
+        ctx.fill();
+
+        ctx.fillStyle = '#fff5bd';
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - 15);
+        ctx.quadraticCurveTo(sx + 2.2, sy - 10.5, sx, sy - 8);
+        ctx.quadraticCurveTo(sx - 2.2, sy - 10.5, sx, sy - 15);
+        ctx.fill();
+      }
+    }
+
+    // 8. Heavy Stone Plinth Base & Threshold Step (flush with bottom edge y = FH so it seats cleanly on walkMinY=318!)
+    const stepGrad = ctx.createLinearGradient(0, baseY - 8, 0, baseY);
+    stepGrad.addColorStop(0, isSealed ? '#484154' : '#5e536b');
+    stepGrad.addColorStop(0.4, isSealed ? '#312c3b' : '#40384a');
+    stepGrad.addColorStop(1, '#1b1624');
+    ctx.fillStyle = stepGrad;
+    ctx.fillRect(cx - 52, baseY - 8, 104, 8);
+    ctx.fillStyle = isSealed ? 'rgba(170, 162, 184, 0.2)' : 'rgba(235, 206, 168, 0.34)';
+    ctx.fillRect(cx - 51, baseY - 8, 102, 1.5);
+    ctx.strokeStyle = '#0e0a14';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx - 52, baseY - 8, 104, 8);
+
+    // Subtle light leaking along the bottom threshold crack when enterable/open
+    if (!isSealed) {
+      const threshG = ctx.createRadialGradient(cx, baseY - 6, 2, cx, baseY - 6, isOpen ? 38 : 26);
+      threshG.addColorStop(0, isOpen ? 'rgba(255, 240, 165, 0.85)' : 'rgba(255, 198, 96, 0.55)');
+      threshG.addColorStop(0.55, isOpen ? 'rgba(255, 92, 68, 0.42)' : 'rgba(220, 48, 86, 0.24)');
+      threshG.addColorStop(1, 'rgba(220, 48, 86, 0)');
+      ctx.fillStyle = threshG;
+      ctx.fillRect(cx - 40, baseY - 11, 80, 11);
+    }
+
+    ctx.restore();
+  }
+
+  return canvas;
+}
+
 function generatePropsAndPickups(scene: Phaser.Scene): void {
   // Chest (2 frames: 32x32 virtual @ 2x)
   const chest = new PixelCanvas(64, 32, 2);
@@ -1554,36 +2044,32 @@ function generatePropsAndPickups(scene: Phaser.Scene): void {
   launchTome.line(14, 9, 10, 5, '#ffffff', 2);
   registerCanvasTexture(scene, 'icon_skill_launcher', launchTome.canvas);
 
-  // Secret Gothic Rune Door (2 frames: 44x60 virtual @ 2x = 88x120)
-  const door = new PixelCanvas(88, 60, 2);
-  for (let f = 0; f < 2; f++) {
-    const ox = f * 44;
-    // Stone arch surround
-    door.outlinedRect(ox + 4, 8, 36, 50, '#3a3342', '#120a14');
-    door.outlinedRect(ox + 7, 4, 30, 10, '#494154', '#120a14');
-    door.outlinedRect(ox + 10, 11, 24, 45, f === 0 ? '#1b1024' : '#141018', '#0a050c');
-    // Iron-banded gothic door panels
-    door.rect(ox + 12, 13, 20, 41, f === 0 ? '#2b182e' : '#1d1924');
-    door.rect(ox + 21, 13, 2, 41, '#120812');
-    door.rect(ox + 11, 23, 22, 2, '#5a5066');
-    door.rect(ox + 11, 41, 22, 2, '#5a5066');
-    if (f === 0) {
-      // Glowing arcane runes + golden arch keystone
-      door.rect(ox + 20, 6, 4, 4, '#ffd966');
-      door.rect(ox + 15, 17, 4, 3, '#7ef2ff');
-      door.rect(ox + 25, 17, 4, 3, '#7ef2ff');
-      door.circle(ox + 22, 32, 4, '#c77dff');
-      door.circle(ox + 22, 32, 2, '#fff2b8');
-      door.rect(ox + 15, 46, 3, 4, '#7ef2ff');
-      door.rect(ox + 26, 46, 3, 4, '#7ef2ff');
-    } else {
-      // Cleared / Sealed dim stone cross
-      door.rect(ox + 20, 6, 4, 4, '#6e6478');
-      door.rect(ox + 19, 26, 6, 12, '#4a4354');
-      door.rect(ox + 16, 30, 12, 4, '#4a4354');
-    }
+  // High-detail Dark-Fantasy Gothic Stone Arch Secret Door (3 frames: 140x146 each)
+  // Frame 0: Active/Enterable (glowing gold/crimson runes + twin sconce glow + subtle seam portal light)
+  // Frame 1: Sealed/Cleared (dim weathered stone + iron lockbar + extinguished sconces)
+  // Frame 2: Open/Approached (parted doors + radiant golden-crimson portal light spill)
+  const doorCanvas = createGothicSecretDoorSheet();
+  registerCanvasSpriteSheet(scene, 'prop_secret_door', doorCanvas, 140, 146);
+  if (scene.textures.exists('prop_secret_door')) {
+    scene.textures.get('prop_secret_door').setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
-  registerCanvasSpriteSheet(scene, 'prop_secret_door', door.canvas, 88, 120);
+
+  // Smooth radial volumetric glow sprite for soft candle halos & portal floor light spill
+  const glowC = document.createElement('canvas');
+  glowC.width = 96;
+  glowC.height = 96;
+  const gctx = glowC.getContext('2d')!;
+  const rg = gctx.createRadialGradient(48, 48, 2, 48, 48, 48);
+  rg.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  rg.addColorStop(0.32, 'rgba(255, 255, 255, 0.55)');
+  rg.addColorStop(0.68, 'rgba(255, 255, 255, 0.16)');
+  rg.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  gctx.fillStyle = rg;
+  gctx.fillRect(0, 0, 96, 96);
+  registerCanvasTexture(scene, 'fx_soft_glow', glowC);
+  if (scene.textures.exists('fx_soft_glow')) {
+    scene.textures.get('fx_soft_glow').setFilter(Phaser.Textures.FilterMode.LINEAR);
+  }
 
   // Grand Treasure Chest for Secret Rooms (2 frames: 38x32 virtual @ 2x = 76x64)
   const gChest = new PixelCanvas(76, 32, 2);

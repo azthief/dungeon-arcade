@@ -317,6 +317,24 @@
       "originX": 0.5,
       "originY": 1.0,
       "filter": "LINEAR"
+    },
+    "secret_door": {
+      "enabled": false,
+      "mode": "single",
+      "path": "assets/sprites/secret_door.png",
+      "targetHeight": 138,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
+    },
+    "secret_door_open": {
+      "enabled": false,
+      "mode": "single",
+      "path": "assets/sprites/secret_door_open.png",
+      "targetHeight": 138,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     }
   },
   "audio": {

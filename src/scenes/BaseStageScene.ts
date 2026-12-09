@@ -24,7 +24,7 @@ import { createEmptyInputSnapshot, InputManager, InputSnapshot } from '../system
 import { RingMenuUI } from '../systems/RingMenuUI';
 import { QuickslotBarUI } from '../systems/QuickslotBarUI';
 import { Player, PlayerCallbacks, PlayerHitboxEvent } from '../entities/Player';
-import { Enemy } from '../entities/Enemy';
+import { Enemy, EnemySlashStyle } from '../entities/Enemy';
 import { BossBase, BossCallbacks, TelegraphStrikeStyle } from '../entities/BossBase';
 import { BossMalakor } from '../entities/BossMalakor';
 import { BossOssian } from '../entities/BossOssian';
@@ -42,6 +42,8 @@ import {
   getIconRenderScale,
   hasExternalBackground,
   resolveFighterSprite,
+  resolveSecretDoorSprite,
+  SecretDoorVisualState,
 } from '../assets/AssetManifest';
 import { coopManager } from '../net/CoopManager';
 import {
@@ -70,9 +72,13 @@ interface TelegraphStrikeTask {
 interface SecretDoorNode {
   def: SecretDoorPlacement;
   sprite: Phaser.GameObjects.Sprite;
-  glow: Phaser.GameObjects.Ellipse;
+  glow: Phaser.GameObjects.Image;
+  portalSeamGlow: Phaser.GameObjects.Image;
+  floorLightSpill: Phaser.GameObjects.Image;
+  sconceGlows: Phaser.GameObjects.Image[];
   promptContainer: Phaser.GameObjects.Container;
   clearedBadge: Phaser.GameObjects.Text;
+  visualState: SecretDoorVisualState;
   cleared: boolean;
 }
 
@@ -453,6 +459,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
         onShockwave: (x, gy, rx, ry, col, dur) => this.drawGroundShockwaveEllipseVfxLocal(x, gy, rx, ry, col, dur),
         onSlashVfx: (x, gy, z, facing, wid, style, cid) =>
           this.spawnWeaponSlashVfxLocal(x, gy, z, facing, wid, style, cid),
+        onEnemySlashVfx: (x, gy, z, facing, style, color, scale) =>
+          this.spawnEnemySlashVfxLocal(x, gy, z, facing, style, color, scale),
         onBanner: (txt, col, dur) => this.showBannerLocal(txt, col, dur),
       });
     }
@@ -562,7 +570,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected setupCoopNetworking(): void {
-    this.cleanupCoopNetworking();
+    for (const u of this.coopUnsubs) u();
+    this.coopUnsubs = [];
     if (!coopManager.isCoop()) return;
 
     if (coopManager.isHost()) {
@@ -913,37 +922,125 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.showGoBanner(true);
   }
 
+  protected applySecretDoorVisualState(door: SecretDoorNode, state: SecretDoorVisualState): void {
+    if (door.visualState === state) return;
+    door.visualState = state;
+    const resolved = resolveSecretDoorSprite(this, state, 146);
+    door.sprite
+      .setTexture(resolved.textureKey, resolved.frameIndex)
+      .setOrigin(resolved.originX, resolved.originY)
+      .setScale(resolved.scale);
+    if (resolved.isExternal && state === 'sealed') {
+      door.sprite.setTint(0x7c748a);
+    } else {
+      door.sprite.clearTint();
+    }
+
+    const isSealed = state === 'sealed';
+    const isOpen = state === 'open';
+    door.glow.setVisible(!isSealed);
+    door.portalSeamGlow.setVisible(!isSealed);
+    door.floorLightSpill.setVisible(!isSealed);
+    door.sconceGlows.forEach((sg) => sg.setVisible(!isSealed));
+
+    if (!isSealed) {
+      door.portalSeamGlow.setTint(isOpen ? 0xffe48a : 0xffaa52).setAlpha(isOpen ? 0.56 : 0.34);
+      door.floorLightSpill.setTint(isOpen ? 0xffd26e : 0xff7b42).setAlpha(isOpen ? 0.58 : 0.32);
+      door.glow.setTint(isOpen ? 0xffb84d : 0xd9365e).setAlpha(isOpen ? 0.44 : 0.28);
+    }
+  }
+
   protected spawnSecretDoor(doorDef: SecretDoorPlacement): void {
-    const doorY = 324;
+    const bgCfg = getBackgroundConfig(this.stageDef.id);
+    // Align bottom stone plinth flush onto the walkMinY (318) baseboard molding lip
+    const doorY = (bgCfg?.horizonY ?? STAGE1_CONFIG.walkMinY) + 2;
+    const resolved = resolveSecretDoorSprite(this, 'active', 146);
+
+    // Grounding ambient-occlusion contact shadow along the stone baseboard under the door
+    this.add
+      .image(doorDef.x, doorY + 4, 'fx_soft_glow')
+      .setDisplaySize(134, 22)
+      .setTint(0x050208)
+      .setAlpha(0.72)
+      .setDepth(10);
+
+    // Soft volumetric golden-crimson portal light spilling outward onto the stone floor threshold
+    const floorLightSpill = this.add
+      .image(doorDef.x, doorY + 11, 'fx_soft_glow')
+      .setDisplaySize(124, 34)
+      .setTint(0xff7b42)
+      .setAlpha(0.32)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(11);
+
+    // Soft gothic archway aura behind the stone surround
     const glow = this.add
-      .ellipse(doorDef.x, doorY - 46, 86, 110, 0x9b5cff, 0.22)
+      .image(doorDef.x, doorY - 64, 'fx_soft_glow')
+      .setDisplaySize(156, 174)
+      .setTint(0xd9365e)
+      .setAlpha(0.28)
+      .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(12);
+
     const sprite = this.add
-      .sprite(doorDef.x, doorY, 'prop_secret_door', 0)
-      .setOrigin(0.5, 1)
+      .sprite(doorDef.x, doorY, resolved.textureKey, resolved.frameIndex)
+      .setOrigin(resolved.originX, resolved.originY)
+      .setScale(resolved.scale)
       .setDepth(14);
 
-    // Subtle pulsing arcane rune aura so the player spots the hidden door naturally
+    // Vertical luminous portal light seam breathing along the center of the gothic doors
+    const portalSeamGlow = this.add
+      .image(doorDef.x, doorY - 58, 'fx_soft_glow')
+      .setDisplaySize(46, 112)
+      .setTint(0xffaa52)
+      .setAlpha(0.34)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(15);
+
+    // Twin flickering candle/torch sconce glow halos flanking both stone pillars
+    const sconceGlows: Phaser.GameObjects.Image[] = [];
+    for (const side of [-1, 1] as const) {
+      const sx = doorDef.x + side * 52;
+      const sy = doorY - 82;
+      const halo = this.add
+        .image(sx, sy, 'fx_soft_glow')
+        .setDisplaySize(64, 64)
+        .setTint(0xff9a3c)
+        .setAlpha(0.46)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(15);
+      this.tweens.add({
+        targets: halo,
+        alpha: 0.66,
+        scaleX: halo.scaleX * 1.14,
+        scaleY: halo.scaleY * 1.14,
+        duration: 420 + (side > 0 ? 110 : 0),
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+      sconceGlows.push(halo);
+    }
+
+    // Register subtle invisible WebGL dynamic torch light anchor at the secret doorway
+    const doorLightAnchor = this.add
+      .sprite(doorDef.x, doorY - 78, this.stageDef.torchTextureKey)
+      .setVisible(false)
+      .setDepth(13);
+    this.torchSprites.push(doorLightAnchor);
+
+    // Subtle pulsing portal & rune aura so the player spots the hidden gothic doorway naturally
     this.tweens.add({
-      targets: glow,
-      alpha: 0.42,
-      scaleX: 1.08,
-      scaleY: 1.05,
-      duration: 950,
+      targets: [glow, portalSeamGlow, floorLightSpill],
+      alpha: '+=0.16',
+      duration: 980,
       yoyo: true,
       repeat: -1,
+      ease: 'Sine.easeInOut',
     });
 
-    // Flanking mini torch on the secret archway
-    const doorTorch = this.add
-      .sprite(doorDef.x - 54, doorY - 84, this.stageDef.torchTextureKey)
-      .play(this.stageDef.torchAnimKey)
-      .setScale(0.75)
-      .setDepth(15);
-    this.torchSprites.push(doorTorch);
-
     const promptBg = this.add
-      .rectangle(0, 0, 214, 28, 0x14081d, 0.92)
+      .rectangle(0, 0, 224, 28, 0x14081d, 0.94)
       .setStrokeStyle(1.5, 0xffe066);
     const promptTxt = this.add
       .text(0, 0, `[↑ / E] ${doorDef.labelKo} 입장`, {
@@ -953,16 +1050,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
     const promptContainer = this.add
-      .container(doorDef.x, doorY - 134, [promptBg, promptTxt])
+      .container(doorDef.x, doorY - 156, [promptBg, promptTxt])
       .setDepth(4500)
       .setVisible(false);
 
     const clearedBadge = this.add
-      .text(doorDef.x, doorY - 122, 'CLEARED', {
+      .text(doorDef.x, doorY - 148, 'CLEARED', {
         fontSize: '11px',
         fontStyle: 'bold',
         color: '#88e0a8',
-        backgroundColor: 'rgba(14, 10, 20, 0.85)',
+        backgroundColor: 'rgba(14, 10, 20, 0.88)',
         padding: { x: 6, y: 2 },
       })
       .setOrigin(0.5)
@@ -973,8 +1070,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
       def: doorDef,
       sprite,
       glow,
+      portalSeamGlow,
+      floorLightSpill,
+      sconceGlows,
       promptContainer,
       clearedBadge,
+      visualState: 'active',
       cleared: false,
     });
   }
@@ -1930,7 +2031,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     flipX: boolean,
     textureKey: string,
     frameIndex: number,
-    tint: number
+    tint: number,
+    angle = 0
   ): void {
     const baseEntityKey = textureKey.startsWith('ext_sprite_') ? textureKey.slice('ext_sprite_'.length) : textureKey;
     const resolved = resolveFighterSprite(this, baseEntityKey);
@@ -1940,8 +2042,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setOrigin(resolved.originX, resolved.originY)
       .setScale(resolved.scale)
       .setFlipX(flipX)
+      .setAngle(angle)
       .setTint(tint)
-      .setAlpha(0.46)
+      .setAlpha(0.48)
       .setDepth(Math.round(y) + 8);
     this.tweens.add({
       targets: ghost,
@@ -1968,7 +2071,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     } else if (player.classDef.id === 'witchhunter') {
       // Shock Thrust high-speed violet-cyan lightning lance & afterimage
       soundEngine.playLightning();
-      this.spawnAfterimage(player.x, player.groundY - player.z, player.facing < 0, player.textureKey, 8, sk.primaryColor);
+      this.spawnAfterimage(player.x, player.groundY - player.z, player.getFlipX(), player.textureKey, 8, sk.primaryColor, player.sprite.angle);
       const bolt = this.add.graphics().setDepth(player.groundY + 24);
       bolt.lineStyle(4, sk.primaryColor, 0.92);
       bolt.lineBetween(player.x, player.groundY - 38, player.x + player.facing * 128, player.groundY - 38);
@@ -1995,7 +2098,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.drawRingBurstVfx(player.x + player.facing * 34, player.groundY - 40, 118, sk.primaryColor, 320);
     } else if (player.classDef.id === 'witchhunter') {
       // Silver Spiral Rise upward spiral burst & afterimage
-      this.spawnAfterimage(player.x, player.groundY - player.z, player.facing < 0, player.textureKey, 12, sk.primaryColor);
+      this.spawnAfterimage(player.x, player.groundY - player.z, player.getFlipX(), player.textureKey, 12, sk.primaryColor, player.sprite.angle);
       this.drawRingBurstVfx(player.x + player.facing * 24, player.groundY - 42, 84, sk.primaryColor, 280);
     } else if (player.classDef.id === 'cleric') {
       // Sanctuary Lift radiant pillar + minor self-heal (+6 HP)
@@ -2010,79 +2113,227 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
   }
 
+  private drawTaperedSlashCrescent(
+    gfx: Phaser.GameObjects.Graphics,
+    cx: number,
+    cy: number,
+    radiusX: number,
+    radiusY: number,
+    startRad: number,
+    endRad: number,
+    maxThickness: number,
+    fillColor: number,
+    alpha: number,
+    segments = 18
+  ): void {
+    const outerPts: Array<{ x: number; y: number }> = [];
+    const innerPts: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const a = Phaser.Math.Linear(startRad, endRad, t);
+      const taper = Math.sin(t * Math.PI);
+      const thick = maxThickness * Math.pow(taper, 0.72);
+      const cos = Math.cos(a);
+      const sin = Math.sin(a);
+      outerPts.push({ x: cx + cos * radiusX, y: cy + sin * radiusY });
+      innerPts.push({
+        x: cx + cos * Math.max(4, radiusX - thick),
+        y: cy + sin * Math.max(4, radiusY - thick * 0.85),
+      });
+    }
+    gfx.fillStyle(fillColor, alpha);
+    gfx.beginPath();
+    gfx.moveTo(outerPts[0].x, outerPts[0].y);
+    for (let i = 1; i < outerPts.length; i++) {
+      gfx.lineTo(outerPts[i].x, outerPts[i].y);
+    }
+    for (let i = innerPts.length - 1; i >= 0; i--) {
+      gfx.lineTo(innerPts[i].x, innerPts[i].y);
+    }
+    gfx.closePath();
+    gfx.fillPath();
+  }
+
   protected spawnWeaponSlashVfxLocal(
     x: number,
     groundY: number,
     z: number,
     facing: 1 | -1,
     weaponId: WeaponId,
-    style: 'combo' | 'heavy' | 'stun' | 'launcher',
+    style: 'combo' | 'combo1' | 'combo2' | 'heavy' | 'thrust' | 'stun' | 'launcher',
     classId: ClassId = this.classId
   ): void {
     const w = WEAPON_MAP[weaponId] ?? WEAPON_MAP.iron_default;
-    const cx = x + facing * (style === 'stun' ? 42 : 34);
-    const cy = groundY - z - 36;
-    const gfx = this.add.graphics().setDepth(groundY + 26);
+    const cx = x + facing * (style === 'stun' ? 44 : style === 'thrust' ? 52 : 34);
+    const cy = groundY - z - 38;
+    const gfx = this.add.graphics().setDepth(groundY + 28);
 
     const stunSk = style === 'stun' ? getClassSkill(classId, 'stun_strike') : null;
     const launchSk = style === 'launcher' ? getClassSkill(classId, 'rising_launcher') : null;
-    const outerColor = stunSk ? stunSk.primaryColor : launchSk ? launchSk.primaryColor : w.slashColor;
-    const innerColor = stunSk ? stunSk.secondaryColor : launchSk ? launchSk.secondaryColor : w.slashGlow;
 
-    if (style === 'launcher') {
-      const arcR = classId === 'mercenary' ? 68 : 54;
-      gfx.lineStyle(classId === 'mercenary' ? 9 : 7, outerColor, 0.92);
+    // Weapon attribute color palette: steel silver-white / sacred flame orange-crimson / storm cyan / eclipse crimson-violet
+    const weaponOuter =
+      weaponId === 'iron_default'
+        ? 0xcadcf2
+        : weaponId === 'crimson_flame'
+          ? 0xff5a1f
+          : weaponId === 'silver_storm'
+            ? 0x3ae8ff
+            : 0xff1e5c;
+    const weaponGlow =
+      weaponId === 'iron_default'
+        ? 0x8ea9cc
+        : weaponId === 'crimson_flame'
+          ? 0xffa638
+          : weaponId === 'silver_storm'
+            ? 0x7ef2ff
+            : 0xb84dff;
+    const weaponCore =
+      weaponId === 'iron_default'
+        ? 0xffffff
+        : weaponId === 'crimson_flame'
+          ? 0xfff0a3
+          : weaponId === 'silver_storm'
+            ? 0xf2feff
+            : 0xffd6ec;
+
+    const outerColor = stunSk ? stunSk.primaryColor : launchSk ? launchSk.primaryColor : weaponOuter;
+    const haloColor = stunSk ? stunSk.secondaryColor : launchSk ? launchSk.secondaryColor : weaponGlow;
+    const coreColor = weaponCore;
+
+    const originX = x + facing * 12;
+    const originY = cy;
+
+    if (style === 'thrust') {
+      // Piercing lance thrust wedge + forward shock cone
+      const len = classId === 'witchhunter' ? 92 : 78;
+      const tipX = originX + facing * len;
+      gfx.fillStyle(haloColor, 0.34);
       gfx.beginPath();
-      if (facing > 0) {
-        gfx.arc(x + 12, cy + 10, arcR, Math.PI * 0.35, -Math.PI * 0.55, true);
-      } else {
-        gfx.arc(x - 12, cy + 10, arcR, Math.PI * 0.65, Math.PI * 1.55, false);
-      }
-      gfx.strokePath();
-      gfx.lineStyle(3.5, innerColor, 0.95);
+      gfx.moveTo(originX - facing * 6, originY - 18);
+      gfx.lineTo(tipX + facing * 10, originY);
+      gfx.lineTo(originX - facing * 6, originY + 18);
+      gfx.closePath();
+      gfx.fillPath();
+
+      gfx.fillStyle(outerColor, 0.88);
       gfx.beginPath();
-      if (facing > 0) {
-        gfx.arc(x + 14, cy + 10, arcR - 9, Math.PI * 0.3, -Math.PI * 0.5, true);
-      } else {
-        gfx.arc(x - 14, cy + 10, arcR - 9, Math.PI * 0.7, Math.PI * 1.5, false);
-      }
-      gfx.strokePath();
+      gfx.moveTo(originX, originY - 12);
+      gfx.lineTo(tipX, originY);
+      gfx.lineTo(originX, originY + 12);
+      gfx.closePath();
+      gfx.fillPath();
+
+      gfx.fillStyle(coreColor, 0.96);
+      gfx.beginPath();
+      gfx.moveTo(originX + facing * 10, originY - 4.5);
+      gfx.lineTo(tipX - facing * 4, originY);
+      gfx.lineTo(originX + facing * 10, originY + 4.5);
+      gfx.closePath();
+      gfx.fillPath();
+
+      // Forward shock ring around lance mid-point
+      gfx.lineStyle(3, outerColor, 0.82);
+      gfx.strokeEllipse(originX + facing * (len * 0.56), originY, 16, 44);
+      gfx.lineStyle(1.5, coreColor, 0.95);
+      gfx.strokeEllipse(originX + facing * (len * 0.62), originY, 12, 34);
     } else {
-      const r = style === 'stun' ? (classId === 'witchhunter' ? 74 : 60) : style === 'heavy' ? 50 : 40;
-      gfx.lineStyle(style === 'stun' ? 8 : style === 'heavy' ? 6 : 4, outerColor, 0.9);
-      gfx.beginPath();
-      if (facing > 0) {
-        gfx.arc(x + 6, cy, r, -Math.PI * 0.42, Math.PI * 0.38, false);
+      let rx = 56;
+      let ry = 46;
+      let thick = 14;
+      let startDeg = -58;
+      let endDeg = 46;
+      let shiftY = 0;
+
+      if (style === 'launcher') {
+        rx = classId === 'mercenary' ? 74 : 64;
+        ry = classId === 'mercenary' ? 72 : 64;
+        thick = classId === 'mercenary' ? 20 : 17;
+        startDeg = 68;
+        endDeg = -102;
+        shiftY = 6;
+      } else if (style === 'stun') {
+        rx = classId === 'witchhunter' ? 76 : 68;
+        ry = 60;
+        thick = 21;
+        startDeg = -96;
+        endDeg = 52;
+      } else if (style === 'heavy') {
+        rx = classId === 'mercenary' ? 76 : 66;
+        ry = 58;
+        thick = 19;
+        startDeg = -90;
+        endDeg = 50;
+      } else if (style === 'combo2') {
+        // Reverse upward back-slash
+        rx = 58;
+        ry = 50;
+        thick = 15;
+        startDeg = 58;
+        endDeg = -56;
+        shiftY = 2;
       } else {
-        gfx.arc(x - 6, cy, r, Math.PI * 1.42, Math.PI * 0.62, true);
+        // Combo 1 crisp wide horizontal cleave
+        rx = 58;
+        ry = 44;
+        thick = 15;
+        startDeg = -56;
+        endDeg = 44;
       }
-      gfx.strokePath();
-      gfx.lineStyle(style === 'stun' ? 3.5 : 2.5, innerColor, 0.95);
-      gfx.beginPath();
-      if (facing > 0) {
-        gfx.arc(x + 8, cy, r - 7, -Math.PI * 0.36, Math.PI * 0.32, false);
-      } else {
-        gfx.arc(x - 8, cy, r - 7, Math.PI * 1.36, Math.PI * 0.68, true);
+
+      const toRad = (deg: number) =>
+        facing > 0 ? Phaser.Math.DegToRad(deg) : Math.PI - Phaser.Math.DegToRad(deg);
+      const a0 = toRad(startDeg);
+      const a1 = toRad(endDeg);
+      const arcCx = originX;
+      const arcCy = originY + shiftY;
+
+      // 1. Soft wide outer attribute glow bloom
+      this.drawTaperedSlashCrescent(gfx, arcCx, arcCy, rx + 7, ry + 6, a0, a1, thick + 10, haloColor, 0.34);
+      // 2. Bold saturated weapon-element crescent blade
+      this.drawTaperedSlashCrescent(gfx, arcCx, arcCy, rx + 2, ry + 2, a0, a1, thick, outerColor, 0.92);
+      // 3. Incandescent razor-sharp white-hot leading edge
+      this.drawTaperedSlashCrescent(gfx, arcCx, arcCy, rx + 3, ry + 2, a0, a1, Math.max(4, thick * 0.42), coreColor, 0.98);
+
+      // Storm weapon crackling lightning zig-zag along the slash arc
+      if (w.lightningEffect) {
+        gfx.lineStyle(2.2, 0xe8fdff, 0.95);
+        gfx.beginPath();
+        for (let i = 0; i <= 8; i++) {
+          const t = i / 8;
+          const a = Phaser.Math.Linear(a0, a1, t);
+          const jitter = i === 0 || i === 8 ? 0 : (i % 2 === 0 ? 7 : -7);
+          const px = arcCx + Math.cos(a) * (rx - 4 + jitter);
+          const py = arcCy + Math.sin(a) * (ry - 4 + jitter);
+          if (i === 0) gfx.moveTo(px, py);
+          else gfx.lineTo(px, py);
+        }
+        gfx.strokePath();
       }
-      gfx.strokePath();
     }
 
+    // Pivot scale animation around character origin so the slash expands outward cleanly!
+    gfx.setPosition(originX, originY);
+    gfx.setX(0);
+    gfx.setY(0);
     this.tweens.add({
       targets: gfx,
       alpha: 0,
-      scaleX: 1.12,
-      scaleY: 1.08,
-      duration: style === 'stun' || style === 'launcher' ? 210 : 155,
+      x: facing * (style === 'thrust' ? 18 : 10),
+      y: style === 'launcher' ? -10 : 0,
+      duration: style === 'stun' || style === 'launcher' || style === 'heavy' ? 225 : 165,
       ease: 'Quad.easeOut',
       onComplete: () => gfx.destroy(),
     });
 
     if (w.burnDamage > 0) {
-      this.spawnHitSparksLocal(cx, cy, 0xff7b2e, 4);
+      this.spawnHitSparksLocal(cx, cy, 0xff7b2e, 6);
     } else if (w.lightningEffect) {
-      this.spawnHitSparksLocal(cx, cy, 0x7ef2ff, 4);
+      this.spawnHitSparksLocal(cx, cy, 0x7ef2ff, 6);
     } else if (w.critChance > 0) {
-      this.spawnHitSparksLocal(cx, cy, 0xd84dff, 5);
+      this.spawnHitSparksLocal(cx, cy, 0xd84dff, 7);
+    } else if (style === 'heavy' || style === 'stun' || style === 'launcher') {
+      this.spawnHitSparksLocal(cx, cy, outerColor, 5);
     }
   }
 
@@ -2092,7 +2343,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     z: number,
     facing: 1 | -1,
     weaponId: WeaponId,
-    style: 'combo' | 'heavy' | 'stun' | 'launcher',
+    style: 'combo' | 'combo1' | 'combo2' | 'heavy' | 'thrust' | 'stun' | 'launcher',
     classId: ClassId = this.classId
   ): void {
     this.spawnWeaponSlashVfxLocal(x, groundY, z, facing, weaponId, style, classId);
@@ -2105,6 +2356,114 @@ export abstract class BaseStageScene extends Phaser.Scene {
       weaponId,
       style,
       classId,
+    });
+  }
+
+  protected spawnEnemySlashVfxLocal(
+    x: number,
+    groundY: number,
+    z: number,
+    facing: 1 | -1,
+    style: EnemySlashStyle,
+    color = 0xff3b52,
+    scale = 1.0
+  ): void {
+    const cx = x + facing * Math.round(14 * scale);
+    const cy = groundY - z - Math.round(36 * scale);
+    const gfx = this.add.graphics().setDepth(groundY + 26);
+
+    if (style === 'claw') {
+      // Triple parallel beast claw rake arcs!
+      for (let i = -1; i <= 1; i++) {
+        const yOff = i * 11 * scale;
+        const xOff = facing * Math.abs(i) * -4 * scale;
+        const a0 = facing > 0 ? Phaser.Math.DegToRad(-46) : Math.PI - Phaser.Math.DegToRad(-46);
+        const a1 = facing > 0 ? Phaser.Math.DegToRad(38) : Math.PI - Phaser.Math.DegToRad(38);
+        this.drawTaperedSlashCrescent(
+          gfx,
+          cx + xOff,
+          cy + yOff,
+          48 * scale,
+          36 * scale,
+          a0,
+          a1,
+          7 * scale,
+          color,
+          0.9,
+          12
+        );
+        this.drawTaperedSlashCrescent(
+          gfx,
+          cx + xOff,
+          cy + yOff,
+          49 * scale,
+          36 * scale,
+          a0,
+          a1,
+          2.6 * scale,
+          0xffe6eb,
+          0.95,
+          12
+        );
+      }
+    } else if (style === 'bite') {
+      // Double snapping magma-spider fang jaws
+      const fx = x + facing * Math.round(44 * scale);
+      gfx.lineStyle(5 * scale, color, 0.92);
+      gfx.beginPath();
+      gfx.arc(fx, cy - 16 * scale, 22 * scale, Math.PI * 0.15, Math.PI * 0.85, false);
+      gfx.strokePath();
+      gfx.beginPath();
+      gfx.arc(fx, cy + 16 * scale, 22 * scale, -Math.PI * 0.85, -Math.PI * 0.15, false);
+      gfx.strokePath();
+      gfx.lineStyle(2 * scale, 0xfff0b8, 0.95);
+      gfx.beginPath();
+      gfx.arc(fx, cy - 14 * scale, 18 * scale, Math.PI * 0.2, Math.PI * 0.8, false);
+      gfx.strokePath();
+      gfx.beginPath();
+      gfx.arc(fx, cy + 14 * scale, 18 * scale, -Math.PI * 0.8, -Math.PI * 0.2, false);
+      gfx.strokePath();
+    } else {
+      const isHeavy = style === 'heavy';
+      const rx = (isHeavy ? 68 : 50) * scale;
+      const ry = (isHeavy ? 56 : 40) * scale;
+      const thick = (isHeavy ? 17 : 12) * scale;
+      const a0 = facing > 0 ? Phaser.Math.DegToRad(isHeavy ? -86 : -54) : Math.PI - Phaser.Math.DegToRad(isHeavy ? -86 : -54);
+      const a1 = facing > 0 ? Phaser.Math.DegToRad(48) : Math.PI - Phaser.Math.DegToRad(48);
+      this.drawTaperedSlashCrescent(gfx, cx, cy, rx + 6, ry + 5, a0, a1, thick + 8, color, 0.34, 16);
+      this.drawTaperedSlashCrescent(gfx, cx, cy, rx, ry, a0, a1, thick, color, 0.92, 16);
+      this.drawTaperedSlashCrescent(gfx, cx, cy, rx + 2, ry + 1, a0, a1, Math.max(3, thick * 0.38), 0xffeef2, 0.96, 16);
+    }
+
+    this.tweens.add({
+      targets: gfx,
+      alpha: 0,
+      x: facing * (style === 'heavy' ? 14 : 9),
+      duration: style === 'heavy' ? 230 : 175,
+      ease: 'Quad.easeOut',
+      onComplete: () => gfx.destroy(),
+    });
+  }
+
+  protected spawnEnemySlashVfx(
+    x: number,
+    groundY: number,
+    z: number,
+    facing: 1 | -1,
+    style: EnemySlashStyle,
+    color = 0xff3b52,
+    scale = 1.0
+  ): void {
+    this.spawnEnemySlashVfxLocal(x, groundY, z, facing, style, color, scale);
+    this.queueNetEvent({
+      t: 'enemy_slash',
+      x: Math.round(x),
+      gy: Math.round(groundY),
+      z: Math.round(z),
+      facing,
+      style,
+      color,
+      scale,
     });
   }
 
@@ -3471,8 +3830,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const door = this.secretDoors.find((d) => d.def.id === clearedDoorId);
     if (door) {
       door.cleared = true;
-      door.sprite.setFrame(1);
-      door.glow.setVisible(false);
+      this.applySecretDoorVisualState(door, 'sealed');
       door.promptContainer.setVisible(false);
       door.clearedBadge.setVisible(true);
       this.partyMembers.forEach((m, i) => {
@@ -3542,6 +3900,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         }
       }
       door.promptContainer.setVisible(anyNear);
+      this.applySecretDoorVisualState(door, anyNear ? 'open' : 'active');
       if (triggered) {
         this.enterSecretRoom(door);
         return true;
@@ -3639,6 +3998,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
       onEnemyFireMagmaWeb: (ox, ogy, facing, dmg) => {
         this.projectiles.push(new Projectile(this, 'magma_web', false, ox, ogy, 28, facing * 265, 0, dmg, 2100, false));
       },
+      onEnemyAttackSlash: (e, style, color) => {
+        const scale = e.enemyType === 'crimson_knight' ? 1.15 : e.enemyType === 'hellhound' ? 0.95 : 1.0;
+        this.spawnEnemySlashVfx(e.x, e.groundY, e.z, e.facing, style, color, scale);
+      },
     });
     this.enemies.push(enemy);
     return enemy;
@@ -3728,6 +4091,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
         onSpawnAfterimage: (x, y, flipX, tex, frame, tint) => this.spawnAfterimage(x, y, flipX, tex, frame, tint),
         onCameraShake: (dur, inten) => this.cameras.main.shake(dur, inten),
         onFloatingText: (x, y, text, color) => this.spawnFloatingText(x, y, text, color, '17px'),
+        onBossAttackSlash: (b, style, color) => {
+          this.spawnEnemySlashVfx(b.x, b.groundY, b.z, b.facing, style, color, 1.55);
+        },
       });
       return;
     }
@@ -4364,6 +4730,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
         z: Math.round(m.player.z * 10) / 10,
         facing: m.player.facing,
         animKey: m.player.getAnimKey(),
+        motion: m.player.getMotionAction(),
+        motionProg: Math.round(m.player.getMotionProgress() * 100) / 100,
         hp: m.player.hp,
         maxHp: m.player.maxHp,
         trailHp: Math.round(m.player.trailHp),
@@ -4414,6 +4782,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
         z: Math.round(e.z * 10) / 10,
         facing: e.facing,
         animKey: e.getAnimKey(),
+        motion: e.getMotionAction(),
+        motionProg: Math.round(e.getMotionProgress() * 100) / 100,
         hp: e.hp,
         maxHp: e.maxHp,
         trailHp: Math.round(e.trailHp),
@@ -4431,6 +4801,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
               z: Math.round(this.boss.z * 10) / 10,
               facing: this.boss.facing,
               animKey: this.boss.getAnimKey(),
+              motion: this.boss.getMotionAction(),
+              motionProg: Math.round(this.boss.getMotionProgress() * 100) / 100,
               hp: this.boss.hp,
               maxHp: this.boss.maxHp,
               trailHp: Math.round(this.boss.trailHp),
@@ -4694,8 +5066,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const door = this.secretDoors.find((d) => d.def.id === sd.id);
       if (door && sd.cleared && !door.cleared) {
         door.cleared = true;
-        door.sprite.setFrame(1);
-        door.glow.setVisible(false);
+        this.applySecretDoorVisualState(door, 'sealed');
         door.promptContainer.setVisible(false);
         door.clearedBadge.setVisible(true);
       }

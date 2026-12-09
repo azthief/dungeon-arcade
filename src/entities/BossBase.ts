@@ -46,6 +46,7 @@ export interface BossCallbacks {
   ) => void;
   onCameraShake: (durationMs: number, intensity: number) => void;
   onFloatingText?: (x: number, y: number, text: string, color: string) => void;
+  onBossAttackSlash?: (boss: BossBase, style: 'blade' | 'heavy', color: number) => void;
 }
 
 export abstract class BossBase extends Fighter {
@@ -78,7 +79,22 @@ export abstract class BossBase extends Fighter {
     this.deathTrailDelayMs = 260;
     this.trailDecayPerSec = 0.58;
     this.trailEaseFactor = 1.5;
+    this.motionTrailTint = 0xff2e5c;
     this.stunGfx = scene.add.graphics().setDepth(3200);
+  }
+
+  public override playAnim(suffix: string, ignoreIfPlaying = true): void {
+    super.playAnim(suffix, ignoreIfPlaying);
+    // Give bosses heavier, grander 3-stage strike timings on single-frame PNG sprites
+    if (suffix === 'attack3') {
+      this.setMotionAction('attack_heavy', 380);
+    } else if (suffix === 'attack2') {
+      this.setMotionAction('attack_thrust', 310);
+    } else if (suffix === 'attack1') {
+      this.setMotionAction('attack_h1', 300);
+    } else if (suffix === 'guard') {
+      this.setMotionAction('windup', 380);
+    }
   }
 
   public applyStun(durationMs: number): boolean {
