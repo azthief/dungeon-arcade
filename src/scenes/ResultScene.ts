@@ -6,6 +6,7 @@ import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame, hasPortraitTexture } from '../graphics/PortraitUI';
 import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
+import { coopManager } from '../net/CoopManager';
 
 interface ResultActionButton {
   rect: Phaser.GameObjects.Rectangle;
@@ -24,6 +25,7 @@ export class ResultScene extends Phaser.Scene {
   private selectedAction = 0;
   private transitioning = false;
   private actionButtons: ResultActionButton[] = [];
+  private coopUnsubs: Array<() => void> = [];
 
   constructor() {
     super('ResultScene');
@@ -459,6 +461,59 @@ export class ResultScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.refreshButtonVisuals();
+
+    // Co-op synchronization for ResultScene
+    this.coopUnsubs = [];
+    if (coopManager.isGuest()) {
+      this.add
+        .text(width / 2, btnY - 36, '🌐 CO-OP 게스트: 호스트가 다음 단계(상점/재도전)를 선택하면 함께 이동합니다...', {
+          fontSize: '11.5px',
+          fontStyle: 'bold',
+          color: '#8cf2ff',
+          backgroundColor: 'rgba(14, 24, 38, 0.9)',
+          padding: { x: 10, y: 4 },
+        })
+        .setOrigin(0.5);
+
+      this.coopUnsubs.push(
+        coopManager.on('from_host', ({ payload }) => {
+          if (!this.scene.isActive() || this.transitioning) return;
+          if (payload.kind === 'open_shop') {
+            this.transitioning = true;
+            coopManager.partyCarryovers = payload.partyCarryovers;
+            this.scene.start('StageTransitionScene', {
+              carryover: payload.partyCarryovers[coopManager.mySlot] ?? this.resultData.carryover,
+              nextDestination: payload.nextDestination,
+              fromStageId: payload.fromStageId,
+            });
+          } else if (payload.kind === 'launch_stage') {
+            this.transitioning = true;
+            coopManager.partyCarryovers = payload.partyCarryovers;
+            const d = STAGE_DEFS[payload.stageId] ?? STAGE_DEFS.stage1;
+            this.scene.start(d.sceneKey, {
+              stageId: d.id,
+              classId: this.resultData.classId,
+              carryover: payload.partyCarryovers[coopManager.mySlot],
+            });
+          } else if (payload.kind === 'return_title') {
+            this.transitioning = true;
+            coopManager.disconnectToSolo(payload.reason);
+            this.scene.start('TitleScene');
+          }
+        }),
+        coopManager.on('host_left', ({ reason }) => {
+          if (!this.scene.isActive() || this.transitioning) return;
+          this.transitioning = true;
+          coopManager.disconnectNotice = reason;
+          this.scene.start('TitleScene');
+        })
+      );
+    }
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      for (const u of this.coopUnsubs) u();
+      this.coopUnsubs = [];
+    });
   }
 
   private addActionButton(
@@ -535,9 +590,17 @@ export class ResultScene extends Phaser.Scene {
     nextDestination: 'stage2_branch' | 'stage3' | 'stage4' = 'stage2_branch',
     fromStageId: StageId = 'stage1'
   ): void {
-    if (this.transitioning) return;
+    if (this.transitioning || coopManager.isGuest()) return;
     this.transitioning = true;
     soundEngine.playGoChime();
+    if (coopManager.isHost()) {
+      coopManager.broadcastFromHost({
+        kind: 'open_shop',
+        nextDestination,
+        fromStageId,
+        partyCarryovers: coopManager.partyCarryovers,
+      });
+    }
     this.scene.start('StageTransitionScene', {
       carryover: this.resultData.carryover,
       nextDestination,
@@ -546,9 +609,17 @@ export class ResultScene extends Phaser.Scene {
   }
 
   private startStage(stageId: StageId): void {
-    if (this.transitioning) return;
+    if (this.transitioning || coopManager.isGuest()) return;
     this.transitioning = true;
     soundEngine.playGoChime();
+    if (coopManager.isHost()) {
+      coopManager.partyCarryovers = {};
+      coopManager.broadcastFromHost({
+        kind: 'launch_stage',
+        stageId,
+        partyCarryovers: {},
+      });
+    }
     const def = STAGE_DEFS[stageId];
     this.scene.start(def.sceneKey, { stageId, classId: this.resultData.classId });
   }
@@ -557,6 +628,12 @@ export class ResultScene extends Phaser.Scene {
     if (this.transitioning) return;
     this.transitioning = true;
     soundEngine.playMenuTick();
+    if (coopManager.isHost()) {
+      coopManager.broadcastFromHost({ kind: 'return_title', reason: '호스트가 타이틀 화면으로 이동했습니다.' });
+    }
+    if (coopManager.isCoop()) {
+      coopManager.disconnectToSolo();
+    }
     this.scene.start('TitleScene');
   }
 

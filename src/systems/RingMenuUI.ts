@@ -225,6 +225,21 @@ export class RingMenuUI {
     this.refreshTexts();
   }
 
+  public getItemCount(id: RingItemId): number {
+    return this.itemSlots.find((s) => s.id === id)?.count ?? 0;
+  }
+
+  public consumeItem(id: RingItemId): boolean {
+    const slot = this.itemSlots.find((s) => s.id === id);
+    if (!slot || slot.count <= 0) {
+      soundEngine.playGuard(false);
+      return false;
+    }
+    slot.count--;
+    this.refreshTexts();
+    return true;
+  }
+
   public setItemCounts(saved: Array<{ id: RingItemId; count: number }>): void {
     for (const s of saved) {
       const slot = this.itemSlots.find((it) => it.id === s.id);

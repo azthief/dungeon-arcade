@@ -1,0 +1,383 @@
+import {
+  BossType,
+  CarryoverState,
+  ClassId,
+  PickupType,
+  RegularEnemyType,
+  RingItemId,
+  SecretDoorPlacement,
+  SkillId,
+  StageId,
+  StageResultData,
+  WeaponId,
+} from '../types/game';
+import { ProjectileKind } from '../entities/Projectile';
+import { TelegraphStrikeStyle } from '../entities/BossBase';
+
+export type CoopMode = 'solo' | 'host' | 'guest';
+
+export type Stage2BranchId = 'stage2a' | 'stage2b';
+
+export interface LobbyMember {
+  slot: number;
+  clientId: string;
+  name: string;
+  classId: ClassId;
+  ready: boolean;
+  isHost: boolean;
+}
+
+export interface RoomState {
+  code: string;
+  hostSlot: number;
+  inGame: boolean;
+  startStageId: StageId;
+  maxPlayers: number;
+  members: LobbyMember[];
+}
+
+export interface GuestInputPacket {
+  kind: 'input';
+  seq: number;
+  moveX: -1 | 0 | 1;
+  moveY: -1 | 0 | 1;
+  attackHeld: boolean;
+  guardHeld: boolean;
+  ringOpen: boolean;
+  // Edge-triggered actions accumulated since last packet
+  upJustPressed: boolean;
+  attackPressed: boolean;
+  jumpPressed: boolean;
+  guardPressed: boolean;
+  specialPressed: boolean;
+  specialCommandDir: -1 | 0 | 1;
+  stunStrikeDir: -1 | 0 | 1;
+  risingLauncherPressed: boolean;
+  megaCrashPressed: boolean;
+  dashTriggerDir: -1 | 0 | 1;
+  slideTriggerDir: -1 | 0 | 1;
+  slideShortcutPressed: boolean;
+  ringNextPressed: boolean;
+}
+
+export interface GuestActionPacket {
+  kind: 'action';
+  action: 'use_item' | 'equip_weapon' | 'cycle_weapon';
+  itemId?: RingItemId;
+  weaponId?: WeaponId;
+}
+
+export interface GuestTransitionStatePacket {
+  kind: 'transition_state';
+  ready: boolean;
+  vote?: Stage2BranchId;
+  carryover: CarryoverState;
+}
+
+export type GuestToHostPayload = GuestInputPacket | GuestActionPacket | GuestTransitionStatePacket;
+
+export interface NetPlayerState {
+  slot: number;
+  name: string;
+  classId: ClassId;
+  x: number;
+  groundY: number;
+  z: number;
+  facing: 1 | -1;
+  animKey: string;
+  hp: number;
+  maxHp: number;
+  trailHp: number;
+  alive: boolean;
+  guarding: boolean;
+  invuln: boolean;
+  hitFlash: boolean;
+  knockdown: boolean;
+  specialRatio: number;
+  holyEmpowered: boolean;
+  bloodRageRatio: number;
+  whirlwinding: boolean;
+  score: number;
+  gold: number;
+  kills: number;
+  comboCount: number;
+  maxCombo: number;
+  equippedWeaponId: WeaponId;
+  ownedWeapons: WeaponId[];
+  unlockedSkills: SkillId[];
+  ringSlots: Array<{ id: RingItemId; count: number }>;
+  ringOpen: boolean;
+}
+
+export interface NetEnemyState {
+  id: number;
+  type: RegularEnemyType;
+  x: number;
+  groundY: number;
+  z: number;
+  facing: 1 | -1;
+  animKey: string;
+  hp: number;
+  maxHp: number;
+  trailHp: number;
+  alive: boolean;
+  stun: boolean;
+  knockdown: boolean;
+  hitFlash: boolean;
+}
+
+export interface NetBossState {
+  type: BossType;
+  x: number;
+  groundY: number;
+  z: number;
+  facing: 1 | -1;
+  animKey: string;
+  hp: number;
+  maxHp: number;
+  trailHp: number;
+  phase: 1 | 2 | 3;
+  alive: boolean;
+  invuln: boolean;
+  stun: boolean;
+  hitFlash: boolean;
+}
+
+export interface NetProjectileState {
+  id: number;
+  kind: ProjectileKind;
+  fromPlayer: boolean;
+  x: number;
+  groundY: number;
+  z: number;
+  vx: number;
+  angle: number;
+}
+
+export interface NetZoneState {
+  id: number;
+  x: number;
+  groundY: number;
+  lifeMs: number;
+}
+
+export interface NetPickupState {
+  id: number;
+  type: PickupType;
+  weaponId?: WeaponId;
+  goldValue: number;
+  x: number;
+  groundY: number;
+  z: number;
+}
+
+export interface NetPropState {
+  idx: number;
+  broken: boolean;
+  hp: number;
+}
+
+export interface NetHazardState {
+  idx: number;
+  state: 'idle' | 'telegraph' | 'active';
+  progress: number;
+}
+
+export interface NetStrikeState {
+  id: number;
+  x: number;
+  groundY: number;
+  radiusX: number;
+  radiusY: number;
+  style: TelegraphStrikeStyle;
+  progress: number;
+}
+
+export type NetVfxEvent =
+  | { t: 'float'; x: number; y: number; text: string; color: string; size?: string }
+  | { t: 'sparks'; x: number; y: number; color: number; count: number }
+  | { t: 'ring'; x: number; y: number; radius: number; color: number; dur: number }
+  | { t: 'pillar'; x: number; gy: number; w: number; inner: number; outer: number; dur: number }
+  | { t: 'shock'; x: number; gy: number; rx: number; ry: number; color: number; dur: number }
+  | { t: 'slash'; x: number; gy: number; z: number; facing: 1 | -1; weaponId: WeaponId; style: 'combo' | 'heavy' | 'stun' | 'launcher'; classId: ClassId }
+  | { t: 'banner'; text: string; color: string; dur: number }
+  | { t: 'shake'; dur: number; inten: number }
+  | { t: 'flash'; dur: number; r: number; g: number; b: number }
+  | { t: 'sfx'; name: string; arg?: number }
+  | { t: 'bgm'; track: string };
+
+export interface WorldSnapshot {
+  kind: 'snapshot';
+  tick: number;
+  stageId: StageId;
+  isSecretRoom: boolean;
+  elapsedSeconds: number;
+  waveActive: boolean;
+  currentWaveIdx: number;
+  arenaMinX: number;
+  arenaMaxX: number;
+  cameraScrollX: number;
+  crimsonTarget: number;
+  goBannerVisible: boolean;
+  bossHudVisible: boolean;
+  players: NetPlayerState[];
+  enemies: NetEnemyState[];
+  boss: NetBossState | null;
+  projectiles: NetProjectileState[];
+  firePools: NetZoneState[];
+  sanctuaryZones: NetZoneState[];
+  pickups: NetPickupState[];
+  props: NetPropState[];
+  hazards: NetHazardState[];
+  strikes: NetStrikeState[];
+  secretDoors: Array<{ id: string; cleared: boolean }>;
+  secretRoom?: {
+    cleared: boolean;
+    chestSpawned: boolean;
+    chestOpened: boolean;
+  };
+  events: NetVfxEvent[];
+}
+
+export interface TransitionMemberStatus {
+  slot: number;
+  name: string;
+  classId: ClassId;
+  ready: boolean;
+  vote?: Stage2BranchId;
+  gold: number;
+  hp: number;
+  maxHp: number;
+}
+
+export interface TransitionSyncPayload {
+  kind: 'transition_sync';
+  nextDestination: 'stage2_branch' | 'stage3' | 'stage4';
+  fromStageId: StageId;
+  members: TransitionMemberStatus[];
+  decision?: BranchVoteResult;
+}
+
+export interface TransitionLaunchPayload {
+  kind: 'transition_launch';
+  stageId: StageId;
+  partyCarryovers: Record<number, CarryoverState>;
+}
+
+export interface EnterSecretRoomPayload {
+  kind: 'enter_secret_room';
+  parentSceneKey: string;
+  stageId: StageId;
+  doorDef: SecretDoorPlacement;
+  partyCarryovers: Record<number, CarryoverState>;
+}
+
+export interface ReturnSecretRoomPayload {
+  kind: 'return_secret_room';
+  clearedDoorId: string;
+  partyCarryovers: Record<number, CarryoverState>;
+}
+
+export interface StageResultSyncPayload {
+  kind: 'stage_result';
+  result: StageResultData;
+  isEnding: boolean;
+  partyCarryovers: Record<number, CarryoverState>;
+}
+
+export interface OpenShopSyncPayload {
+  kind: 'open_shop';
+  nextDestination: 'stage2_branch' | 'stage3' | 'stage4';
+  fromStageId: StageId;
+  partyCarryovers: Record<number, CarryoverState>;
+}
+
+export interface LaunchStageSyncPayload {
+  kind: 'launch_stage';
+  stageId: StageId;
+  partyCarryovers: Record<number, CarryoverState>;
+}
+
+export interface ReturnTitleSyncPayload {
+  kind: 'return_title';
+  reason?: string;
+}
+
+export type HostToGuestPayload =
+  | WorldSnapshot
+  | TransitionSyncPayload
+  | TransitionLaunchPayload
+  | EnterSecretRoomPayload
+  | ReturnSecretRoomPayload
+  | StageResultSyncPayload
+  | OpenShopSyncPayload
+  | LaunchStageSyncPayload
+  | ReturnTitleSyncPayload;
+
+export interface BranchVoteResult {
+  winner: Stage2BranchId;
+  votesA: number;
+  votesB: number;
+  isTie: boolean;
+  decidedByHost: boolean;
+}
+
+/**
+ * Pure Stage 2 branch voting resolution:
+ * - Majority wins between Stage 2A and Stage 2B.
+ * - On any tie (including 1-1 or 2-2 or 0-0), the Host's chosen branch ALWAYS wins.
+ */
+export function decideStage2Branch(
+  votes: Record<number, Stage2BranchId | undefined>,
+  activeSlots: number[],
+  hostSlot: number
+): BranchVoteResult {
+  let votesA = 0;
+  let votesB = 0;
+  for (const slot of activeSlots) {
+    const v = votes[slot];
+    if (v === 'stage2a') votesA++;
+    else if (v === 'stage2b') votesB++;
+  }
+  if (votesA > votesB) {
+    return { winner: 'stage2a', votesA, votesB, isTie: false, decidedByHost: false };
+  }
+  if (votesB > votesA) {
+    return { winner: 'stage2b', votesA, votesB, isTie: false, decidedByHost: false };
+  }
+  const hostChoice: Stage2BranchId = votes[hostSlot] === 'stage2b' ? 'stage2b' : 'stage2a';
+  return {
+    winner: hostChoice,
+    votesA,
+    votesB,
+    isTie: true,
+    decidedByHost: true,
+  };
+}
+
+export function resolveDefaultRelayUrl(): string {
+  const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_RELAY_URL;
+  if (typeof window !== 'undefined') {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const qRelay = params.get('relay');
+      if (qRelay && (qRelay.startsWith('ws://') || qRelay.startsWith('wss://'))) {
+        return qRelay;
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (envUrl && envUrl.trim().length > 0) {
+    return envUrl.trim();
+  }
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname || 'localhost';
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return `ws://${host}:8787`;
+    }
+    return `${proto}//${host}:8787`;
+  }
+  return 'ws://localhost:8787';
+}

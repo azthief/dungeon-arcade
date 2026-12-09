@@ -1,0 +1,739 @@
+import Phaser from 'phaser';
+import { CLASS_MAP } from '../data/classes';
+import { WEAPON_MAP } from '../data/weapons';
+import { ProjectileKind } from '../entities/Projectile';
+import { TelegraphStrikeStyle } from '../entities/BossBase';
+import {
+  NetBossState,
+  NetEnemyState,
+  NetPickupState,
+  NetPlayerState,
+  NetProjectileState,
+  NetStrikeState,
+  NetVfxEvent,
+  NetZoneState,
+  WorldSnapshot,
+} from './CoopProtocol';
+import { soundEngine } from '../audio/SoundEngine';
+
+interface GuestPlayerPuppet {
+  slot: number;
+  classId: string;
+  sprite: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Image;
+  tagText: Phaser.GameObjects.Text;
+  targetX: number;
+  targetGroundY: number;
+  targetZ: number;
+  x: number;
+  groundY: number;
+  z: number;
+  facing: 1 | -1;
+  alive: boolean;
+  knockdown: boolean;
+}
+
+interface GuestEnemyPuppet {
+  id: number;
+  sprite: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Image;
+  hpBg: Phaser.GameObjects.Rectangle;
+  hpTrail: Phaser.GameObjects.Rectangle;
+  hpFill: Phaser.GameObjects.Rectangle;
+  barFillW: number;
+  targetX: number;
+  targetGroundY: number;
+  targetZ: number;
+  x: number;
+  groundY: number;
+  z: number;
+  facing: 1 | -1;
+  knockdown: boolean;
+}
+
+interface GuestBossPuppet {
+  type: string;
+  sprite: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Image;
+  targetX: number;
+  targetGroundY: number;
+  targetZ: number;
+  x: number;
+  groundY: number;
+  z: number;
+  facing: 1 | -1;
+}
+
+interface GuestProjPuppet {
+  id: number;
+  sprite: Phaser.GameObjects.Sprite;
+  shadow: Phaser.GameObjects.Image;
+  targetX: number;
+  targetGroundY: number;
+  targetZ: number;
+  x: number;
+  groundY: number;
+  z: number;
+}
+
+interface GuestPickupPuppet {
+  id: number;
+  sprite: Phaser.GameObjects.Image;
+  shadow: Phaser.GameObjects.Image;
+  glow?: Phaser.GameObjects.Arc;
+  targetX: number;
+  targetGroundY: number;
+  targetZ: number;
+  x: number;
+  groundY: number;
+  z: number;
+}
+
+const PROJ_TEX_MAP: Record<ProjectileKind, string> = {
+  dagger: 'proj_dagger',
+  silver_bolt: 'proj_silver_bolt',
+  holy_orb: 'proj_holy_orb',
+  holy_flask: 'proj_holy_flask',
+  cultist_orb: 'proj_cultist_orb',
+  boss_shockwave: 'proj_shockwave',
+  soul_orb: 'proj_soul_orb',
+  blood_wave: 'proj_blood_wave',
+  magma_web: 'proj_magma_web',
+  lava_wave: 'proj_lava_wave',
+  magma_orb: 'proj_magma_orb',
+  eclipse_slash: 'proj_eclipse_slash',
+};
+
+export interface GuestEventReplayHooks {
+  onFloatingText: (x: number, y: number, text: string, color: string, size?: string) => void;
+  onHitSparks: (x: number, y: number, color: number, count: number) => void;
+  onRingBurst: (x: number, y: number, radius: number, color: number, dur: number) => void;
+  onPillar: (x: number, gy: number, w: number, inner: number, outer: number, dur: number) => void;
+  onShockwave: (x: number, gy: number, rx: number, ry: number, color: number, dur: number) => void;
+  onSlashVfx: (
+    x: number,
+    gy: number,
+    z: number,
+    facing: 1 | -1,
+    weaponId: import('../types/game').WeaponId,
+    style: 'combo' | 'heavy' | 'stun' | 'launcher',
+    classId: import('../types/game').ClassId
+  ) => void;
+  onBanner: (text: string, color: string, dur: number) => void;
+}
+
+/**
+ * Smoothly renders Host-authoritative WorldSnapshots on Guest clients with
+ * 60fps position interpolation and synchronized VFX/SFX replay.
+ */
+export class GuestWorldRenderer {
+  private scene: Phaser.Scene;
+  private hooks: GuestEventReplayHooks;
+
+  private players = new Map<number, GuestPlayerPuppet>();
+  private enemies = new Map<number, GuestEnemyPuppet>();
+  private boss: GuestBossPuppet | null = null;
+  private projectiles = new Map<number, GuestProjPuppet>();
+  private pickups = new Map<number, GuestPickupPuppet>();
+  private firePools = new Map<number, Phaser.GameObjects.Graphics>();
+  private sanctuaryZones = new Map<number, Phaser.GameObjects.Graphics>();
+  private strikes = new Map<number, Phaser.GameObjects.Graphics>();
+  private animTime = 0;
+
+  constructor(scene: Phaser.Scene, hooks: GuestEventReplayHooks) {
+    this.scene = scene;
+    this.hooks = hooks;
+  }
+
+  public applySnapshot(snap: WorldSnapshot, mySlot: number): void {
+    this.syncPlayers(snap.players, mySlot);
+    this.syncEnemies(snap.enemies);
+    this.syncBoss(snap.boss);
+    this.syncProjectiles(snap.projectiles);
+    this.syncPickups(snap.pickups);
+    this.syncZones(snap.firePools, this.firePools, false);
+    this.syncZones(snap.sanctuaryZones, this.sanctuaryZones, true);
+    this.syncStrikes(snap.strikes);
+
+    for (const ev of snap.events) {
+      this.replayEvent(ev);
+    }
+  }
+
+  public interpolate(dtSec: number): void {
+    this.animTime += dtSec;
+    const lerp = Math.min(1, dtSec * 19);
+
+    for (const p of this.players.values()) {
+      if (Math.hypot(p.targetX - p.x, p.targetGroundY - p.groundY) > 180) {
+        p.x = p.targetX;
+        p.groundY = p.targetGroundY;
+        p.z = p.targetZ;
+      } else {
+        p.x += (p.targetX - p.x) * lerp;
+        p.groundY += (p.targetGroundY - p.groundY) * lerp;
+        p.z += (p.targetZ - p.z) * lerp;
+      }
+      p.sprite.setPosition(Math.round(p.x), Math.round(p.groundY - p.z));
+      p.sprite.setFlipX(p.facing < 0);
+      p.sprite.setAngle((!p.alive || p.knockdown) && p.z <= 2 ? (p.facing > 0 ? -70 : 70) : 0);
+      p.sprite.setDepth(p.groundY + 10);
+      const zRatio = Phaser.Math.Clamp(1 - p.z / 280, 0.35, 1);
+      p.shadow
+        .setPosition(Math.round(p.x), Math.round(p.groundY + 2))
+        .setScale(1.05 * zRatio)
+        .setDepth(p.groundY);
+      p.tagText
+        .setPosition(Math.round(p.x), Math.round(p.groundY - p.z - 88))
+        .setDepth(p.groundY + 22);
+    }
+
+    for (const e of this.enemies.values()) {
+      if (Math.hypot(e.targetX - e.x, e.targetGroundY - e.groundY) > 180) {
+        e.x = e.targetX;
+        e.groundY = e.targetGroundY;
+        e.z = e.targetZ;
+      } else {
+        e.x += (e.targetX - e.x) * lerp;
+        e.groundY += (e.targetGroundY - e.groundY) * lerp;
+        e.z += (e.targetZ - e.z) * lerp;
+      }
+      e.sprite.setPosition(Math.round(e.x), Math.round(e.groundY - e.z));
+      e.sprite.setFlipX(e.facing < 0);
+      e.sprite.setAngle(e.knockdown && e.z <= 2 ? (e.facing > 0 ? -70 : 70) : 0);
+      e.sprite.setDepth(e.groundY + 10);
+      e.shadow.setPosition(Math.round(e.x), Math.round(e.groundY + 2)).setDepth(e.groundY);
+
+      const bx = Math.round(e.x);
+      const by = Math.round(e.groundY - e.z - 84);
+      e.hpBg.setPosition(bx, by).setDepth(e.groundY + 30);
+      e.hpTrail.setPosition(bx - e.barFillW / 2, by).setDepth(e.groundY + 31);
+      e.hpFill.setPosition(bx - e.barFillW / 2, by).setDepth(e.groundY + 32);
+    }
+
+    if (this.boss) {
+      const b = this.boss;
+      if (Math.hypot(b.targetX - b.x, b.targetGroundY - b.groundY) > 220) {
+        b.x = b.targetX;
+        b.groundY = b.targetGroundY;
+        b.z = b.targetZ;
+      } else {
+        b.x += (b.targetX - b.x) * lerp;
+        b.groundY += (b.targetGroundY - b.groundY) * lerp;
+        b.z += (b.targetZ - b.z) * lerp;
+      }
+      b.sprite.setPosition(Math.round(b.x), Math.round(b.groundY - b.z));
+      b.sprite.setFlipX(b.facing < 0);
+      b.sprite.setDepth(b.groundY + 12);
+      b.shadow.setPosition(Math.round(b.x), Math.round(b.groundY + 2)).setDepth(b.groundY);
+    }
+
+    for (const pr of this.projectiles.values()) {
+      pr.x += (pr.targetX - pr.x) * Math.min(1, dtSec * 28);
+      pr.groundY += (pr.targetGroundY - pr.groundY) * Math.min(1, dtSec * 28);
+      pr.z += (pr.targetZ - pr.z) * Math.min(1, dtSec * 28);
+      pr.sprite.setPosition(Math.round(pr.x), Math.round(pr.groundY - pr.z)).setDepth(pr.groundY + 12);
+      pr.shadow.setPosition(Math.round(pr.x), Math.round(pr.groundY + 2)).setDepth(pr.groundY - 1);
+    }
+
+    for (const pk of this.pickups.values()) {
+      pk.x += (pk.targetX - pk.x) * lerp;
+      pk.groundY += (pk.targetGroundY - pk.groundY) * lerp;
+      pk.z += (pk.targetZ - pk.z) * lerp;
+      const py = Math.round(pk.groundY - pk.z);
+      pk.sprite.setPosition(Math.round(pk.x), py).setDepth(pk.groundY + 8);
+      pk.shadow.setPosition(Math.round(pk.x), Math.round(pk.groundY + 2)).setDepth(pk.groundY - 1);
+      pk.glow?.setPosition(Math.round(pk.x), py - 14).setDepth(pk.groundY + 7);
+    }
+  }
+
+  public getPlayerVisualPos(slot: number): { x: number; groundY: number; z: number } | null {
+    const p = this.players.get(slot);
+    if (!p) return null;
+    return { x: p.x, groundY: p.groundY, z: p.z };
+  }
+
+  private syncPlayers(list: NetPlayerState[], mySlot: number): void {
+    const seen = new Set<number>();
+    for (const ps of list) {
+      seen.add(ps.slot);
+      let puppet = this.players.get(ps.slot);
+      const texKey = `hero_${ps.classId}`;
+      if (!puppet || puppet.classId !== ps.classId) {
+        if (puppet) {
+          puppet.sprite.destroy();
+          puppet.shadow.destroy();
+          puppet.tagText.destroy();
+        }
+        const cls = CLASS_MAP[ps.classId] ?? CLASS_MAP.paladin;
+        const shadow = this.scene.add.image(ps.x, ps.groundY, 'fx_shadow').setScale(1.05).setAlpha(0.75);
+        const sprite = this.scene.add.sprite(ps.x, ps.groundY - ps.z, texKey, 0).setOrigin(0.46, 0.92);
+        const isMe = ps.slot === mySlot;
+        const tagLabel = ps.slot === 0 ? `P1 ★` : `P${ps.slot + 1}`;
+        const tagText = this.scene.add
+          .text(ps.x, ps.groundY - ps.z - 88, isMe ? `${tagLabel} (나)` : tagLabel, {
+            fontSize: '10.5px',
+            fontStyle: 'bold',
+            color: isMe ? '#ffe66d' : cls.accentHex,
+            stroke: '#12060e',
+            strokeThickness: 3,
+            backgroundColor: 'rgba(14, 7, 18, 0.65)',
+            padding: { x: 4, y: 1 },
+          })
+          .setOrigin(0.5);
+        puppet = {
+          slot: ps.slot,
+          classId: ps.classId,
+          sprite,
+          shadow,
+          tagText,
+          targetX: ps.x,
+          targetGroundY: ps.groundY,
+          targetZ: ps.z,
+          x: ps.x,
+          groundY: ps.groundY,
+          z: ps.z,
+          facing: ps.facing,
+          alive: ps.alive,
+          knockdown: ps.knockdown,
+        };
+        this.players.set(ps.slot, puppet);
+      }
+
+      puppet.targetX = ps.x;
+      puppet.targetGroundY = ps.groundY;
+      puppet.targetZ = ps.z;
+      puppet.facing = ps.facing;
+      puppet.alive = ps.alive;
+      puppet.knockdown = ps.knockdown;
+
+      if (ps.animKey && this.scene.anims.exists(ps.animKey)) {
+        if (puppet.sprite.anims.currentAnim?.key !== ps.animKey) {
+          puppet.sprite.play(ps.animKey, true);
+        }
+      }
+
+      if (ps.hitFlash) {
+        puppet.sprite.setTintFill(0xffffff);
+      } else if (!ps.alive) {
+        puppet.sprite.setTint(0x6e5466);
+      } else {
+        puppet.sprite.clearTint();
+      }
+      puppet.sprite.setAlpha(!ps.alive ? 0.55 : ps.invuln ? 0.65 : 1);
+
+      const isMe = ps.slot === mySlot;
+      const baseTag = ps.slot === 0 ? 'P1 ★' : `P${ps.slot + 1}`;
+      const suffix = !ps.alive ? ' [DOWN]' : ps.ringOpen ? ' [RING]' : isMe ? ' (나)' : '';
+      puppet.tagText.setText(`${baseTag}${suffix}`);
+    }
+
+    for (const [slot, puppet] of Array.from(this.players.entries())) {
+      if (!seen.has(slot)) {
+        puppet.sprite.destroy();
+        puppet.shadow.destroy();
+        puppet.tagText.destroy();
+        this.players.delete(slot);
+      }
+    }
+  }
+
+  private syncEnemies(list: NetEnemyState[]): void {
+    const seen = new Set<number>();
+    for (const es of list) {
+      if (!es.alive) continue;
+      seen.add(es.id);
+      let puppet = this.enemies.get(es.id);
+      if (!puppet) {
+        const tex = `enemy_${es.type}`;
+        const shadow = this.scene.add.image(es.x, es.groundY, 'fx_shadow').setScale(1.0).setAlpha(0.75);
+        const sprite = this.scene.add.sprite(es.x, es.groundY - es.z, tex, 0).setOrigin(0.46, 0.92);
+        const barW = es.type === 'crimson_knight' || es.type === 'magma_spider' ? 54 : 48;
+        const fillW = barW - 2;
+        const hpBg = this.scene.add
+          .rectangle(es.x, es.groundY - 84, barW, 6, 0x120810, 0.88)
+          .setStrokeStyle(1, 0x3d1422, 0.85);
+        const hpTrail = this.scene.add.rectangle(es.x - fillW / 2, es.groundY - 84, fillW, 4, 0xffffff, 0.96).setOrigin(0, 0.5);
+        const hpFill = this.scene.add.rectangle(es.x - fillW / 2, es.groundY - 84, fillW, 4, 0xd93448, 1).setOrigin(0, 0.5);
+        puppet = {
+          id: es.id,
+          sprite,
+          shadow,
+          hpBg,
+          hpTrail,
+          hpFill,
+          barFillW: fillW,
+          targetX: es.x,
+          targetGroundY: es.groundY,
+          targetZ: es.z,
+          x: es.x,
+          groundY: es.groundY,
+          z: es.z,
+          facing: es.facing,
+          knockdown: es.knockdown,
+        };
+        this.enemies.set(es.id, puppet);
+      }
+
+      puppet.targetX = es.x;
+      puppet.targetGroundY = es.groundY;
+      puppet.targetZ = es.z;
+      puppet.facing = es.facing;
+      puppet.knockdown = es.knockdown;
+
+      if (es.animKey && this.scene.anims.exists(es.animKey)) {
+        if (puppet.sprite.anims.currentAnim?.key !== es.animKey) {
+          puppet.sprite.play(es.animKey, true);
+        }
+      }
+      if (es.hitFlash) puppet.sprite.setTintFill(0xffffff);
+      else if (es.stun) puppet.sprite.setTint(0xffe680);
+      else puppet.sprite.clearTint();
+
+      const hpRatio = Phaser.Math.Clamp(es.hp / Math.max(1, es.maxHp), 0, 1);
+      const trailRatio = Phaser.Math.Clamp(Math.max(es.trailHp, es.hp) / Math.max(1, es.maxHp), 0, 1);
+      puppet.hpFill.setDisplaySize(Math.round(puppet.barFillW * hpRatio), 4);
+      puppet.hpTrail.setDisplaySize(Math.round(puppet.barFillW * trailRatio), 4);
+    }
+
+    for (const [id, puppet] of Array.from(this.enemies.entries())) {
+      if (!seen.has(id)) {
+        puppet.sprite.destroy();
+        puppet.shadow.destroy();
+        puppet.hpBg.destroy();
+        puppet.hpTrail.destroy();
+        puppet.hpFill.destroy();
+        this.enemies.delete(id);
+      }
+    }
+  }
+
+  private syncBoss(bs: NetBossState | null): void {
+    if (!bs || !bs.alive) {
+      if (this.boss) {
+        this.boss.sprite.destroy();
+        this.boss.shadow.destroy();
+        this.boss = null;
+      }
+      return;
+    }
+    const tex = `enemy_${bs.type}`;
+    if (!this.boss || this.boss.type !== bs.type) {
+      if (this.boss) {
+        this.boss.sprite.destroy();
+        this.boss.shadow.destroy();
+      }
+      const shadow = this.scene.add.image(bs.x, bs.groundY, 'fx_shadow').setScale(1.55).setAlpha(0.78);
+      const sprite = this.scene.add.sprite(bs.x, bs.groundY - bs.z, tex, 0).setOrigin(0.46, 0.92);
+      this.boss = {
+        type: bs.type,
+        sprite,
+        shadow,
+        targetX: bs.x,
+        targetGroundY: bs.groundY,
+        targetZ: bs.z,
+        x: bs.x,
+        groundY: bs.groundY,
+        z: bs.z,
+        facing: bs.facing,
+      };
+    }
+
+    this.boss.targetX = bs.x;
+    this.boss.targetGroundY = bs.groundY;
+    this.boss.targetZ = bs.z;
+    this.boss.facing = bs.facing;
+    if (bs.animKey && this.scene.anims.exists(bs.animKey)) {
+      if (this.boss.sprite.anims.currentAnim?.key !== bs.animKey) {
+        this.boss.sprite.play(bs.animKey, true);
+      }
+    }
+    if (bs.hitFlash) this.boss.sprite.setTintFill(0xffffff);
+    else if (bs.stun) this.boss.sprite.setTint(0xffe680);
+    else this.boss.sprite.clearTint();
+    this.boss.sprite.setAlpha(bs.invuln ? 0.6 : 1);
+  }
+
+  private syncProjectiles(list: NetProjectileState[]): void {
+    const seen = new Set<number>();
+    for (const pr of list) {
+      seen.add(pr.id);
+      let puppet = this.projectiles.get(pr.id);
+      if (!puppet) {
+        const tex = PROJ_TEX_MAP[pr.kind] ?? 'proj_dagger';
+        const shadow = this.scene.add.image(pr.x, pr.groundY, 'fx_shadow').setScale(0.45).setAlpha(0.5);
+        const sprite = this.scene.add.sprite(pr.x, pr.groundY - pr.z, tex);
+        sprite.setFlipX(pr.vx < 0);
+        if (pr.kind === 'boss_shockwave' || pr.kind === 'lava_wave') sprite.setScale(1.48);
+        else if (pr.kind === 'eclipse_slash') sprite.setScale(1.52);
+        else if (pr.kind === 'blood_wave') sprite.setScale(1.35);
+        else if (pr.kind === 'soul_orb' || pr.kind === 'magma_orb' || pr.kind === 'holy_orb') sprite.setScale(1.24);
+        puppet = {
+          id: pr.id,
+          sprite,
+          shadow,
+          targetX: pr.x,
+          targetGroundY: pr.groundY,
+          targetZ: pr.z,
+          x: pr.x,
+          groundY: pr.groundY,
+          z: pr.z,
+        };
+        this.projectiles.set(pr.id, puppet);
+      }
+      puppet.targetX = pr.x;
+      puppet.targetGroundY = pr.groundY;
+      puppet.targetZ = pr.z;
+      puppet.sprite.setAngle(pr.angle);
+    }
+
+    for (const [id, puppet] of Array.from(this.projectiles.entries())) {
+      if (!seen.has(id)) {
+        puppet.sprite.destroy();
+        puppet.shadow.destroy();
+        this.projectiles.delete(id);
+      }
+    }
+  }
+
+  private syncPickups(list: NetPickupState[]): void {
+    const seen = new Set<number>();
+    for (const pk of list) {
+      seen.add(pk.id);
+      let puppet = this.pickups.get(pk.id);
+      if (!puppet) {
+        let texKey = 'pickup_gold';
+        if (pk.type === 'weapon' && pk.weaponId) {
+          texKey = WEAPON_MAP[pk.weaponId]?.iconKey ?? 'icon_weapon_storm';
+        } else if (pk.type === 'meat') texKey = 'pickup_meat';
+        else if (pk.type === 'scroll') texKey = 'pickup_scroll';
+        else if (pk.type === 'dagger_pack') texKey = 'pickup_dagger_pack';
+        else if (pk.type === 'holy_water_pack') texKey = 'pickup_holy_water_pack';
+
+        const shadow = this.scene.add.image(pk.x, pk.groundY + 2, 'fx_shadow').setScale(pk.type === 'weapon' ? 0.65 : 0.5);
+        let glow: Phaser.GameObjects.Arc | undefined;
+        if (pk.type === 'weapon' && pk.weaponId) {
+          const wDef = WEAPON_MAP[pk.weaponId];
+          glow = this.scene.add
+            .circle(pk.x, pk.groundY - pk.z - 12, 22, wDef.rarityColor, 0.28)
+            .setStrokeStyle(2, wDef.rarityColor, 0.85);
+        }
+        const sprite = this.scene.add
+          .image(pk.x, pk.groundY - pk.z, texKey)
+          .setOrigin(0.5, 0.85)
+          .setScale(pk.type === 'weapon' ? 1.2 : 1.0);
+        puppet = {
+          id: pk.id,
+          sprite,
+          shadow,
+          glow,
+          targetX: pk.x,
+          targetGroundY: pk.groundY,
+          targetZ: pk.z,
+          x: pk.x,
+          groundY: pk.groundY,
+          z: pk.z,
+        };
+        this.pickups.set(pk.id, puppet);
+      }
+      puppet.targetX = pk.x;
+      puppet.targetGroundY = pk.groundY;
+      puppet.targetZ = pk.z;
+    }
+
+    for (const [id, puppet] of Array.from(this.pickups.entries())) {
+      if (!seen.has(id)) {
+        puppet.sprite.destroy();
+        puppet.shadow.destroy();
+        puppet.glow?.destroy();
+        this.pickups.delete(id);
+      }
+    }
+  }
+
+  private syncZones(list: NetZoneState[], map: Map<number, Phaser.GameObjects.Graphics>, isSanctuary: boolean): void {
+    const seen = new Set<number>();
+    for (const z of list) {
+      seen.add(z.id);
+      let gfx = map.get(z.id);
+      if (!gfx) {
+        gfx = this.scene.add.graphics().setDepth(z.groundY - 2);
+        map.set(z.id, gfx);
+      }
+      gfx.clear();
+      const alpha = Math.min(1, z.lifeMs / 700);
+      if (isSanctuary) {
+        gfx.fillStyle(0x9b52ff, 0.22 * alpha);
+        gfx.fillEllipse(z.x, z.groundY, 252, 116);
+        gfx.lineStyle(2.5, 0xffe066, 0.88 * alpha);
+        gfx.strokeEllipse(z.x, z.groundY, 252, 116);
+      } else {
+        gfx.fillStyle(0x1f7ae0, 0.36 * alpha);
+        gfx.fillEllipse(z.x, z.groundY, 136, 60);
+        gfx.lineStyle(2, 0x62d9ff, 0.8 * alpha);
+        gfx.strokeEllipse(z.x, z.groundY, 118, 48);
+      }
+    }
+    for (const [id, gfx] of Array.from(map.entries())) {
+      if (!seen.has(id)) {
+        gfx.destroy();
+        map.delete(id);
+      }
+    }
+  }
+
+  private syncStrikes(list: NetStrikeState[]): void {
+    const seen = new Set<number>();
+    for (const st of list) {
+      seen.add(st.id);
+      let gfx = this.strikes.get(st.id);
+      if (!gfx) {
+        gfx = this.scene.add.graphics().setDepth(st.groundY - 2);
+        this.strikes.set(st.id, gfx);
+      }
+      const color = this.getStrikeColor(st.style);
+      gfx.clear();
+      gfx.fillStyle(color.fill, 0.18 + 0.28 * st.progress);
+      gfx.fillEllipse(st.x, st.groundY, st.radiusX * 2, st.radiusY * 1.35);
+      gfx.lineStyle(2.5, color.line, 0.92);
+      gfx.strokeEllipse(
+        st.x,
+        st.groundY,
+        st.radiusX * 2 * (1.15 - st.progress * 0.2),
+        st.radiusY * 1.35 * (1.15 - st.progress * 0.2)
+      );
+    }
+    for (const [id, gfx] of Array.from(this.strikes.entries())) {
+      if (!seen.has(id)) {
+        gfx.destroy();
+        this.strikes.delete(id);
+      }
+    }
+  }
+
+  private getStrikeColor(style: TelegraphStrikeStyle): { fill: number; line: number } {
+    if (style === 'cursed_bolt') return { fill: 0x26e0ff, line: 0x9b6bff };
+    if (style === 'blood_drain') return { fill: 0xc90e3a, line: 0xffd066 };
+    if (style === 'molten_drop') return { fill: 0xff4a14, line: 0xffd052 };
+    if (style === 'eclipse_meteor') return { fill: 0x8c14c8, line: 0xffd466 };
+    return { fill: 0xff1e42, line: 0xff5e78 };
+  }
+
+  private replayEvent(ev: NetVfxEvent): void {
+    switch (ev.t) {
+      case 'float':
+        this.hooks.onFloatingText(ev.x, ev.y, ev.text, ev.color, ev.size);
+        break;
+      case 'sparks':
+        this.hooks.onHitSparks(ev.x, ev.y, ev.color, ev.count);
+        break;
+      case 'ring':
+        this.hooks.onRingBurst(ev.x, ev.y, ev.radius, ev.color, ev.dur);
+        break;
+      case 'pillar':
+        this.hooks.onPillar(ev.x, ev.gy, ev.w, ev.inner, ev.outer, ev.dur);
+        break;
+      case 'shock':
+        this.hooks.onShockwave(ev.x, ev.gy, ev.rx, ev.ry, ev.color, ev.dur);
+        break;
+      case 'slash':
+        this.hooks.onSlashVfx(ev.x, ev.gy, ev.z, ev.facing, ev.weaponId, ev.style, ev.classId);
+        break;
+      case 'banner':
+        this.hooks.onBanner(ev.text, ev.color, ev.dur);
+        break;
+      case 'shake':
+        this.scene.cameras.main.shake(ev.dur, ev.inten);
+        break;
+      case 'flash':
+        this.scene.cameras.main.flash(ev.dur, ev.r, ev.g, ev.b, false);
+        break;
+      case 'sfx':
+        this.playSfx(ev.name, ev.arg);
+        break;
+      case 'bgm':
+        soundEngine.playBgm(ev.track as Parameters<typeof soundEngine.playBgm>[0]);
+        break;
+    }
+  }
+
+  private playSfx(name: string, arg?: number): void {
+    switch (name) {
+      case 'hit':
+        soundEngine.playHit(Boolean(arg));
+        break;
+      case 'swing':
+        soundEngine.playSwing(arg ?? 1);
+        break;
+      case 'magic':
+        soundEngine.playMagic();
+        break;
+      case 'heal':
+        soundEngine.playHeal();
+        break;
+      case 'pickup':
+        soundEngine.playPickup();
+        break;
+      case 'mega':
+        soundEngine.playMegaCrash();
+        break;
+      case 'slam':
+        soundEngine.playBossSlam();
+        break;
+      case 'roar':
+        soundEngine.playBossRoar();
+        break;
+      case 'lightning':
+        soundEngine.playLightning();
+        break;
+      case 'holy_water':
+        soundEngine.playHolyWater();
+        break;
+      case 'equip':
+        soundEngine.playWeaponEquip();
+        break;
+      case 'treasure':
+        soundEngine.playTreasureFanfare();
+        break;
+    }
+  }
+
+  public destroy(): void {
+    for (const p of this.players.values()) {
+      p.sprite.destroy();
+      p.shadow.destroy();
+      p.tagText.destroy();
+    }
+    for (const e of this.enemies.values()) {
+      e.sprite.destroy();
+      e.shadow.destroy();
+      e.hpBg.destroy();
+      e.hpTrail.destroy();
+      e.hpFill.destroy();
+    }
+    if (this.boss) {
+      this.boss.sprite.destroy();
+      this.boss.shadow.destroy();
+      this.boss = null;
+    }
+    for (const pr of this.projectiles.values()) {
+      pr.sprite.destroy();
+      pr.shadow.destroy();
+    }
+    for (const pk of this.pickups.values()) {
+      pk.sprite.destroy();
+      pk.shadow.destroy();
+      pk.glow?.destroy();
+    }
+    for (const g of this.firePools.values()) g.destroy();
+    for (const g of this.sanctuaryZones.values()) g.destroy();
+    for (const g of this.strikes.values()) g.destroy();
+    this.players.clear();
+    this.enemies.clear();
+    this.projectiles.clear();
+    this.pickups.clear();
+    this.firePools.clear();
+    this.sanctuaryZones.clear();
+    this.strikes.clear();
+  }
+}

@@ -5,6 +5,7 @@ import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame, hasPortraitTexture } from '../graphics/PortraitUI';
 import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
+import { coopManager } from '../net/CoopManager';
 
 interface ClassEpilogue {
   titleKo: string;
@@ -63,6 +64,7 @@ export class EndingScene extends Phaser.Scene {
   private selectedAction = 0;
   private transitioning = false;
   private actionButtons: EndingActionButton[] = [];
+  private coopUnsubs: Array<() => void> = [];
 
   constructor() {
     super('EndingScene');
@@ -288,6 +290,34 @@ export class EndingScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.refreshButtonVisuals();
+
+    this.coopUnsubs = [];
+    if (coopManager.isGuest()) {
+      this.coopUnsubs.push(
+        coopManager.on('from_host', ({ payload }) => {
+          if (!this.scene.isActive() || this.transitioning) return;
+          if (payload.kind === 'launch_stage') {
+            this.transitioning = true;
+            coopManager.partyCarryovers = payload.partyCarryovers;
+            this.scene.start('Stage1Scene', { stageId: 'stage1', classId: this.resultData.classId });
+          } else if (payload.kind === 'return_title') {
+            this.transitioning = true;
+            coopManager.disconnectToSolo(payload.reason);
+            this.scene.start('TitleScene');
+          }
+        }),
+        coopManager.on('host_left', ({ reason }) => {
+          if (!this.scene.isActive() || this.transitioning) return;
+          this.transitioning = true;
+          coopManager.disconnectNotice = reason;
+          this.scene.start('TitleScene');
+        })
+      );
+    }
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      for (const u of this.coopUnsubs) u();
+      this.coopUnsubs = [];
+    });
   }
 
   private computeFinalRank(): 'S' | 'A' | 'B' | 'C' {
@@ -354,9 +384,13 @@ export class EndingScene extends Phaser.Scene {
   }
 
   private replayFromStart(): void {
-    if (this.transitioning) return;
+    if (this.transitioning || coopManager.isGuest()) return;
     this.transitioning = true;
     soundEngine.playGoChime();
+    if (coopManager.isHost()) {
+      coopManager.partyCarryovers = {};
+      coopManager.broadcastFromHost({ kind: 'launch_stage', stageId: 'stage1', partyCarryovers: {} });
+    }
     this.scene.start('Stage1Scene', { stageId: 'stage1', classId: this.resultData.classId });
   }
 
@@ -364,6 +398,12 @@ export class EndingScene extends Phaser.Scene {
     if (this.transitioning) return;
     this.transitioning = true;
     soundEngine.playMenuTick();
+    if (coopManager.isHost()) {
+      coopManager.broadcastFromHost({ kind: 'return_title', reason: '호스트가 타이틀 화면으로 이동했습니다.' });
+    }
+    if (coopManager.isCoop()) {
+      coopManager.disconnectToSolo();
+    }
     this.scene.start('TitleScene');
   }
 

@@ -7,6 +7,8 @@ import { FieldPickup } from '../entities/PropAndPickup';
 import { PlayerHitboxEvent } from '../entities/Player';
 import { getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
+import { coopManager } from '../net/CoopManager';
+import { WorldSnapshot } from '../net/CoopProtocol';
 
 export interface SecretRoomInitData {
   parentSceneKey: string;
@@ -138,10 +140,14 @@ export class SecretRoomScene extends BaseStageScene {
       .setDepth(4500)
       .setVisible(false);
 
-    // Spawn Ambush Elite Enemies
+    // Spawn Ambush Elite Enemies (Host & Solo only; Guest renders from Host snapshots)
     this.waveActive = true;
     this.arenaMinX = 0;
     this.arenaMaxX = this.scale.width;
+    if (coopManager.isGuest()) {
+      this.pendingSpawns = 0;
+      return;
+    }
     this.pendingSpawns = this.doorDef.enemies.length;
 
     this.doorDef.enemies.forEach((sp, idx) => {
@@ -234,8 +240,11 @@ export class SecretRoomScene extends BaseStageScene {
     this.pickups.push(new FieldPickup(this, 'meat', this.grandChestX + 34, this.grandChestY - 10));
   }
 
-  protected override handlePlayerMeleeHitbox(evt: PlayerHitboxEvent): void {
-    super.handlePlayerMeleeHitbox(evt);
+  protected override handlePlayerMeleeHitbox(
+    evt: PlayerHitboxEvent,
+    actor?: import('./BaseStageScene').PartyMemberState
+  ): void {
+    super.handlePlayerMeleeHitbox(evt, actor);
     if (
       this.chestSpawned &&
       !this.chestOpened &&
@@ -243,6 +252,33 @@ export class SecretRoomScene extends BaseStageScene {
       Math.abs(this.grandChestY - evt.groundY) <= evt.rangeY + 18
     ) {
       this.openGrandChest();
+    }
+  }
+
+  protected override getSecretRoomNetState(): WorldSnapshot['secretRoom'] {
+    return {
+      cleared: this.roomCleared,
+      chestSpawned: this.chestSpawned,
+      chestOpened: this.chestOpened,
+    };
+  }
+
+  protected override applySecretRoomNetState(state: NonNullable<WorldSnapshot['secretRoom']>): void {
+    if (state.cleared && !this.roomCleared) {
+      this.roomCleared = true;
+      this.waveActive = false;
+      this.exitDoorSprite?.setFrame(0);
+      this.exitDoorGlow?.setVisible(true);
+      this.lockBanner?.setVisible(false);
+    }
+    if (state.chestSpawned && !this.chestSpawned) {
+      this.spawnGrandTreasureChest();
+    }
+    if (state.chestOpened && !this.chestOpened) {
+      this.chestOpened = true;
+      this.grandChestSprite?.setFrame(1);
+      this.grandChestPrompt?.setVisible(false);
+      this.grandChestGlow?.setFillStyle(0xffe066, 0.14);
     }
   }
 
@@ -276,16 +312,19 @@ export class SecretRoomScene extends BaseStageScene {
     if (this.secretDoorCooldownMs > 0) {
       this.secretDoorCooldownMs = Math.max(0, this.secretDoorCooldownMs - realDtMs);
     }
-    if (this.exitingRoom || this.stageEnded || !this.player.alive) return false;
+    if (this.exitingRoom || this.stageEnded || coopManager.isGuest()) return false;
 
-    // Auto-open grand chest if the player walks right up to it
-    if (
-      this.chestSpawned &&
-      !this.chestOpened &&
-      Math.abs(this.player.x - this.grandChestX) <= 52 &&
-      Math.abs(this.player.groundY - this.grandChestY) <= 36
-    ) {
-      this.openGrandChest();
+    // Auto-open grand chest if any alive party member walks right up to it
+    if (this.chestSpawned && !this.chestOpened) {
+      const nearChest = this.partyMembers.some(
+        (m) =>
+          m.player.alive &&
+          Math.abs(m.player.x - this.grandChestX) <= 52 &&
+          Math.abs(m.player.groundY - this.grandChestY) <= 36
+      );
+      if (nearChest) {
+        this.openGrandChest();
+      }
     }
 
     if (!this.roomCleared) {
@@ -293,17 +332,30 @@ export class SecretRoomScene extends BaseStageScene {
       return false;
     }
 
-    const nearExit =
-      Math.abs(this.player.x - this.exitDoorX) <= 64 &&
-      this.player.groundY <= 372 &&
-      this.player.z <= 8;
-    this.exitPrompt?.setVisible(nearExit && !this.ringMenu.isOpen());
-
-    if (nearExit && !this.ringMenu.isOpen() && this.secretDoorCooldownMs <= 0) {
-      if (input.upJustPressed || input.ringNextPressed) {
-        this.exitBackToParentStage();
-        return true;
+    let anyNearExit = false;
+    let triggered = false;
+    for (const m of this.partyMembers) {
+      if (!m.player.alive) continue;
+      const isLocal = m.player === this.player;
+      const mInput = isLocal ? input : m.remoteInput;
+      const mRingOpen = isLocal ? this.ringMenu.isOpen() : m.ringOpen;
+      const nearExit =
+        Math.abs(m.player.x - this.exitDoorX) <= 64 &&
+        m.player.groundY <= 372 &&
+        m.player.z <= 8;
+      if (nearExit && !mRingOpen) {
+        anyNearExit = true;
+        if (this.secretDoorCooldownMs <= 0 && (mInput.upJustPressed || mInput.ringNextPressed)) {
+          triggered = true;
+          break;
+        }
       }
+    }
+    this.exitPrompt?.setVisible(anyNearExit);
+
+    if (triggered) {
+      this.exitBackToParentStage();
+      return true;
     }
     return false;
   }
@@ -313,12 +365,24 @@ export class SecretRoomScene extends BaseStageScene {
     this.exitingRoom = true;
     this.secretRoomEntering = true;
     this.exitPrompt?.setVisible(false);
-    this.player.vx = 0;
-    this.player.vy = 0;
+    for (const m of this.partyMembers) {
+      m.player.vx = 0;
+      m.player.vy = 0;
+    }
     soundEngine.playDoorEnter();
 
-    const elapsedSoFar = this.carriedElapsedSeconds + Math.max(0, (this.game.loop.time - this.stageStartTime) / 1000);
+    const elapsedSoFar = this.carriedElapsedSeconds + this.stageElapsedSec;
     const updatedCarryover = this.buildCarryoverState(elapsedSoFar, false);
+
+    if (coopManager.isHost()) {
+      const partyCarryovers = this.buildAllPartyCarryovers(elapsedSoFar, false);
+      coopManager.partyCarryovers = partyCarryovers;
+      coopManager.broadcastFromHost({
+        kind: 'return_secret_room',
+        clearedDoorId: this.doorDef.id,
+        partyCarryovers,
+      });
+    }
 
     this.cameras.main.fadeOut(240, 8, 4, 14);
     this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {

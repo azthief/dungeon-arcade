@@ -56,18 +56,50 @@ export class StageHazard {
     this.dropGfx = scene.add.graphics().setDepth(this.groundY + 26);
   }
 
+  public getNetState(): { state: HazardState; progress: number } {
+    if (this.state === 'telegraph') {
+      return { state: 'telegraph', progress: Phaser.Math.Clamp(1 - this.timerMs / this.telegraphDurationMs, 0, 1) };
+    }
+    if (this.state === 'active') {
+      return { state: 'active', progress: Phaser.Math.Clamp(1 - this.timerMs / this.activeDurationMs, 0, 1) };
+    }
+    return { state: 'idle', progress: 0 };
+  }
+
+  public applyNetVisual(state: HazardState, progress: number, dtSec: number): void {
+    if (!this.active) return;
+    this.animTime += dtSec;
+    this.state = state;
+    if (state === 'telegraph') {
+      this.drawTelegraph(progress);
+    } else if (state === 'active') {
+      this.drawActive(progress);
+    } else {
+      this.drawIdle();
+    }
+  }
+
   public update(
     dtSec: number,
     player: Player,
     onHitPlayer: (damage: number, sourceX: number, knockX: number, launchZ: number) => void
+  ): void {
+    this.updateParty(dtSec, [player], (_target, dmg, sx, kx, lz) => onHitPlayer(dmg, sx, kx, lz));
+  }
+
+  public updateParty(
+    dtSec: number,
+    players: Player[],
+    onHitPlayer: (target: Player, damage: number, sourceX: number, knockX: number, launchZ: number) => void
   ): void {
     if (!this.active) return;
     const dtMs = dtSec * 1000;
     this.animTime += dtSec;
     if (this.hitCooldownMs > 0) this.hitCooldownMs -= dtMs;
 
-    // Only cycle hazards reasonably near the player (saves audio spam & gives fair read)
-    const distToPlayer = Math.abs(player.x - this.x);
+    const alivePlayers = players.filter((p) => p.alive);
+    const distToPlayer =
+      alivePlayers.length > 0 ? Math.min(...alivePlayers.map((p) => Math.abs(p.x - this.x))) : Infinity;
     if (this.state === 'idle' && distToPlayer > 680) {
       this.drawIdle();
       return;
@@ -103,7 +135,7 @@ export class StageHazard {
       const progress = Phaser.Math.Clamp(1 - this.timerMs / this.activeDurationMs, 0, 1);
       this.drawActive(progress);
 
-      // Hit check against player (jump/backhop clears ground traps; slide i-frames evade!)
+      // Hit check against any alive player (jump/backhop clears ground traps; slide i-frames evade!)
       const maxHitZ =
         this.type === 'spike_trap'
           ? 34
@@ -112,15 +144,21 @@ export class StageHazard {
             : this.type === 'lava_geyser'
               ? 64
               : 54;
-      if (
-        this.hitCooldownMs <= 0 &&
-        player.alive &&
-        Math.abs(player.x - this.x) <= this.radiusX - 4 &&
-        Math.abs(player.groundY - this.groundY) <= this.radiusY &&
-        player.z < maxHitZ
-      ) {
-        this.hitCooldownMs = 550;
-        onHitPlayer(this.damage, this.x, 140, 165);
+      if (this.hitCooldownMs <= 0) {
+        let hitAny = false;
+        for (const p of alivePlayers) {
+          if (
+            Math.abs(p.x - this.x) <= this.radiusX - 4 &&
+            Math.abs(p.groundY - this.groundY) <= this.radiusY &&
+            p.z < maxHitZ
+          ) {
+            onHitPlayer(p, this.damage, this.x, 140, 165);
+            hitAny = true;
+          }
+        }
+        if (hitAny) {
+          this.hitCooldownMs = 550;
+        }
       }
 
       if (this.timerMs <= 0) {

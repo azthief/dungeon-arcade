@@ -9,6 +9,7 @@ import {
   ClassId,
   PickupType,
   RegularEnemyType,
+  RingItemId,
   SecretDoorPlacement,
   StageId,
   StageResultData,
@@ -18,9 +19,10 @@ import {
 } from '../types/game';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame } from '../graphics/PortraitUI';
-import { InputManager, InputSnapshot } from '../systems/InputManager';
+import { createEmptyInputSnapshot, InputManager, InputSnapshot } from '../systems/InputManager';
 import { RingMenuUI } from '../systems/RingMenuUI';
-import { Player, PlayerHitboxEvent } from '../entities/Player';
+import { QuickslotBarUI } from '../systems/QuickslotBarUI';
+import { Player, PlayerCallbacks, PlayerHitboxEvent } from '../entities/Player';
 import { Enemy } from '../entities/Enemy';
 import { BossBase, BossCallbacks, TelegraphStrikeStyle } from '../entities/BossBase';
 import { BossMalakor } from '../entities/BossMalakor';
@@ -32,6 +34,16 @@ import { HolyFirePool, Projectile, ProjectileKind, SanctuaryZone } from '../enti
 import { DestructibleProp, FieldPickup } from '../entities/PropAndPickup';
 import { StageHazard } from '../entities/StageHazard';
 import { soundEngine } from '../audio/SoundEngine';
+import { coopManager } from '../net/CoopManager';
+import {
+  GuestActionPacket,
+  GuestInputPacket,
+  HostToGuestPayload,
+  NetPlayerState,
+  NetVfxEvent,
+  WorldSnapshot,
+} from '../net/CoopProtocol';
+import { GuestWorldRenderer } from '../net/GuestWorldRenderer';
 
 interface TelegraphStrikeTask {
   x: number;
@@ -55,6 +67,34 @@ interface SecretDoorNode {
   cleared: boolean;
 }
 
+export interface PartyMemberState {
+  slot: number;
+  name: string;
+  classId: ClassId;
+  player: Player;
+  tagText?: Phaser.GameObjects.Text;
+  score: number;
+  gold: number;
+  kills: number;
+  comboCount: number;
+  maxCombo: number;
+  comboDecayMs: number;
+  hpUpgradesPurchased: number;
+  ownedWeapons: WeaponId[];
+  equippedWeaponId: WeaponId;
+  ringItems: Array<{ id: RingItemId; count: number; maxCount: number }>;
+  ringOpen: boolean;
+  remoteInput: InputSnapshot;
+}
+
+interface PartyHudCardNode {
+  container: Phaser.GameObjects.Container;
+  nameTxt: Phaser.GameObjects.Text;
+  hpFill: Phaser.GameObjects.Rectangle;
+  hpTxt: Phaser.GameObjects.Text;
+  statusTxt: Phaser.GameObjects.Text;
+}
+
 export abstract class BaseStageScene extends Phaser.Scene {
   protected stageDef!: StageDefinition;
   protected classId: ClassId = 'paladin';
@@ -63,6 +103,24 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected inputMgr!: InputManager;
   protected player!: Player;
   protected ringMenu!: RingMenuUI;
+  protected quickslotBar!: QuickslotBarUI;
+
+  // Online Co-op state (Solo mode uses only slot 0 in partyMembers; Host simulates all; Guest renders snapshots)
+  protected partyMembers: PartyMemberState[] = [];
+  protected guestRenderer: GuestWorldRenderer | null = null;
+  protected coopUnsubs: Array<() => void> = [];
+  protected pendingNetEvents: NetVfxEvent[] = [];
+  protected netIdMap = new WeakMap<object, number>();
+  protected nextNetId = 1;
+  protected snapshotSendAccumMs = 0;
+  protected snapshotTick = 0;
+  protected guestInputSendAccumMs = 0;
+  protected guestInputSeq = 0;
+  protected pendingGuestInput: GuestInputPacket | null = null;
+  protected latestGuestSnapshot: WorldSnapshot | null = null;
+  protected partyHudCards: PartyHudCardNode[] = [];
+  protected coopRoomBadge?: Phaser.GameObjects.Text;
+  protected stageElapsedSec = 0;
 
   protected enemies: Enemy[] = [];
   protected dyingEnemies: Enemy[] = [];
@@ -158,8 +216,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (data?.stageId && STAGE_DEFS[data.stageId]) {
       this.stageDef = STAGE_DEFS[data.stageId];
     }
-    this.incomingCarryover = data?.carryover;
-    this.classId = data?.carryover?.classId ?? data?.classId ?? 'paladin';
+    if (coopManager.isCoop()) {
+      const myCarry = coopManager.partyCarryovers[coopManager.mySlot] ?? data?.carryover;
+      this.incomingCarryover = myCarry;
+      this.classId = coopManager.getMyMember()?.classId ?? myCarry?.classId ?? data?.classId ?? 'paladin';
+    } else {
+      this.incomingCarryover = data?.carryover;
+      this.classId = data?.carryover?.classId ?? data?.classId ?? 'paladin';
+    }
   }
 
   public create(): void {
@@ -180,6 +244,18 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.strikeTasks = [];
     this.torchSprites = [];
     this.secretDoors = [];
+    this.partyMembers = [];
+    this.partyHudCards = [];
+    this.pendingNetEvents = [];
+    this.netIdMap = new WeakMap<object, number>();
+    this.nextNetId = 1;
+    this.snapshotSendAccumMs = 0;
+    this.snapshotTick = 0;
+    this.guestInputSendAccumMs = 0;
+    this.guestInputSeq = 0;
+    this.pendingGuestInput = null;
+    this.latestGuestSnapshot = null;
+    this.stageElapsedSec = 0;
     this.secretDoorCooldownMs = 0;
     this.secretRoomEntering = false;
     this.currentWaveIdx = 0;
@@ -243,32 +319,15 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.buildEnvironment();
     this.buildStageEntities();
 
-    this.player = new Player(this, classDef, this.isSecretRoomScene ? 175 : 140, 410, {
-      onMeleeHitbox: (evt) => this.handlePlayerMeleeHitbox(evt),
-      onFireSilverBolt: (x, gy, z, facing, dmg, vy = 0, vz = 0) =>
-        this.spawnPlayerProjectile('silver_bolt', x, gy, z, facing * 540, vz, dmg, true, vy, this.player.classDef.undeadBonus),
-      onFireHolyOrb: (x, gy, z, facing, dmg) => {
-        soundEngine.playMagic();
-        this.spawnPlayerProjectile('holy_orb', x, gy, z, facing * 410, 0, dmg, true, 0, this.player.classDef.undeadBonus);
-      },
-      onClassSpecial: (p) => this.executeClassSpecial(p),
-      onMegaCrash: (p, hpCost) => this.executeMegaCrash(p, hpCost),
-      onMegaCrashLowHp: (p) => this.handleMegaCrashLowHp(p),
-      onParryCounter: (p, isJustGuard) => this.handleParryCounter(p, isJustGuard),
-      onPaladinFinisherPillar: (p) => this.handlePaladinFinisherPillar(p),
-      onPaladinDiveLand: (p) => this.handlePaladinDiveLand(p),
-      onMercenaryEarthShatter: (p) => this.handleMercenaryEarthShatter(p),
-      onMercenaryWhirlwindTick: (p) => this.handleMercenaryWhirlwindTick(p),
-      onWitchHunterAirStep: (p) => this.handleWitchHunterAirStep(p),
-      onClericJumpLand: (p) => this.handleClericJumpLand(p),
-      onSlideDust: (x, gy, dir) => this.spawnSlideDust(x, gy, dir),
-      onBackhopBurst: (x, gy, z, facing) => this.spawnBackhopBurst(x, gy, z, facing),
-      onBackhopAfterimage: (x, y, flipX, tex, frame, tint) => this.spawnAfterimage(x, y, flipX, tex, frame, tint),
-      onStunStrikeStart: (p) => this.handleStunStrikeStart(p),
-      onRisingLauncherStart: (p) => this.handleRisingLauncherStart(p),
-      onWeaponSlashVfx: (x, gy, z, facing, weaponId, style) =>
-        this.spawnWeaponSlashVfx(x, gy, z, facing, weaponId, style),
-    });
+    const startX = this.isSecretRoomScene ? 175 : 140;
+    let localMemberRef: PartyMemberState | undefined;
+    this.player = new Player(
+      this,
+      classDef,
+      startX,
+      410,
+      this.createPlayerCallbacks(() => localMemberRef)
+    );
 
     this.player.equipWeapon(this.equippedWeaponId);
     carry?.unlockedSkills?.forEach((sk) => this.player.unlockSkill(sk));
@@ -291,9 +350,407 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
     this.ringMenu = new RingMenuUI(this, slots, this.ownedWeapons, this.equippedWeaponId, this.classId);
 
+    const localSlot = coopManager.isCoop() ? coopManager.mySlot : 0;
+    const localName = coopManager.isCoop() ? coopManager.getMyMember()?.name ?? `P${localSlot + 1}` : 'P1';
+    localMemberRef = {
+      slot: localSlot,
+      name: localName,
+      classId: this.classId,
+      player: this.player,
+      score: this.score,
+      gold: this.gold,
+      kills: this.kills,
+      comboCount: 0,
+      maxCombo: this.maxCombo,
+      comboDecayMs: 0,
+      hpUpgradesPurchased: this.hpUpgradesPurchased,
+      ownedWeapons: [...this.ownedWeapons],
+      equippedWeaponId: this.equippedWeaponId,
+      ringItems: slots.map((s) => ({ id: s.id as RingItemId, count: s.count, maxCount: s.maxCount })),
+      ringOpen: false,
+      remoteInput: createEmptyInputSnapshot(0),
+    };
+
+    if (coopManager.isHost()) {
+      localMemberRef.tagText = this.createPlayerOverheadTag(0, true, classDef.accentHex);
+      this.partyMembers.push(localMemberRef);
+
+      const members = coopManager.getMembers().filter((m) => m.slot !== coopManager.mySlot);
+      members.forEach((m, idx) => {
+        const mCarry = coopManager.partyCarryovers[m.slot];
+        const mCls = CLASS_MAP[m.classId] ?? CLASS_MAP.mercenary;
+        const spawnX = Math.max(48, startX - 32 * (idx + 1));
+        const spawnY = Phaser.Math.Clamp(385 + (idx % 3) * 32, 330, 468);
+        const mOwned: WeaponId[] = mCarry?.ownedWeapons?.length
+          ? Array.from(new Set<WeaponId>(['iron_default', ...mCarry.ownedWeapons]))
+          : ['iron_default'];
+        const mEquipped: WeaponId =
+          mCarry?.equippedWeaponId && mOwned.includes(mCarry.equippedWeaponId)
+            ? mCarry.equippedWeaponId
+            : 'iron_default';
+        const mSlots = createInitialRingSlots(mCls);
+        if (mCarry) {
+          for (const sv of mCarry.ringSlots) {
+            const sl = mSlots.find((it) => it.id === sv.id);
+            if (sl) sl.count = Phaser.Math.Clamp(sv.count, 0, sl.maxCount);
+          }
+        }
+        let remoteRef: PartyMemberState | undefined;
+        const p = new Player(this, mCls, spawnX, spawnY, this.createPlayerCallbacks(() => remoteRef));
+        p.equipWeapon(mEquipped);
+        mCarry?.unlockedSkills?.forEach((sk) => p.unlockSkill(sk));
+        if (mCarry) {
+          p.maxHp = Math.max(mCls.stats.hp, mCarry.maxHp);
+          p.hp = Phaser.Math.Clamp(mCarry.hp, 1, p.maxHp);
+          p.trailHp = p.hp;
+        }
+        remoteRef = {
+          slot: m.slot,
+          name: m.name,
+          classId: m.classId,
+          player: p,
+          tagText: this.createPlayerOverheadTag(m.slot, false, mCls.accentHex),
+          score: mCarry?.score ?? 0,
+          gold: mCarry?.gold ?? 0,
+          kills: mCarry?.kills ?? 0,
+          comboCount: 0,
+          maxCombo: mCarry?.maxCombo ?? 0,
+          comboDecayMs: 0,
+          hpUpgradesPurchased: mCarry?.hpUpgradesPurchased ?? 0,
+          ownedWeapons: mOwned,
+          equippedWeaponId: mEquipped,
+          ringItems: mSlots.map((s) => ({ id: s.id as RingItemId, count: s.count, maxCount: s.maxCount })),
+          ringOpen: false,
+          remoteInput: createEmptyInputSnapshot(0),
+        };
+        this.partyMembers.push(remoteRef);
+      });
+    } else {
+      this.partyMembers.push(localMemberRef);
+    }
+
+    if (coopManager.isGuest()) {
+      // Guest renders all heroes from authoritative Host snapshots via GuestWorldRenderer
+      this.player.sprite.setVisible(false);
+      this.player.shadow.setVisible(false);
+      this.guestRenderer = new GuestWorldRenderer(this, {
+        onFloatingText: (x, y, txt, col, sz) => this.spawnFloatingTextLocal(x, y, txt, col, sz),
+        onHitSparks: (x, y, col, cnt) => this.spawnHitSparksLocal(x, y, col, cnt),
+        onRingBurst: (x, y, r, col, dur) => this.drawRingBurstVfxLocal(x, y, r, col, dur),
+        onPillar: (x, gy, w, inner, outer, dur) => this.drawPillarVfxLocal(x, gy, w, inner, outer, dur),
+        onShockwave: (x, gy, rx, ry, col, dur) => this.drawGroundShockwaveEllipseVfxLocal(x, gy, rx, ry, col, dur),
+        onSlashVfx: (x, gy, z, facing, wid, style, cid) =>
+          this.spawnWeaponSlashVfxLocal(x, gy, z, facing, wid, style, cid),
+        onBanner: (txt, col, dur) => this.showBannerLocal(txt, col, dur),
+      });
+    }
+
+    this.setupCoopNetworking();
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanupCoopNetworking());
+    this.events.once(Phaser.Scenes.Events.DESTROY, () => this.cleanupCoopNetworking());
+
     // ==================== ARCADE HUD ====================
     this.buildHud();
     this.onStageIntro();
+  }
+
+  protected createPlayerOverheadTag(slot: number, isMe: boolean, accentHex: string): Phaser.GameObjects.Text {
+    const base = slot === 0 ? 'P1 ★' : `P${slot + 1}`;
+    return this.add
+      .text(0, 0, isMe ? `${base} (나)` : base, {
+        fontSize: '10.5px',
+        fontStyle: 'bold',
+        color: isMe ? '#ffe66d' : accentHex,
+        stroke: '#12060e',
+        strokeThickness: 3,
+        backgroundColor: 'rgba(14, 7, 18, 0.65)',
+        padding: { x: 4, y: 1 },
+      })
+      .setOrigin(0.5)
+      .setDepth(3500);
+  }
+
+  protected createPlayerCallbacks(getMember: () => PartyMemberState | undefined): PlayerCallbacks {
+    return {
+      onMeleeHitbox: (evt) => this.handlePlayerMeleeHitbox(evt, getMember()),
+      onFireSilverBolt: (x, gy, z, facing, dmg, vy = 0, vz = 0) => {
+        const m = getMember();
+        const bonus = m ? m.player.classDef.undeadBonus : this.player.classDef.undeadBonus;
+        this.spawnPlayerProjectile('silver_bolt', x, gy, z, facing * 540, vz, dmg, true, vy, bonus);
+      },
+      onFireHolyOrb: (x, gy, z, facing, dmg) => {
+        const m = getMember();
+        const bonus = m ? m.player.classDef.undeadBonus : this.player.classDef.undeadBonus;
+        soundEngine.playMagic();
+        this.queueNetEvent({ t: 'sfx', name: 'magic' });
+        this.spawnPlayerProjectile('holy_orb', x, gy, z, facing * 410, 0, dmg, true, 0, bonus);
+      },
+      onClassSpecial: (p) => this.executeClassSpecial(p),
+      onMegaCrash: (p, hpCost) => this.executeMegaCrash(p, hpCost),
+      onMegaCrashLowHp: (p) => this.handleMegaCrashLowHp(p),
+      onParryCounter: (p, isJustGuard) => this.handleParryCounter(p, isJustGuard),
+      onPaladinFinisherPillar: (p) => this.handlePaladinFinisherPillar(p),
+      onPaladinDiveLand: (p) => this.handlePaladinDiveLand(p),
+      onMercenaryEarthShatter: (p) => this.handleMercenaryEarthShatter(p),
+      onMercenaryWhirlwindTick: (p) => this.handleMercenaryWhirlwindTick(p),
+      onWitchHunterAirStep: (p) => this.handleWitchHunterAirStep(p),
+      onClericJumpLand: (p) => this.handleClericJumpLand(p),
+      onSlideDust: (x, gy, dir) => this.spawnSlideDust(x, gy, dir),
+      onBackhopBurst: (x, gy, z, facing) => this.spawnBackhopBurst(x, gy, z, facing),
+      onBackhopAfterimage: (x, y, flipX, tex, frame, tint) => this.spawnAfterimage(x, y, flipX, tex, frame, tint),
+      onStunStrikeStart: (p) => this.handleStunStrikeStart(p),
+      onRisingLauncherStart: (p) => this.handleRisingLauncherStart(p),
+      onWeaponSlashVfx: (x, gy, z, facing, weaponId, style) =>
+        this.spawnWeaponSlashVfx(x, gy, z, facing, weaponId, style, getMember()?.classId ?? this.classId),
+    };
+  }
+
+  protected getNetId(obj: object): number {
+    let id = this.netIdMap.get(obj);
+    if (id === undefined) {
+      id = this.nextNetId++;
+      this.netIdMap.set(obj, id);
+    }
+    return id;
+  }
+
+  protected queueNetEvent(ev: NetVfxEvent): void {
+    if (!coopManager.isHost()) return;
+    if (this.pendingNetEvents.length < 48) {
+      this.pendingNetEvents.push(ev);
+    }
+  }
+
+  protected getLocalPartyMember(): PartyMemberState {
+    return this.partyMembers.find((m) => m.slot === (coopManager.isCoop() ? coopManager.mySlot : 0)) ?? this.partyMembers[0];
+  }
+
+  protected getAlivePartyMembers(): PartyMemberState[] {
+    return this.partyMembers.filter((m) => m.player.alive);
+  }
+
+  protected getNearestAlivePlayer(x: number, groundY: number): Player {
+    const alive = this.getAlivePartyMembers();
+    if (alive.length === 0) return this.player;
+    let best = alive[0].player;
+    let bestD = Math.hypot(best.x - x, best.groundY - groundY);
+    for (let i = 1; i < alive.length; i++) {
+      const p = alive[i].player;
+      const d = Math.hypot(p.x - x, p.groundY - groundY);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  protected getPartyMemberByPlayer(p: Player): PartyMemberState | undefined {
+    return this.partyMembers.find((m) => m.player === p);
+  }
+
+  protected setupCoopNetworking(): void {
+    this.cleanupCoopNetworking();
+    if (!coopManager.isCoop()) return;
+
+    if (coopManager.isHost()) {
+      this.coopUnsubs.push(
+        coopManager.on('from_guest', ({ fromSlot, payload }) => {
+          if (!this.scene.isActive()) return;
+          const member = this.partyMembers.find((m) => m.slot === fromSlot);
+          if (!member) return;
+          if (payload.kind === 'input') {
+            this.applyRemoteInputPacket(member, payload);
+          } else if (payload.kind === 'action') {
+            this.applyRemoteActionPacket(member, payload);
+          }
+        }),
+        coopManager.on('member_left', ({ slot }) => {
+          if (!this.scene.isActive()) return;
+          this.handleGuestDisconnected(slot);
+        })
+      );
+    } else if (coopManager.isGuest()) {
+      this.coopUnsubs.push(
+        coopManager.on('from_host', ({ payload }) => {
+          if (!this.scene.isActive()) return;
+          this.handleHostPayload(payload);
+        }),
+        coopManager.on('host_left', ({ reason }) => {
+          if (!this.scene.isActive()) return;
+          this.handleHostDisconnected(reason);
+        })
+      );
+    }
+  }
+
+  protected cleanupCoopNetworking(): void {
+    for (const u of this.coopUnsubs) u();
+    this.coopUnsubs = [];
+    if (this.guestRenderer) {
+      this.guestRenderer.destroy();
+      this.guestRenderer = null;
+    }
+    for (const m of this.partyMembers) {
+      m.tagText?.destroy();
+      m.tagText = undefined;
+    }
+  }
+
+  protected applyRemoteInputPacket(member: PartyMemberState, pkt: GuestInputPacket): void {
+    const inp = member.remoteInput;
+    inp.nowMs = this.game.loop.time;
+    inp.moveX = pkt.moveX;
+    inp.moveY = pkt.moveY;
+    inp.attackHeld = pkt.attackHeld;
+    inp.guardHeld = pkt.guardHeld;
+    member.ringOpen = pkt.ringOpen;
+    // OR edge-triggered presses so no input is lost between network ticks
+    inp.upJustPressed = inp.upJustPressed || pkt.upJustPressed;
+    inp.attackPressed = inp.attackPressed || pkt.attackPressed;
+    inp.jumpPressed = inp.jumpPressed || pkt.jumpPressed;
+    inp.guardPressed = inp.guardPressed || pkt.guardPressed;
+    inp.specialPressed = inp.specialPressed || pkt.specialPressed;
+    if (pkt.specialCommandDir !== 0) inp.specialCommandDir = pkt.specialCommandDir;
+    if (pkt.stunStrikeDir !== 0) inp.stunStrikeDir = pkt.stunStrikeDir;
+    inp.risingLauncherPressed = inp.risingLauncherPressed || pkt.risingLauncherPressed;
+    inp.megaCrashPressed = inp.megaCrashPressed || pkt.megaCrashPressed;
+    if (pkt.dashTriggerDir !== 0) inp.dashTriggerDir = pkt.dashTriggerDir;
+    if (pkt.slideTriggerDir !== 0) inp.slideTriggerDir = pkt.slideTriggerDir;
+    inp.slideShortcutPressed = inp.slideShortcutPressed || pkt.slideShortcutPressed;
+    inp.ringNextPressed = inp.ringNextPressed || pkt.ringNextPressed;
+  }
+
+  protected clearRemoteInputEdges(member: PartyMemberState): void {
+    const inp = member.remoteInput;
+    inp.upJustPressed = false;
+    inp.attackPressed = false;
+    inp.jumpPressed = false;
+    inp.guardPressed = false;
+    inp.specialPressed = false;
+    inp.specialCommandDir = 0;
+    inp.stunStrikeDir = 0;
+    inp.risingLauncherPressed = false;
+    inp.megaCrashPressed = false;
+    inp.dashTriggerDir = 0;
+    inp.slideTriggerDir = 0;
+    inp.slideShortcutPressed = false;
+    inp.ringNextPressed = false;
+  }
+
+  protected applyRemoteActionPacket(member: PartyMemberState, pkt: GuestActionPacket): void {
+    if (this.stageEnded || !member.player.alive) return;
+    if (pkt.action === 'use_item' && pkt.itemId) {
+      const slot = member.ringItems.find((s) => s.id === pkt.itemId);
+      if (slot && slot.count > 0) {
+        slot.count--;
+        this.executeRingItem(pkt.itemId, member);
+      }
+    } else if (pkt.action === 'equip_weapon' && pkt.weaponId) {
+      if (member.ownedWeapons.includes(pkt.weaponId)) {
+        this.equipWeapon(pkt.weaponId, true, member);
+      }
+    } else if (pkt.action === 'cycle_weapon') {
+      if (member.ownedWeapons.length > 1) {
+        const curIdx = member.ownedWeapons.indexOf(member.equippedWeaponId);
+        const nextW = member.ownedWeapons[(curIdx + 1) % member.ownedWeapons.length];
+        this.equipWeapon(nextW, true, member);
+      }
+    }
+  }
+
+  protected handleGuestDisconnected(slot: number): void {
+    const idx = this.partyMembers.findIndex((m) => m.slot === slot);
+    if (idx < 0) return;
+    const [removed] = this.partyMembers.splice(idx, 1);
+    removed.tagText?.destroy();
+    removed.player.destroy();
+    this.showBanner(`P${slot + 1} (${removed.name}) 님이 퇴장했습니다. 남은 인원으로 계속 진행합니다.`, '#ffb870', 2400);
+    if (this.getAlivePartyMembers().length === 0 && !this.stageEnded) {
+      this.finishStage(false);
+    }
+  }
+
+  protected handleHostDisconnected(reason: string): void {
+    coopManager.disconnectNotice = reason;
+    // If we are inside SecretRoomScene, stop paused parent scene cleanly too
+    for (const s of this.scene.manager.getScenes(false)) {
+      if (s !== this && this.scene.isPaused(s.scene.key)) {
+        this.scene.stop(s.scene.key);
+      }
+    }
+    this.scene.start('TitleScene');
+  }
+
+  protected handleHostPayload(payload: HostToGuestPayload): void {
+    if (payload.kind === 'snapshot') {
+      if (payload.isSecretRoom !== this.isSecretRoomScene) return;
+      this.latestGuestSnapshot = payload;
+      this.applyGuestSnapshot(payload);
+    } else if (payload.kind === 'enter_secret_room') {
+      if (this.isSecretRoomScene || this.secretRoomEntering) return;
+      this.secretRoomEntering = true;
+      coopManager.partyCarryovers = payload.partyCarryovers;
+      if (this.ringMenu.isOpen()) this.ringMenu.closeMenu();
+      this.scene.setVisible(false);
+      this.scene.pause(this.scene.key);
+      this.scene.launch('SecretRoomScene', {
+        parentSceneKey: this.scene.key,
+        stageId: payload.stageId,
+        doorDef: payload.doorDef,
+        carryover: payload.partyCarryovers[coopManager.mySlot] ?? this.incomingCarryover,
+      });
+    } else if (payload.kind === 'return_secret_room') {
+      if (!this.isSecretRoomScene) return;
+      coopManager.partyCarryovers = payload.partyCarryovers;
+      const myCarry = payload.partyCarryovers[coopManager.mySlot];
+      const parentKey = (this as unknown as { parentSceneKey?: string }).parentSceneKey ?? 'Stage1Scene';
+      const parent = this.scene.get(parentKey) as BaseStageScene | null;
+      this.scene.stop('SecretRoomScene');
+      if (parent && myCarry) {
+        parent.returnFromSecretRoom(myCarry, payload.clearedDoorId);
+      }
+    } else if (payload.kind === 'stage_result') {
+      if (this.resultTransitionStarted) return;
+      this.resultTransitionStarted = true;
+      coopManager.partyCarryovers = payload.partyCarryovers;
+      const myCarry = payload.partyCarryovers[coopManager.mySlot];
+      const mergedResult: StageResultData = {
+        ...payload.result,
+        classId: this.classId,
+        gold: myCarry?.gold ?? this.gold,
+        carryover: myCarry ?? payload.result.carryover,
+      };
+      if (this.isSecretRoomScene) {
+        const parentKey = (this as unknown as { parentSceneKey?: string }).parentSceneKey;
+        if (parentKey && this.scene.isPaused(parentKey)) {
+          this.scene.stop(parentKey);
+        }
+      }
+      if (payload.isEnding) {
+        this.scene.start('EndingScene', mergedResult);
+      } else {
+        this.scene.start('ResultScene', mergedResult);
+      }
+    } else if (payload.kind === 'open_shop') {
+      coopManager.partyCarryovers = payload.partyCarryovers;
+      this.scene.start('StageTransitionScene', {
+        carryover: payload.partyCarryovers[coopManager.mySlot],
+        nextDestination: payload.nextDestination,
+        fromStageId: payload.fromStageId,
+      });
+    } else if (payload.kind === 'launch_stage') {
+      coopManager.partyCarryovers = payload.partyCarryovers;
+      const def = STAGE_DEFS[payload.stageId] ?? STAGE_DEFS.stage1;
+      this.scene.start(def.sceneKey, {
+        stageId: def.id,
+        classId: this.classId,
+        carryover: payload.partyCarryovers[coopManager.mySlot],
+      });
+    } else if (payload.kind === 'return_title') {
+      coopManager.disconnectToSolo(payload.reason);
+      this.scene.start('TitleScene');
+    }
   }
 
   protected buildEnvironment(): void {
@@ -704,6 +1161,49 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(6001);
 
+    // Number-Key Quickslot Bar (Keys 1-4 tools + Key 5 weapon cycle) placed right below Score/Gold panel
+    this.quickslotBar = new QuickslotBarUI(this, centerHudX, 70, {
+      onQuickItem: (itemId) => this.triggerQuickItem(itemId),
+      onCycleWeapon: () => this.triggerCycleWeapon(),
+    });
+
+    // Co-op Room Code Badge & Teammate Party HUD Strip (P1~P4)
+    if (coopManager.isCoop()) {
+      const roleTag = coopManager.isHost() ? 'HOST' : 'GUEST';
+      this.coopRoomBadge = this.add
+        .text(width - 14, 78, `CO-OP [${coopManager.getRoomCode()}] · P${coopManager.mySlot + 1} ${roleTag}`, {
+          fontSize: '10.5px',
+          fontStyle: 'bold',
+          color: '#8cf2ff',
+          backgroundColor: '#102030',
+          padding: { x: 6, y: 3 },
+        })
+        .setOrigin(1, 0)
+        .setScrollFactor(0)
+        .setDepth(6005);
+
+      // Up to 3 teammate compact cards below top-left Hero Panel (y = 114..150, well clear of arena & footer)
+      const cardW = 112;
+      const cardH = 36;
+      const gap = 4;
+      for (let i = 0; i < 3; i++) {
+        const cx = 12 + i * (cardW + gap);
+        const cy = 114;
+        const bg = this.add.rectangle(0, 0, cardW, cardH, 0x120818, 0.88).setOrigin(0, 0).setStrokeStyle(1, 0x6b3d54);
+        const nameTxt = this.add.text(5, 3, '', { fontSize: '9.5px', fontStyle: 'bold', color: '#ffe8b8' });
+        const statusTxt = this.add.text(cardW - 5, 3, '', { fontSize: '8.5px', fontStyle: 'bold', color: '#7effa8' }).setOrigin(1, 0);
+        const hpBg = this.add.rectangle(5, 19, cardW - 10, 7, 0x2a1019).setOrigin(0, 0);
+        const hpFill = this.add.rectangle(5, 19, cardW - 10, 7, 0xe03448).setOrigin(0, 0);
+        const hpTxt = this.add.text(cardW - 5, 27, '', { fontSize: '8px', color: '#e6d4de' }).setOrigin(1, 0);
+        const container = this.add
+          .container(cx, cy, [bg, nameTxt, statusTxt, hpBg, hpFill, hpTxt])
+          .setScrollFactor(0)
+          .setDepth(6002)
+          .setVisible(false);
+        this.partyHudCards.push({ container, nameTxt, hpFill, hpTxt, statusTxt });
+      }
+    }
+
     // Top-right Badges
     this.crtBadge = this.add
       .text(width - 14, 12, '', {
@@ -748,14 +1248,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     const hintStun = getClassSkill(cls.id, 'stun_strike');
     const hintLaunch = getClassSkill(cls.id, 'rising_launcher');
-    // Compact in-game action hint bar at very bottom
+    // Compact in-game action hint bar at very bottom (positioned above #arcade-footer)
     this.add
       .text(
         width / 2,
-        height - 12,
-        `숨겨진 문: [↑/E]  |  ${hintStun.shortTagKo}: 앞+공격홀드/→→+공격  |  ${hintLaunch.shortTagKo}: ↓→↑+공격  |  링 메뉴(무기교체): [Tab/Q/E]  |  도움말 [H]`,
+        height - 18,
+        `퀵슬롯: [1]단검 [2]성수 [3]물약 [4]마법 [5]무기  |  숨겨진 문: [↑/E]  |  ${hintStun.shortTagKo}/${hintLaunch.shortTagKo}  |  링: [Tab/Q/E]  |  [H]`,
         {
-          fontSize: '9.6px',
+          fontSize: '9.5px',
           color: '#e5cdb8',
           backgroundColor: 'rgba(14, 7, 16, 0.78)',
           padding: { x: 10, y: 2 },
@@ -793,7 +1293,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
           `• 메가 크래시 (${cls.megaCrashNameKo}) : 공격 + 점프 동시 입력 (HP ${megaCost} 소모, 피격 중 탈출 가능)`,
           `• [상점 비급] ${stunSkill.nameKo} : ${stunSkill.commandKo}  —  ${stunSkill.helpDescKo}`,
           `• [상점 비급] ${launchSkill.nameKo} : ${launchSkill.commandKo}  —  ${launchSkill.helpDescKo}`,
-          '• 링 메뉴 & 주무기 교체 : [Tab/Q/E] → [←/→] 회전 → [J/Z/Enter] 사용·장착 / [Esc] 닫기',
+          '• 숫자 퀵슬롯 (즉시 사용) : [1] 단검  [2] 성수병  [3] 치유 물약  [4] 마법 스크롤  [5] 무기 순환 교체',
+          '• 링 메뉴 & 주무기 교체 : [Tab/Q/E] → [←/→] 회전 → [J/Z/Enter] 사용·장착 / [Esc] 닫기 (협동 중 비정지)',
           '• 숨겨진 방 입장 : 벽면의 빛나는 고딕 비밀 문 앞에서 [↑] 또는 [E] (비전투 시)',
           '• 가드 / 저스트 반격 : L / C   |   CRT : F2   |   음소거 : M',
         ].join('\n'),
@@ -932,7 +1433,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.refreshHud();
   }
 
-  protected showBanner(text: string, color = '#ffe29c', durationMs = 2000): void {
+  protected showBannerLocal(text: string, color = '#ffe29c', durationMs = 2000): void {
     this.waveBannerText.setText(text).setColor(color).setVisible(true).setAlpha(1);
     this.tweens.killTweensOf(this.waveBannerText);
     this.time.delayedCall(durationMs, () => {
@@ -945,6 +1446,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
         });
       }
     });
+  }
+
+  protected showBanner(text: string, color = '#ffe29c', durationMs = 2000): void {
+    this.showBannerLocal(text, color, durationMs);
+    this.queueNetEvent({ t: 'banner', text, color, dur: durationMs });
   }
 
   protected showGoBanner(show: boolean): void {
@@ -1021,6 +1527,86 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.armedItemText.setText(`링 메뉴 [Tab/Q/E]: ${sel.nameKo} ×${sel.count}`);
     }
 
+    if (this.quickslotBar) {
+      this.quickslotBar.sync(this.ringMenu.getItemSlots(), this.equippedWeaponId, this.ownedWeapons.length);
+    }
+
+    // Refresh Co-op Teammate Party HUD cards
+    if (coopManager.isCoop() && this.partyHudCards.length > 0) {
+      const teammates: Array<{
+        slot: number;
+        name: string;
+        classId: ClassId;
+        hp: number;
+        maxHp: number;
+        alive: boolean;
+        ringOpen: boolean;
+      }> = [];
+
+      if (coopManager.isHost()) {
+        for (const m of this.partyMembers) {
+          if (m.slot === coopManager.mySlot) continue;
+          teammates.push({
+            slot: m.slot,
+            name: m.name,
+            classId: m.classId,
+            hp: m.player.hp,
+            maxHp: m.player.maxHp,
+            alive: m.player.alive,
+            ringOpen: m.ringOpen,
+          });
+        }
+      } else if (this.latestGuestSnapshot) {
+        for (const ps of this.latestGuestSnapshot.players) {
+          if (ps.slot === coopManager.mySlot) continue;
+          teammates.push({
+            slot: ps.slot,
+            name: ps.name,
+            classId: ps.classId,
+            hp: ps.hp,
+            maxHp: ps.maxHp,
+            alive: ps.alive,
+            ringOpen: ps.ringOpen,
+          });
+        }
+      }
+
+      this.partyHudCards.forEach((card, i) => {
+        const tm = teammates[i];
+        if (!tm) {
+          card.container.setVisible(false);
+          return;
+        }
+        card.container.setVisible(true);
+        const cls = CLASS_MAP[tm.classId] ?? CLASS_MAP.paladin;
+        const pTag = tm.slot === 0 ? 'P1★' : `P${tm.slot + 1}`;
+        card.nameTxt.setText(`${pTag} ${cls.nameKo}`).setColor(cls.accentHex);
+        const ratio = Phaser.Math.Clamp(tm.hp / Math.max(1, tm.maxHp), 0, 1);
+        card.hpFill.setDisplaySize(Math.round(102 * ratio), 7).setFillStyle(tm.alive ? 0x4de088 : 0x6b3a4a);
+        card.hpTxt.setText(`${tm.hp}/${tm.maxHp}`);
+        card.statusTxt
+          .setText(!tm.alive ? 'DOWN' : tm.ringOpen ? 'RING' : 'OK')
+          .setColor(!tm.alive ? '#ff5c72' : tm.ringOpen ? '#ffe066' : '#8cffb8');
+      });
+    }
+
+    if (coopManager.isGuest()) {
+      const gBoss = this.latestGuestSnapshot?.boss ?? null;
+      if (gBoss && gBoss.alive) {
+        this.bossHudContainer.setVisible(true).setAlpha(1);
+        const bRatio = Phaser.Math.Clamp(gBoss.hp / Math.max(1, gBoss.maxHp), 0, 1);
+        const bTrailRatio = Phaser.Math.Clamp(Math.max(gBoss.trailHp, gBoss.hp) / Math.max(1, gBoss.maxHp), 0, 1);
+        this.bossHpTrail.setScale(bTrailRatio, 1).setVisible(bTrailRatio > 0.001);
+        this.bossHpFill.setScale(bRatio, 1).setVisible(bRatio > 0.001);
+        this.bossPhaseText
+          .setText(`PHASE ${gBoss.phase}`)
+          .setColor(gBoss.phase === 3 ? '#ff5470' : gBoss.phase === 2 ? '#ffd066' : '#ffb057');
+      } else {
+        this.bossHudContainer.setVisible(false);
+      }
+      return;
+    }
+
     if (this.boss && (this.boss.alive || this.boss.hasActiveDamageTrail() || this.bossHudFadeOut || this.bossHudShown)) {
       this.bossHudContainer.setVisible(true);
       const bRatio = Phaser.Math.Clamp(this.boss.hp / Math.max(1, this.boss.maxHp), 0, 1);
@@ -1064,7 +1650,54 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   // ==================== COMBAT & VFX ====================
 
-  protected spawnFloatingText(x: number, y: number, text: string, color = '#ffffff', size = '16px'): void {
+  protected triggerQuickItem(itemId: RingItemId): void {
+    if (this.stageEnded || this.secretRoomEntering || !this.player.alive) return;
+    const keyMap: Record<RingItemId, 1 | 2 | 3 | 4> = {
+      dagger: 1,
+      holy_water: 2,
+      potion: 3,
+      magic_scroll: 4,
+    };
+    const keyNum = keyMap[itemId];
+
+    if (coopManager.isGuest()) {
+      if (this.ringMenu.getItemCount(itemId) <= 0) {
+        soundEngine.playGuard(false);
+        this.spawnFloatingTextLocal(this.player.x, this.player.groundY - 72, '잔여 수량 없음', '#ff8c9e', '13px');
+        return;
+      }
+      this.quickslotBar?.flashSlot(keyNum);
+      coopManager.sendToHost({ kind: 'action', action: 'use_item', itemId });
+      return;
+    }
+
+    if (!this.ringMenu.consumeItem(itemId)) {
+      this.spawnFloatingTextLocal(this.player.x, this.player.groundY - 72, '잔여 수량 없음', '#ff8c9e', '13px');
+      return;
+    }
+    this.quickslotBar?.flashSlot(keyNum);
+    this.executeRingItem(itemId, this.getLocalPartyMember());
+    this.refreshHud();
+  }
+
+  protected triggerCycleWeapon(): void {
+    if (this.stageEnded || this.secretRoomEntering || !this.player.alive) return;
+    if (this.ownedWeapons.length <= 1) {
+      soundEngine.playGuard(false);
+      this.spawnFloatingTextLocal(this.player.x, this.player.groundY - 72, '교체할 추가 무기 없음', '#cbb8d4', '12px');
+      return;
+    }
+    this.quickslotBar?.flashSlot(5);
+    if (coopManager.isGuest()) {
+      coopManager.sendToHost({ kind: 'action', action: 'cycle_weapon' });
+      return;
+    }
+    const idx = this.ownedWeapons.indexOf(this.equippedWeaponId);
+    const nextW = this.ownedWeapons[(idx + 1) % this.ownedWeapons.length];
+    this.equipWeapon(nextW, true, this.getLocalPartyMember());
+  }
+
+  protected spawnFloatingTextLocal(x: number, y: number, text: string, color = '#ffffff', size = '16px'): void {
     const t = this.add
       .text(Math.round(x), Math.round(y), text, {
         fontSize: size,
@@ -1086,7 +1719,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
     });
   }
 
-  protected spawnHitSparks(x: number, y: number, color = 0xffe08a, count = 8): void {
+  protected spawnFloatingText(x: number, y: number, text: string, color = '#ffffff', size = '16px'): void {
+    this.spawnFloatingTextLocal(x, y, text, color, size);
+    this.queueNetEvent({ t: 'float', x: Math.round(x), y: Math.round(y), text, color, size });
+  }
+
+  protected spawnHitSparksLocal(x: number, y: number, color = 0xffe08a, count = 8): void {
     for (let i = 0; i < count; i++) {
       const sp = this.add.image(x, y, 'fx_spark').setTint(color).setDepth(5100);
       const angle = Math.random() * Math.PI * 2;
@@ -1101,6 +1739,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
         onComplete: () => sp.destroy(),
       });
     }
+  }
+
+  protected spawnHitSparks(x: number, y: number, color = 0xffe08a, count = 8): void {
+    this.spawnHitSparksLocal(x, y, color, count);
+    this.queueNetEvent({ t: 'sparks', x: Math.round(x), y: Math.round(y), color, count });
   }
 
   protected registerComboHit(): void {
@@ -1245,27 +1888,28 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
   }
 
-  protected spawnWeaponSlashVfx(
+  protected spawnWeaponSlashVfxLocal(
     x: number,
     groundY: number,
     z: number,
     facing: 1 | -1,
     weaponId: WeaponId,
-    style: 'combo' | 'heavy' | 'stun' | 'launcher'
+    style: 'combo' | 'heavy' | 'stun' | 'launcher',
+    classId: ClassId = this.classId
   ): void {
     const w = WEAPON_MAP[weaponId] ?? WEAPON_MAP.iron_default;
     const cx = x + facing * (style === 'stun' ? 42 : 34);
     const cy = groundY - z - 36;
     const gfx = this.add.graphics().setDepth(groundY + 26);
 
-    const stunSk = style === 'stun' ? getClassSkill(this.classId, 'stun_strike') : null;
-    const launchSk = style === 'launcher' ? getClassSkill(this.classId, 'rising_launcher') : null;
+    const stunSk = style === 'stun' ? getClassSkill(classId, 'stun_strike') : null;
+    const launchSk = style === 'launcher' ? getClassSkill(classId, 'rising_launcher') : null;
     const outerColor = stunSk ? stunSk.primaryColor : launchSk ? launchSk.primaryColor : w.slashColor;
     const innerColor = stunSk ? stunSk.secondaryColor : launchSk ? launchSk.secondaryColor : w.slashGlow;
 
     if (style === 'launcher') {
-      const arcR = this.classId === 'mercenary' ? 68 : 54;
-      gfx.lineStyle(this.classId === 'mercenary' ? 9 : 7, outerColor, 0.92);
+      const arcR = classId === 'mercenary' ? 68 : 54;
+      gfx.lineStyle(classId === 'mercenary' ? 9 : 7, outerColor, 0.92);
       gfx.beginPath();
       if (facing > 0) {
         gfx.arc(x + 12, cy + 10, arcR, Math.PI * 0.35, -Math.PI * 0.55, true);
@@ -1282,7 +1926,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       }
       gfx.strokePath();
     } else {
-      const r = style === 'stun' ? (this.classId === 'witchhunter' ? 74 : 60) : style === 'heavy' ? 50 : 40;
+      const r = style === 'stun' ? (classId === 'witchhunter' ? 74 : 60) : style === 'heavy' ? 50 : 40;
       gfx.lineStyle(style === 'stun' ? 8 : style === 'heavy' ? 6 : 4, outerColor, 0.9);
       gfx.beginPath();
       if (facing > 0) {
@@ -1312,12 +1956,34 @@ export abstract class BaseStageScene extends Phaser.Scene {
     });
 
     if (w.burnDamage > 0) {
-      this.spawnHitSparks(cx, cy, 0xff7b2e, 4);
+      this.spawnHitSparksLocal(cx, cy, 0xff7b2e, 4);
     } else if (w.lightningEffect) {
-      this.spawnHitSparks(cx, cy, 0x7ef2ff, 4);
+      this.spawnHitSparksLocal(cx, cy, 0x7ef2ff, 4);
     } else if (w.critChance > 0) {
-      this.spawnHitSparks(cx, cy, 0xd84dff, 5);
+      this.spawnHitSparksLocal(cx, cy, 0xd84dff, 5);
     }
+  }
+
+  protected spawnWeaponSlashVfx(
+    x: number,
+    groundY: number,
+    z: number,
+    facing: 1 | -1,
+    weaponId: WeaponId,
+    style: 'combo' | 'heavy' | 'stun' | 'launcher',
+    classId: ClassId = this.classId
+  ): void {
+    this.spawnWeaponSlashVfxLocal(x, groundY, z, facing, weaponId, style, classId);
+    this.queueNetEvent({
+      t: 'slash',
+      x: Math.round(x),
+      gy: Math.round(groundY),
+      z: Math.round(z),
+      facing,
+      weaponId,
+      style,
+      classId,
+    });
   }
 
   protected applyBurnTick(target: Enemy | BossBase, isBoss: boolean, tickDmg: number): void {
@@ -1373,60 +2039,98 @@ export abstract class BaseStageScene extends Phaser.Scene {
     });
   }
 
-  protected equipWeapon(weaponId: WeaponId, announce = true): void {
+  protected equipWeapon(weaponId: WeaponId, announce = true, actor?: PartyMemberState): void {
     if (!WEAPON_MAP[weaponId]) return;
-    if (!this.ownedWeapons.includes(weaponId)) {
-      this.ownedWeapons.push(weaponId);
+    const member = actor ?? this.getLocalPartyMember();
+    const isLocal = !member || member.player === this.player;
+    const targetPlayer = member?.player ?? this.player;
+    const targetClassId = member?.classId ?? this.classId;
+
+    if (isLocal) {
+      if (!this.ownedWeapons.includes(weaponId)) {
+        this.ownedWeapons.push(weaponId);
+      }
+      this.equippedWeaponId = weaponId;
+      this.player.equipWeapon(weaponId);
+      this.ringMenu.syncWeapons(this.ownedWeapons, this.equippedWeaponId, this.classId);
+      if (member) {
+        member.ownedWeapons = [...this.ownedWeapons];
+        member.equippedWeaponId = weaponId;
+      }
+    } else if (member) {
+      if (!member.ownedWeapons.includes(weaponId)) {
+        member.ownedWeapons.push(weaponId);
+      }
+      member.equippedWeaponId = weaponId;
+      member.player.equipWeapon(weaponId);
     }
-    this.equippedWeaponId = weaponId;
-    this.player.equipWeapon(weaponId);
-    this.ringMenu.syncWeapons(this.ownedWeapons, this.equippedWeaponId, this.classId);
 
     const wDef = WEAPON_MAP[weaponId];
-    const displayName = getWeaponDisplayName(weaponId, this.classId);
+    const displayName = getWeaponDisplayName(weaponId, targetClassId);
     if (announce) {
       soundEngine.playWeaponEquip();
+      this.queueNetEvent({ t: 'sfx', name: 'equip' });
       this.spawnFloatingText(
-        this.player.x,
-        this.player.groundY - this.player.z - 90,
+        targetPlayer.x,
+        targetPlayer.groundY - targetPlayer.z - 90,
         `EQUIP: ${displayName}`,
         wDef.rarityHex,
         '15px'
       );
-      this.drawRingBurstVfx(this.player.x, this.player.groundY - 34, 72, wDef.rarityColor, 340);
+      this.drawRingBurstVfx(targetPlayer.x, targetPlayer.groundY - 34, 72, wDef.rarityColor, 340);
     }
     this.refreshHud();
   }
 
-  protected acquireWeapon(weaponId: WeaponId, autoEquip = true): void {
+  protected acquireWeapon(weaponId: WeaponId, autoEquip = true, actor?: PartyMemberState): void {
     const wDef = WEAPON_MAP[weaponId];
     if (!wDef) return;
-    const displayName = getWeaponDisplayName(weaponId, this.classId);
-    if (this.ownedWeapons.includes(weaponId)) {
-      this.gold += 250;
-      this.score += 500;
-      this.spawnFloatingText(this.player.x, this.player.groundY - 78, `보유 무기 보너스 +250 G`, '#ffe066', '15px');
+    const member = actor ?? this.getLocalPartyMember();
+    const isLocal = !member || member.player === this.player;
+    const targetPlayer = member?.player ?? this.player;
+    const targetClassId = member?.classId ?? this.classId;
+    const owned = isLocal ? this.ownedWeapons : member.ownedWeapons;
+    const displayName = getWeaponDisplayName(weaponId, targetClassId);
+
+    if (owned.includes(weaponId)) {
+      if (isLocal) {
+        this.gold += 250;
+        this.score += 500;
+      }
+      if (member) {
+        member.gold += 250;
+        member.score += 500;
+      }
+      this.spawnFloatingText(targetPlayer.x, targetPlayer.groundY - 78, `보유 무기 보너스 +250 G`, '#ffe066', '15px');
       return;
     }
-    this.ownedWeapons.push(weaponId);
+    owned.push(weaponId);
+    if (isLocal && member) {
+      member.ownedWeapons = [...this.ownedWeapons];
+    }
     if (autoEquip) {
-      this.equipWeapon(weaponId, false);
-    } else {
+      this.equipWeapon(weaponId, false, member);
+    } else if (isLocal) {
       this.ringMenu.syncWeapons(this.ownedWeapons, this.equippedWeaponId, this.classId);
     }
     soundEngine.playWeaponEquip();
-    this.drawRingBurstVfx(this.player.x, this.player.groundY - 36, 94, wDef.rarityColor, 460);
-    this.spawnFloatingText(this.player.x, this.player.groundY - 94, `NEW WEAPON: ${displayName}!`, wDef.rarityHex, '16px');
-    this.showBanner(`★ 주무기 획득: ${displayName} (링 메뉴 [Tab/Q/E] 교체) ★`, wDef.rarityHex, 2400);
+    this.queueNetEvent({ t: 'sfx', name: 'equip' });
+    this.drawRingBurstVfx(targetPlayer.x, targetPlayer.groundY - 36, 94, wDef.rarityColor, 460);
+    this.spawnFloatingText(targetPlayer.x, targetPlayer.groundY - 94, `NEW WEAPON: ${displayName}!`, wDef.rarityHex, '16px');
+    this.showBanner(`★ 주무기 획득: ${displayName} ([5] / 링 메뉴 교체) ★`, wDef.rarityHex, 2400);
     this.refreshHud();
   }
 
-  protected handlePlayerMeleeHitbox(evt: PlayerHitboxEvent): void {
+  protected handlePlayerMeleeHitbox(evt: PlayerHitboxEvent, actor?: PartyMemberState): void {
     let landedAny = false;
+    const actorMember = actor ?? this.getLocalPartyMember();
+    const actorPlayer = actorMember?.player ?? this.player;
+    const actorClassId = actorMember?.classId ?? this.classId;
+    const actorWeaponId = actorMember?.equippedWeaponId ?? this.equippedWeaponId;
     const hitSet = evt.hitSet;
-    const wDef = WEAPON_MAP[evt.weaponId ?? this.equippedWeaponId] ?? WEAPON_MAP.iron_default;
-    const stunSk = evt.isStunStrike ? getClassSkill(this.classId, 'stun_strike') : null;
-    const launchSk = evt.isRisingLauncher ? getClassSkill(this.classId, 'rising_launcher') : null;
+    const wDef = WEAPON_MAP[evt.weaponId ?? actorWeaponId] ?? WEAPON_MAP.iron_default;
+    const stunSk = evt.isStunStrike ? getClassSkill(actorClassId, 'stun_strike') : null;
+    const launchSk = evt.isRisingLauncher ? getClassSkill(actorClassId, 'rising_launcher') : null;
     const sparkYOffset = evt.isLowSweep ? 14 : 40;
     const baseSparkColor = stunSk
       ? stunSk.primaryColor
@@ -1441,7 +2145,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       if (!enemy.alive) continue;
       if (hitSet && hitSet.has(enemy)) continue;
       // Airborne Giant Blood Bat must be struck with Jump Attack, Rising Launcher (↓↑+Attack), or while diving low
-      if (enemy.isFlyingHigh() && !evt.isAirAttack && !evt.isRisingLauncher && this.player.z < 12) {
+      if (enemy.isFlyingHigh() && !evt.isAirAttack && !evt.isRisingLauncher && actorPlayer.z < 12) {
         continue;
       }
       if (Math.abs(enemy.x - evt.x) <= evt.rangeX && Math.abs(enemy.groundY - evt.groundY) <= evt.rangeY) {
@@ -1500,14 +2204,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
             this.applyBurnTick(enemy, false, Math.max(2, Math.round(wDef.burnDamage * 0.6)));
           }
           if (evt.applyBleed && !guarded) {
-            this.applyBleedTick(enemy, false, Math.max(3, Math.round(this.player.getEffectiveAtk() * 0.25)));
+            this.applyBleedTick(enemy, false, Math.max(3, Math.round(actorPlayer.getEffectiveAtk() * 0.25)));
           }
         }
         if (wDef.lightningEffect && !guarded) {
           this.spawnMiniLightningSpark(enemy.x, enemy.groundY - enemy.z - 42);
         }
         if (died) {
-          this.onEnemyKilled(enemy);
+          this.onEnemyKilled(enemy, actorMember);
         }
       }
     }
@@ -1518,7 +2222,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         hitSet?.add(this.boss);
         const isCrit = wDef.critChance > 0 && Math.random() < wDef.critChance;
         const critMult = isCrit ? wDef.critMult : 1.0;
-        const undeadMult = this.boss.isUndead ? this.player.classDef.undeadBonus + wDef.undeadBonusAdd : 1.0;
+        const undeadMult = this.boss.isUndead ? actorPlayer.classDef.undeadBonus + wDef.undeadBonusAdd : 1.0;
         const dmg = Math.round(evt.damage * undeadMult * critMult);
         const died = this.boss.takeDamage(dmg, evt.facing, evt.knockbackX, evt.launchZ);
         landedAny = true;
@@ -1575,6 +2279,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     if (landedAny) {
       soundEngine.playHit(evt.heavy);
+      this.queueNetEvent({ t: 'sfx', name: 'hit', arg: evt.heavy ? 1 : 0 });
       this.hitstopMs = Math.max(this.hitstopMs, evt.isStunStrike ? 85 : evt.heavy ? 68 : evt.isLowSweep ? 30 : 36);
       this.cameras.main.shake(evt.heavy ? 145 : evt.isLowSweep ? 55 : 70, evt.heavy ? 0.008 : evt.isLowSweep ? 0.0028 : 0.0035);
     }
@@ -1802,7 +2507,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
   }
 
-  protected drawGroundShockwaveEllipseVfx(
+  protected drawGroundShockwaveEllipseVfxLocal(
     x: number,
     groundY: number,
     rx: number,
@@ -1820,6 +2525,18 @@ export abstract class BaseStageScene extends Phaser.Scene {
       ease: 'Cubic.easeOut',
       onComplete: () => ellipse.destroy(),
     });
+  }
+
+  protected drawGroundShockwaveEllipseVfx(
+    x: number,
+    groundY: number,
+    rx: number,
+    ry: number,
+    color: number,
+    durationMs: number
+  ): void {
+    this.drawGroundShockwaveEllipseVfxLocal(x, groundY, rx, ry, color, durationMs);
+    this.queueNetEvent({ t: 'shock', x: Math.round(x), gy: Math.round(groundY), rx, ry, color, dur: durationMs });
   }
 
   protected spawnRadialBurstParticles(x: number, y: number, color: number, count: number, maxDist: number): void {
@@ -1844,32 +2561,38 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
   }
 
-  protected executeRingItem(itemId: string): void {
-    const p = this.player;
+  protected executeRingItem(itemId: string, actor?: PartyMemberState): void {
+    const p = actor?.player ?? this.player;
     if (itemId === 'dagger') {
       soundEngine.playSwing(1.55);
+      this.queueNetEvent({ t: 'sfx', name: 'swing', arg: 1.55 });
       this.spawnPlayerProjectile('dagger', p.x + p.facing * 26, p.groundY, p.z + 36, p.facing * 600, 0, 24, false);
     } else if (itemId === 'holy_water') {
       soundEngine.playSwing(1.1);
+      this.queueNetEvent({ t: 'sfx', name: 'swing', arg: 1.1 });
       this.spawnPlayerProjectile('holy_flask', p.x + p.facing * 18, p.groundY, p.z + 42, p.facing * 255, 290, 0, false);
     } else if (itemId === 'potion') {
       soundEngine.playHeal();
+      this.queueNetEvent({ t: 'sfx', name: 'heal' });
       const healed = p.heal(Math.round(p.maxHp * 0.45));
       p.invulnTimer = Math.max(p.invulnTimer, 650);
       this.spawnFloatingText(p.x, p.groundY - 82, `+${healed} HP`, '#6eff9e', '19px');
       this.drawRingBurstVfx(p.x, p.groundY - 30, 74, 0x6eff9e, 380);
     } else if (itemId === 'magic_scroll') {
-      this.executeUltimateMagicScroll();
+      this.executeUltimateMagicScroll(actor);
     }
   }
 
-  protected executeUltimateMagicScroll(): void {
-    const p = this.player;
+  protected executeUltimateMagicScroll(actor?: PartyMemberState): void {
+    const p = actor?.player ?? this.player;
     const cls = p.classDef;
     p.startMagicPose(680);
     soundEngine.playMagic();
+    this.queueNetEvent({ t: 'sfx', name: 'magic' });
     this.cameras.main.flash(320, 255, 235, 210, false);
+    this.queueNetEvent({ t: 'flash', dur: 320, r: 255, g: 235, b: 210 });
     this.cameras.main.shake(380, 0.014);
+    this.queueNetEvent({ t: 'shake', dur: 380, inten: 0.014 });
     this.showBanner(`★ ${cls.magicNameKo} (${cls.magicNameEn}) ★`, cls.accentHex, 1400);
 
     const targets: Array<{ x: number; groundY: number }> = [];
@@ -2079,7 +2802,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     });
   }
 
-  protected drawPillarVfx(x: number, groundY: number, width: number, innerColor: number, outerColor: number, durationMs: number): void {
+  protected drawPillarVfxLocal(x: number, groundY: number, width: number, innerColor: number, outerColor: number, durationMs: number): void {
     const gfx = this.add.graphics().setDepth(groundY + 25);
     gfx.fillStyle(outerColor, 0.6);
     gfx.fillRect(x - width / 2, 0, width, groundY + 8);
@@ -2095,7 +2818,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
     });
   }
 
-  protected drawRingBurstVfx(x: number, y: number, radius: number, color: number, durationMs: number): void {
+  protected drawPillarVfx(x: number, groundY: number, width: number, innerColor: number, outerColor: number, durationMs: number): void {
+    this.drawPillarVfxLocal(x, groundY, width, innerColor, outerColor, durationMs);
+    this.queueNetEvent({ t: 'pillar', x: Math.round(x), gy: Math.round(groundY), w: width, inner: innerColor, outer: outerColor, dur: durationMs });
+  }
+
+  protected drawRingBurstVfxLocal(x: number, y: number, radius: number, color: number, durationMs: number): void {
     const ring = this.add.circle(x, y, 20, color, 0.24).setStrokeStyle(4, color, 0.95).setDepth(5120);
     this.tweens.add({
       targets: ring,
@@ -2105,6 +2833,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
       ease: 'Cubic.easeOut',
       onComplete: () => ring.destroy(),
     });
+  }
+
+  protected drawRingBurstVfx(x: number, y: number, radius: number, color: number, durationMs: number): void {
+    this.drawRingBurstVfxLocal(x, y, radius, color, durationMs);
+    this.queueNetEvent({ t: 'ring', x: Math.round(x), y: Math.round(y), radius, color, dur: durationMs });
   }
 
   protected spawnPlayerProjectile(
@@ -2124,64 +2857,98 @@ export abstract class BaseStageScene extends Phaser.Scene {
     );
   }
 
-  protected applyDamageToPlayer(damage: number, sourceX: number, knockX: number, launchZ: number): boolean {
+  protected applyDamageToPlayer(
+    damage: number,
+    sourceX: number,
+    knockX: number,
+    launchZ: number,
+    targetPlayer: Player = this.player
+  ): boolean {
     if (this.stageEnded || this.bossDefeated) return false;
-    const outcome = this.player.takeDamage(damage, sourceX, knockX, launchZ);
+    const outcome = targetPlayer.takeDamage(damage, sourceX, knockX, launchZ);
+    const isLocal = targetPlayer === this.player;
+    const targetMember = this.getPartyMemberByPlayer(targetPlayer);
+
+    const checkPartyWipe = () => {
+      if (targetPlayer.alive || this.stageEnded) return;
+      if (coopManager.isHost()) {
+        const survivors = this.getAlivePartyMembers();
+        if (survivors.length > 0) {
+          const pTag = targetMember ? `P${targetMember.slot + 1}` : '동료';
+          this.spawnFloatingText(targetPlayer.x, targetPlayer.groundY - 96, `${pTag} DOWN!`, '#ff5c72', '18px');
+          this.showBanner(`${pTag} 쓰러짐! 생존자가 스테이지를 클리어하면 부활합니다!`, '#ff94a8', 2200);
+          return;
+        }
+      }
+      this.finishStage(false);
+    };
+
     if (outcome === 'evaded') {
       if (this.evadeTextCooldownMs <= 0) {
         this.evadeTextCooldownMs = 300;
-        this.spawnFloatingText(this.player.x, this.player.groundY - this.player.z - 80, 'EVADE!', '#96f0ff', '14px');
+        this.spawnFloatingText(targetPlayer.x, targetPlayer.groundY - targetPlayer.z - 80, 'EVADE!', '#96f0ff', '14px');
       }
       return false;
     } else if (outcome === 'armor') {
       this.spawnFloatingText(
-        this.player.x,
-        this.player.groundY - 86,
-        `SUPER ARMOR -${this.player.lastTakenDamage}`,
+        targetPlayer.x,
+        targetPlayer.groundY - 86,
+        `SUPER ARMOR -${targetPlayer.lastTakenDamage}`,
         '#ffaa44',
         '15px'
       );
-      this.spawnHitSparks(this.player.x, this.player.groundY - 40, 0xff5a26, 8);
-      this.cameras.main.shake(90, 0.0045);
-      if (!this.player.alive && !this.stageEnded) {
-        this.finishStage(false);
-      }
+      this.spawnHitSparks(targetPlayer.x, targetPlayer.groundY - 40, 0xff5a26, 8);
+      if (isLocal) this.cameras.main.shake(90, 0.0045);
+      checkPartyWipe();
       return true;
     } else if (outcome === 'guarded') {
-      this.spawnFloatingText(this.player.x, this.player.groundY - 82, 'GUARD', '#8cd4ff', '14px');
-      this.spawnHitSparks(this.player.x + this.player.facing * 20, this.player.groundY - 40, 0x8cd4ff, 6);
-      if (!this.player.alive && !this.stageEnded) {
-        this.finishStage(false);
-      }
+      this.spawnFloatingText(targetPlayer.x, targetPlayer.groundY - 82, 'GUARD', '#8cd4ff', '14px');
+      this.spawnHitSparks(targetPlayer.x + targetPlayer.facing * 20, targetPlayer.groundY - 40, 0x8cd4ff, 6);
+      checkPartyWipe();
       return false;
     } else if (outcome === 'hit') {
-      this.comboCount = 0;
-      this.comboText.setVisible(false);
-      this.spawnFloatingText(this.player.x, this.player.groundY - 82, `-${damage}`, '#ff5c72', '18px');
-      this.cameras.main.shake(150, 0.008);
-      if (!this.player.alive && !this.stageEnded) {
-        this.finishStage(false);
+      if (isLocal) {
+        this.comboCount = 0;
+        this.comboText.setVisible(false);
+        this.cameras.main.shake(150, 0.008);
       }
+      if (targetMember) {
+        targetMember.comboCount = 0;
+      }
+      this.spawnFloatingText(targetPlayer.x, targetPlayer.groundY - 82, `-${damage}`, '#ff5c72', '18px');
+      checkPartyWipe();
       return true;
     }
     return false;
   }
 
-  protected onEnemyKilled(enemy: Enemy): void {
+  protected onEnemyKilled(enemy: Enemy, killer?: PartyMemberState): void {
     this.kills++;
     this.score += enemy.scoreValue;
+    if (killer && killer.player !== this.player) {
+      killer.kills++;
+      killer.score += enemy.scoreValue;
+    } else {
+      const localM = this.getLocalPartyMember();
+      if (localM) {
+        localM.kills = this.kills;
+        localM.score = this.score;
+      }
+    }
     this.spawnHitSparks(enemy.x, enemy.groundY - 36, 0xff5268, 12);
 
     // Cleric Passive (영혼 정화 / Soul Reap): auto-heal +4 HP on kill (+6 HP on undead kill)!
-    if (this.classId === 'cleric' && this.player.alive) {
+    const clericMember = killer ?? this.getLocalPartyMember();
+    if (clericMember && clericMember.classId === 'cleric' && clericMember.player.alive) {
       const reapAmt = enemy.isUndead ? 6 : 4;
-      const healed = this.player.heal(reapAmt);
+      const healed = clericMember.player.heal(reapAmt);
       if (healed > 0) {
         soundEngine.playHeal();
-        this.spawnHitSparks(this.player.x, this.player.groundY - 44, 0xd89eff, 6);
+        this.queueNetEvent({ t: 'sfx', name: 'heal' });
+        this.spawnHitSparks(clericMember.player.x, clericMember.player.groundY - 44, 0xd89eff, 6);
         this.spawnFloatingText(
-          this.player.x,
-          this.player.groundY - 86,
+          clericMember.player.x,
+          clericMember.player.groundY - 86,
           `+${healed} HP (${enemy.isUndead ? '영혼 정화' : '정화'})`,
           '#8effb8',
           '13px'
@@ -2286,7 +3053,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected onBossDefeated(): void {
     if (this.bossDefeated || this.resultTransitionStarted) return;
-    if (this.stageEnded && !this.player.alive) return;
+    if (this.stageEnded && this.getAlivePartyMembers().length === 0) return;
 
     const def = this.stageDef;
     const dyingBoss = this.boss;
@@ -2304,7 +3071,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.refreshBadges();
     }
 
-    this.player.invulnTimer = Math.max(this.player.invulnTimer, 5000);
+    for (const m of this.partyMembers) {
+      m.player.invulnTimer = Math.max(m.player.invulnTimer, 5000);
+    }
     this.clearRemainingHostilesOnBossDefeat();
 
     const bossScore = dyingBoss ? dyingBoss.scoreValue : 3000;
@@ -2317,6 +3086,17 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.stageBossGoldBonus = def.bossGoldBonus;
     this.score += this.stageClearBonus + this.stageHpBonus;
     this.gold += this.stageBossGoldBonus;
+    // Grant boss gold & clear score bonus to all co-op party members so each can shop individually
+    for (const m of this.partyMembers) {
+      if (m.player === this.player) {
+        m.gold = this.gold;
+        m.score = this.score;
+        m.kills = this.kills;
+      } else {
+        m.gold += this.stageBossGoldBonus;
+        m.score += bossScore + this.stageClearBonus;
+      }
+    }
 
     const isFinalStage = def.id === 'stage4';
     this.hitstopMs = isFinalStage ? 180 : 140;
@@ -2417,10 +3197,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected buildCarryoverState(elapsedSeconds: number, recoverHpBonus = true): CarryoverState {
-    // Stage clear bonus: restore 25% of maxHp upon clearing a stage (capped at maxHp)
+    // Stage clear bonus: restore 25% of maxHp upon clearing a stage (revive at 50% if downed in co-op!)
+    const baseHp = this.player.alive ? this.player.hp : 0;
     const recoveredHp = recoverHpBonus
-      ? Math.min(this.player.maxHp, this.player.hp + Math.round(this.player.maxHp * 0.25))
-      : this.player.hp;
+      ? this.player.alive
+        ? Math.min(this.player.maxHp, baseHp + Math.round(this.player.maxHp * 0.25))
+        : Math.max(1, Math.round(this.player.maxHp * 0.5))
+      : Math.max(1, baseHp);
     return {
       classId: this.classId,
       hp: Math.max(1, recoveredHp),
@@ -2438,19 +3221,65 @@ export abstract class BaseStageScene extends Phaser.Scene {
     };
   }
 
+  protected buildAllPartyCarryovers(elapsedSeconds: number, recoverHpBonus = true): Record<number, CarryoverState> {
+    const map: Record<number, CarryoverState> = {};
+    for (const m of this.partyMembers) {
+      if (m.player === this.player) {
+        map[m.slot] = this.buildCarryoverState(elapsedSeconds, recoverHpBonus);
+      } else {
+        const alive = m.player.alive;
+        const recoveredHp = recoverHpBonus
+          ? alive
+            ? Math.min(m.player.maxHp, m.player.hp + Math.round(m.player.maxHp * 0.25))
+            : Math.max(1, Math.round(m.player.maxHp * 0.5))
+          : Math.max(1, m.player.hp);
+        map[m.slot] = {
+          classId: m.classId,
+          hp: Math.max(1, recoveredHp),
+          maxHp: m.player.maxHp,
+          score: m.score,
+          gold: m.gold,
+          kills: m.kills,
+          maxCombo: m.maxCombo,
+          elapsedSeconds,
+          ringSlots: m.ringItems.map((s) => ({ id: s.id, count: s.count })),
+          hpUpgradesPurchased: m.hpUpgradesPurchased,
+          unlockedSkills: m.player.getUnlockedSkills(),
+          ownedWeapons: [...m.ownedWeapons],
+          equippedWeaponId: m.equippedWeaponId,
+        };
+      }
+    }
+    return map;
+  }
+
   protected enterSecretRoom(door: SecretDoorNode): void {
     if (this.secretRoomEntering || door.cleared || this.waveActive || this.stageEnded) return;
+    if (coopManager.isGuest()) return;
     this.secretRoomEntering = true;
     door.promptContainer.setVisible(false);
     if (this.ringMenu.isOpen()) {
       this.ringMenu.closeMenu();
     }
-    this.player.vx = 0;
-    this.player.vy = 0;
+    for (const m of this.partyMembers) {
+      m.player.vx = 0;
+      m.player.vy = 0;
+    }
     soundEngine.playDoorEnter();
 
-    const elapsedSoFar = this.carriedElapsedSeconds + Math.max(0, (this.game.loop.time - this.stageStartTime) / 1000);
+    const elapsedSoFar = this.carriedElapsedSeconds + this.stageElapsedSec;
     const snapshot = this.buildCarryoverState(elapsedSoFar, false);
+    if (coopManager.isHost()) {
+      const partyCarryovers = this.buildAllPartyCarryovers(elapsedSoFar, false);
+      coopManager.partyCarryovers = partyCarryovers;
+      coopManager.broadcastFromHost({
+        kind: 'enter_secret_room',
+        parentSceneKey: this.scene.key,
+        stageId: this.stageDef.id,
+        doorDef: door.def,
+        partyCarryovers,
+      });
+    }
 
     this.cameras.main.fadeOut(240, 8, 4, 14);
     this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
@@ -2470,6 +3299,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.player.maxHp = Math.max(this.player.maxHp, updated.maxHp);
     this.player.hp = Phaser.Math.Clamp(updated.hp, 1, this.player.maxHp);
     this.player.trailHp = this.player.hp;
+    this.player.alive = true;
     this.score = updated.score;
     this.gold = updated.gold;
     this.kills = updated.kills;
@@ -2489,7 +3319,33 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.ringMenu.setItemCounts(updated.ringSlots);
     this.ringMenu.syncWeapons(this.ownedWeapons, this.equippedWeaponId, this.classId);
 
-    // Mark the door as CLEARED and position player cleanly in front of it
+    // Sync co-op teammates returning from Secret Room together
+    if (coopManager.isHost()) {
+      for (const m of this.partyMembers) {
+        if (m.player === this.player) continue;
+        const mc = coopManager.partyCarryovers[m.slot];
+        if (mc) {
+          m.player.maxHp = Math.max(m.player.maxHp, mc.maxHp);
+          m.player.hp = Phaser.Math.Clamp(mc.hp, 1, m.player.maxHp);
+          m.player.trailHp = m.player.hp;
+          m.player.alive = true;
+          m.gold = mc.gold;
+          m.score = mc.score;
+          m.kills = mc.kills;
+          m.ownedWeapons = Array.from(new Set<WeaponId>(['iron_default', ...(mc.ownedWeapons ?? [])]));
+          if (mc.equippedWeaponId && m.ownedWeapons.includes(mc.equippedWeaponId)) {
+            m.equippedWeaponId = mc.equippedWeaponId;
+            m.player.equipWeapon(m.equippedWeaponId);
+          }
+          mc.ringSlots.forEach((rs) => {
+            const sl = m.ringItems.find((it) => it.id === rs.id);
+            if (sl) sl.count = Phaser.Math.Clamp(rs.count, 0, sl.maxCount);
+          });
+        }
+      }
+    }
+
+    // Mark the door as CLEARED and position party cleanly in front of it
     const door = this.secretDoors.find((d) => d.def.id === clearedDoorId);
     if (door) {
       door.cleared = true;
@@ -2497,13 +3353,15 @@ export abstract class BaseStageScene extends Phaser.Scene {
       door.glow.setVisible(false);
       door.promptContainer.setVisible(false);
       door.clearedBadge.setVisible(true);
-      this.player.x = door.def.x;
-      this.player.groundY = 348;
-      this.player.z = 0;
-      this.player.vx = 0;
-      this.player.vy = 0;
-      this.player.vz = 0;
-      this.player.syncVisuals();
+      this.partyMembers.forEach((m, i) => {
+        m.player.x = door.def.x + (i === 0 ? 0 : (i % 2 === 1 ? -28 : 28) * Math.ceil(i / 2));
+        m.player.groundY = 348 + (i % 2) * 14;
+        m.player.z = 0;
+        m.player.vx = 0;
+        m.player.vy = 0;
+        m.player.vz = 0;
+        m.player.syncVisuals();
+      });
     }
 
     this.secretRoomEntering = false;
@@ -2533,25 +3391,38 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (this.secretDoorCooldownMs > 0) {
       this.secretDoorCooldownMs = Math.max(0, this.secretDoorCooldownMs - realDtMs);
     }
-    if (this.secretRoomEntering || this.stageEnded || !this.player.alive) return false;
+    if (this.secretRoomEntering || this.stageEnded) return false;
+    if (coopManager.isGuest()) return false;
 
     for (const door of this.secretDoors) {
       if (door.cleared) {
         door.promptContainer.setVisible(false);
         continue;
       }
-      const near =
-        !this.waveActive &&
-        Math.abs(this.player.x - door.def.x) <= 58 &&
-        this.player.groundY <= 368 &&
-        this.player.z <= 8;
-      door.promptContainer.setVisible(near && !this.ringMenu.isOpen());
-
-      if (near && !this.ringMenu.isOpen() && this.secretDoorCooldownMs <= 0) {
-        if (input.upJustPressed || input.ringNextPressed) {
-          this.enterSecretRoom(door);
-          return true;
+      let anyNear = false;
+      let triggered = false;
+      for (const m of this.partyMembers) {
+        if (!m.player.alive) continue;
+        const isLocal = m.player === this.player;
+        const mInput = isLocal ? input : m.remoteInput;
+        const mRingOpen = isLocal ? this.ringMenu.isOpen() : m.ringOpen;
+        const near =
+          !this.waveActive &&
+          Math.abs(m.player.x - door.def.x) <= 58 &&
+          m.player.groundY <= 368 &&
+          m.player.z <= 8;
+        if (near && !mRingOpen) {
+          anyNear = true;
+          if (this.secretDoorCooldownMs <= 0 && (mInput.upJustPressed || mInput.ringNextPressed)) {
+            triggered = true;
+            break;
+          }
         }
+      }
+      door.promptContainer.setVisible(anyNear);
+      if (triggered) {
+        this.enterSecretRoom(door);
+        return true;
       }
     }
     return false;
@@ -2562,8 +3433,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.resultTransitionStarted = true;
     this.pendingResultVictory = null;
     const def = this.stageDef;
-    const stageSeconds = Math.max(0, (this.game.loop.time - this.stageStartTime) / 1000);
-    const totalElapsedSeconds = this.carriedElapsedSeconds + stageSeconds;
+    const totalElapsedSeconds = this.carriedElapsedSeconds + this.stageElapsedSec;
     const remainingHpRatio = Phaser.Math.Clamp(this.player.hp / Math.max(1, this.player.maxHp), 0, 1);
 
     const payload: StageResultData = {
@@ -2585,7 +3455,19 @@ export abstract class BaseStageScene extends Phaser.Scene {
       carryover: victory ? this.buildCarryoverState(totalElapsedSeconds) : undefined,
     };
 
-    if (victory && def.id === 'stage4') {
+    const isEnding = victory && def.id === 'stage4';
+    if (coopManager.isHost()) {
+      const partyCarryovers = this.buildAllPartyCarryovers(totalElapsedSeconds, victory);
+      coopManager.partyCarryovers = partyCarryovers;
+      coopManager.broadcastFromHost({
+        kind: 'stage_result',
+        result: payload,
+        isEnding,
+        partyCarryovers,
+      });
+    }
+
+    if (isEnding) {
       this.scene.start('EndingScene', payload);
     } else {
       this.scene.start('ResultScene', payload);
@@ -2614,7 +3496,20 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected spawnRegularEnemy(type: RegularEnemyType, x: number, groundY: number): Enemy {
     const enemy = new Enemy(this, type, x, groundY, {
       onEnemyMeleeHit: (e, dmg, knockX, launchZ) => {
-        this.applyDamageToPlayer(dmg, e.x, knockX, launchZ);
+        const alive = this.getAlivePartyMembers();
+        let hitAny = false;
+        for (const m of alive) {
+          if (Math.abs(m.player.x - e.x) <= 125 && Math.abs(m.player.groundY - e.groundY) <= 56) {
+            this.applyDamageToPlayer(dmg, e.x, knockX, launchZ, m.player);
+            hitAny = true;
+          }
+        }
+        if (!hitAny && alive.length > 0) {
+          const nearest = this.getNearestAlivePlayer(e.x, e.groundY);
+          if (Math.abs(nearest.x - e.x) <= 165 && Math.abs(nearest.groundY - e.groundY) <= 72) {
+            this.applyDamageToPlayer(dmg, e.x, knockX, launchZ, nearest);
+          }
+        }
       },
       onEnemyFireOrb: (ox, ogy, facing, dmg) => {
         this.projectiles.push(new Projectile(this, 'cultist_orb', false, ox, ogy, 38, facing * 280, 0, dmg, 2100, false));
@@ -2669,7 +3564,21 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.showBanner(b.phase3BannerKo ?? 'PHASE 3 — 붉은 일식 개방!', '#ff4d72', 2400);
         },
         onBossMeleeHit: (dmg, knockX, launchZ) => {
-          if (this.boss) this.applyDamageToPlayer(dmg, this.boss.x, knockX, launchZ);
+          if (!this.boss) return;
+          const alive = this.getAlivePartyMembers();
+          let hitAny = false;
+          for (const m of alive) {
+            if (Math.abs(m.player.x - this.boss.x) <= 170 && Math.abs(m.player.groundY - this.boss.groundY) <= 68) {
+              this.applyDamageToPlayer(dmg, this.boss.x, knockX, launchZ, m.player);
+              hitAny = true;
+            }
+          }
+          if (!hitAny && alive.length > 0) {
+            const nearest = this.getNearestAlivePlayer(this.boss.x, this.boss.groundY);
+            if (Math.abs(nearest.x - this.boss.x) <= 220) {
+              this.applyDamageToPlayer(dmg, this.boss.x, knockX, launchZ, nearest);
+            }
+          }
         },
         onSpawnProjectile: (kind: ProjectileKind, x, gy, z, vx, vy, dmg, lifeMs = 1900) => {
           this.projectiles.push(new Projectile(this, kind, false, x, gy, z, vx, 0, dmg, lifeMs, false, vy));
@@ -2725,7 +3634,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const waves = this.stageDef.waves;
     if (!this.waveActive && this.currentWaveIdx < waves.length) {
       const nextWave = waves[this.currentWaveIdx];
-      if (this.player.x >= nextWave.triggerX) {
+      const anyCrossed = this.partyMembers.some((m) => m.player.alive && m.player.x >= nextWave.triggerX);
+      if (anyCrossed || this.player.x >= nextWave.triggerX) {
         this.startWave(nextWave);
       }
     } else if (this.waveActive) {
@@ -2759,7 +3669,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (!this.stageEnded && (input.helpTogglePressed || (this.helpOpen && input.cancelPressed))) {
       this.toggleHelp();
     }
-    if (this.helpOpen && !this.stageEnded) {
+    // Solo pauses on Help overlay; Co-op never pauses the shared world!
+    if (this.helpOpen && !this.stageEnded && coopManager.isSolo()) {
+      return;
+    }
+
+    this.quickslotBar?.update(realDtMs);
+
+    // Co-op Guest branch: send inputs to Host + smoothly interpolate authoritative snapshots (non-pausing!)
+    if (coopManager.isGuest()) {
+      this.updateGuestFrame(input, realDtMs, realDtSec);
       return;
     }
 
@@ -2792,11 +3711,22 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     // Ring Menu toggle & navigation (supports closing without using any item via Tab / Q / E / Esc / Backspace / Gamepad B)
     const ringWasOpen = this.ringMenu.isOpen();
-    if (!this.stageEnded && !this.secretRoomEntering && this.player.alive) {
+    if (!this.stageEnded && !this.secretRoomEntering && this.player.alive && !this.helpOpen) {
       if (this.ringNavCooldown > 0) this.ringNavCooldown -= realDtMs;
 
       if (!ringWasOpen) {
-        if (input.ringTogglePressed) {
+        // Number-Key Quickslots (1~4: tools, 5: weapon cycle) — works immediately without opening Ring Menu!
+        if (input.quickSlotPressed === 1) {
+          this.triggerQuickItem('dagger');
+        } else if (input.quickSlotPressed === 2) {
+          this.triggerQuickItem('holy_water');
+        } else if (input.quickSlotPressed === 3) {
+          this.triggerQuickItem('potion');
+        } else if (input.quickSlotPressed === 4) {
+          this.triggerQuickItem('magic_scroll');
+        } else if (input.quickSlotPressed === 5) {
+          this.triggerCycleWeapon();
+        } else if (input.ringTogglePressed) {
           this.ringMenu.openMenu(0, 'tab');
         } else if (input.ringPrevPressed) {
           this.ringMenu.openMenu(0, 'q');
@@ -2819,12 +3749,22 @@ export abstract class BaseStageScene extends Phaser.Scene {
           if (act) {
             this.ringMenu.closeMenu(false);
             if (act.kind === 'weapon') {
-              this.equipWeapon(act.weaponId, true);
+              this.equipWeapon(act.weaponId, true, this.getLocalPartyMember());
             } else {
-              this.executeRingItem(act.itemId);
+              this.executeRingItem(act.itemId, this.getLocalPartyMember());
             }
           }
         }
+      }
+    }
+
+    const localM = this.getLocalPartyMember();
+    if (localM) {
+      localM.ringOpen = this.ringMenu.isOpen();
+      const curItems = this.ringMenu.getItemSlots();
+      for (const s of curItems) {
+        const dst = localM.ringItems.find((it) => it.id === s.id);
+        if (dst) dst.count = s.count;
       }
     }
 
@@ -2833,12 +3773,20 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (this.hitstopMs > 0) {
       this.hitstopMs = Math.max(0, this.hitstopMs - realDtMs);
       this.updateCameraAndVisuals(realDtSec);
+      if (coopManager.isHost()) {
+        this.maybeBroadcastSnapshot(realDtMs);
+      }
       return;
     }
 
-    const timeScale = this.bossDefeatSlowmoMs > 0 ? 0.25 : this.ringMenu.isOpen() ? 0.2 : 1.0;
+    // CRITICAL CO-OP RULE: Ring Menu NEVER slows/pauses the game in Co-op! Solo retains classic 0.2x slow-mo.
+    const timeScale =
+      this.bossDefeatSlowmoMs > 0 ? 0.25 : this.ringMenu.isOpen() && coopManager.isSolo() ? 0.2 : 1.0;
     const dtSec = realDtSec * timeScale;
     const dtMs = dtSec * 1000;
+    if (!this.stageEnded) {
+      this.stageElapsedSec += dtSec;
+    }
 
     if (this.comboDecayMs > 0) {
       this.comboDecayMs -= dtMs;
@@ -2848,39 +3796,62 @@ export abstract class BaseStageScene extends Phaser.Scene {
       }
     }
 
-    // Update Player (keep controls locked on the exact frame ring menu opens/closes so keys don't bleed into combat)
+    // Update All Players (Solo: P1; Co-op Host: P1..P4)
     const padX = 28;
-    const moveMinX = this.waveActive ? this.arenaMinX + padX : Math.max(padX, this.cameras.main.scrollX + padX);
-    const moveMaxX = this.arenaMaxX - padX;
-    this.player.updatePlayer(
-      dtSec,
-      input,
-      moveMinX,
-      moveMaxX,
-      ringWasOpen || this.ringMenu.isOpen() || this.stageEnded || this.secretRoomEntering
-    );
+    const cam = this.cameras.main;
+    const moveMinX = this.waveActive ? this.arenaMinX + padX : Math.max(padX, cam.scrollX + padX);
+    const moveMaxX = coopManager.isHost() && !this.waveActive
+      ? Math.min(this.arenaMaxX - padX, cam.scrollX + cam.width - padX)
+      : this.arenaMaxX - padX;
 
-    // Update Enemies
+    for (const member of this.partyMembers) {
+      const isLocal = member.player === this.player;
+      const mInput = isLocal ? input : member.remoteInput;
+      const mLocked = isLocal
+        ? ringWasOpen || this.ringMenu.isOpen() || this.helpOpen || this.stageEnded || this.secretRoomEntering
+        : member.ringOpen || this.stageEnded || this.secretRoomEntering;
+
+      member.player.updatePlayer(dtSec, mInput, moveMinX, Math.max(moveMinX + 40, moveMaxX), mLocked);
+      if (!isLocal) {
+        this.clearRemoteInputEdges(member);
+      }
+      if (!member.player.alive) {
+        member.player.sprite.setAlpha(0.55).setTint(0x6e5466);
+      }
+      if (member.tagText) {
+        const base = member.slot === 0 ? 'P1 ★' : `P${member.slot + 1}`;
+        const suffix = !member.player.alive ? ' [DOWN]' : member.ringOpen ? ' [RING]' : isLocal ? ' (나)' : '';
+        member.tagText
+          .setText(`${base}${suffix}`)
+          .setPosition(Math.round(member.player.x), Math.round(member.player.groundY - member.player.z - 88))
+          .setDepth(member.player.groundY + 22);
+      }
+    }
+
+    // Update Enemies (target nearest alive party member)
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (!e.alive) {
         this.enemies.splice(i, 1);
         continue;
       }
-      e.updateEnemy(dtSec, this.player, this.arenaMinX + 20, this.arenaMaxX - 20);
+      const target = this.getNearestAlivePlayer(e.x, e.groundY);
+      e.updateEnemy(dtSec, target, this.arenaMinX + 20, this.arenaMaxX - 20);
     }
 
-    // Update Boss
+    // Update Boss (target nearest alive party member)
     if (this.boss && this.boss.alive) {
       const aliveMinions = this.enemies.filter((e) => e.alive).length;
-      this.boss.updateBoss(dtSec, this.player, this.arenaMinX + 34, this.arenaMaxX - 34, aliveMinions);
+      const bossTarget = this.getNearestAlivePlayer(this.boss.x, this.boss.groundY);
+      this.boss.updateBoss(dtSec, bossTarget, this.arenaMinX + 34, this.arenaMaxX - 34, aliveMinions);
     }
 
-    // Update Stage Floor Hazards / Gimmicks
+    // Update Stage Floor Hazards / Gimmicks (checks all alive party members)
     if (!this.stageEnded && !this.bossDefeated) {
+      const allPlayers = this.partyMembers.map((m) => m.player);
       for (const hazard of this.hazards) {
-        hazard.update(dtSec, this.player, (dmg, sx, kx, lz) => {
-          this.applyDamageToPlayer(dmg, sx, kx, lz);
+        hazard.updateParty(dtSec, allPlayers, (targetP, dmg, sx, kx, lz) => {
+          this.applyDamageToPlayer(dmg, sx, kx, lz, targetP);
         });
       }
     }
@@ -2900,7 +3871,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       });
     }
 
-    // Update Cleric Turn Undead Sanctuary Zones (3.5s DoT + Undead Knockback + Player +6 HP/s Heal!)
+    // Update Cleric Turn Undead Sanctuary Zones (3.5s DoT + Undead Knockback + All Party +6 HP/s Heal!)
     for (let i = this.sanctuaryZones.length - 1; i >= 0; i--) {
       const zone = this.sanctuaryZones[i];
       if (!zone.active) {
@@ -2931,11 +3902,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
           }
         },
         (z) => {
-          if (this.player.alive && z.containsPoint(this.player.x, this.player.groundY)) {
-            const healed = this.player.heal(3); // +3 HP every 500ms = +6 HP/sec
-            if (healed > 0) {
-              this.spawnFloatingText(this.player.x, this.player.groundY - 74, `+${healed} HP`, '#7effb0', '13px');
-              this.spawnHitSparks(this.player.x, this.player.groundY - 28, 0x7effb0, 4);
+          for (const m of this.partyMembers) {
+            if (m.player.alive && z.containsPoint(m.player.x, m.player.groundY)) {
+              const healed = m.player.heal(3); // +3 HP every 500ms = +6 HP/sec
+              if (healed > 0) {
+                this.spawnFloatingText(m.player.x, m.player.groundY - 74, `+${healed} HP`, '#7effb0', '13px');
+                this.spawnHitSparks(m.player.x, m.player.groundY - 28, 0x7effb0, 4);
+              }
             }
           }
         }
@@ -2953,6 +3926,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     // Update Camera, Parallax, Torch Uniforms & HUD
     this.updateCameraAndVisuals(realDtSec);
+
+    // Broadcast authoritative world snapshot to Co-op Guests (~25Hz)
+    if (coopManager.isHost()) {
+      this.maybeBroadcastSnapshot(realDtMs);
+    }
   }
 
   protected updateProjectiles(dtSec: number): void {
@@ -3025,34 +4003,35 @@ export abstract class BaseStageScene extends Phaser.Scene {
           proj.kind === 'magma_web';
         const hitDistX = isGroundWave || isSlashWave ? 42 : 28;
         const hitZ = isGroundWave ? 32 : 58;
-        if (
-          Math.abs(this.player.x - proj.x) <= hitDistX &&
-          Math.abs(this.player.groundY - proj.groundY) <= 26 &&
-          this.player.z < hitZ
-        ) {
-          // Sliding ducks cleanly under mid/high projectiles (cultist orbs & soul orbs!)
-          if (isHighOrb && this.player.isLowProfile()) {
-            if (!proj.hitSet.has(this.player)) {
-              proj.hitSet.add(this.player);
-              if (this.evadeTextCooldownMs <= 0) {
-                this.evadeTextCooldownMs = 300;
-                this.spawnFloatingText(this.player.x, this.player.groundY - 56, 'LOW EVADE!', '#ffe285', '13px');
+        for (const m of this.partyMembers) {
+          const tp = m.player;
+          if (!tp.alive) continue;
+          if (Math.abs(tp.x - proj.x) <= hitDistX && Math.abs(tp.groundY - proj.groundY) <= 26 && tp.z < hitZ) {
+            // Sliding ducks cleanly under mid/high projectiles (cultist orbs & soul orbs!)
+            if (isHighOrb && tp.isLowProfile()) {
+              if (!proj.hitSet.has(tp)) {
+                proj.hitSet.add(tp);
+                if (this.evadeTextCooldownMs <= 0) {
+                  this.evadeTextCooldownMs = 300;
+                  this.spawnFloatingText(tp.x, tp.groundY - 56, 'LOW EVADE!', '#ffe285', '13px');
+                }
               }
+              continue;
             }
-            continue;
-          }
-          if (this.player.isEvadeInvuln()) {
-            if (!proj.hitSet.has(this.player)) {
-              proj.hitSet.add(this.player);
-              if (this.evadeTextCooldownMs <= 0) {
-                this.evadeTextCooldownMs = 300;
-                this.spawnFloatingText(this.player.x, this.player.groundY - this.player.z - 80, 'EVADE!', '#96f0ff', '14px');
+            if (tp.isEvadeInvuln()) {
+              if (!proj.hitSet.has(tp)) {
+                proj.hitSet.add(tp);
+                if (this.evadeTextCooldownMs <= 0) {
+                  this.evadeTextCooldownMs = 300;
+                  this.spawnFloatingText(tp.x, tp.groundY - tp.z - 80, 'EVADE!', '#96f0ff', '14px');
+                }
               }
+              continue;
             }
-            continue;
+            this.applyDamageToPlayer(proj.damage, proj.x, 180, isGroundWave || isSlashWave ? 160 : 0, tp);
+            proj.destroy();
+            break;
           }
-          this.applyDamageToPlayer(proj.damage, proj.x, 180, isGroundWave || isSlashWave ? 160 : 0);
-          proj.destroy();
         }
       }
     }
@@ -3097,14 +4076,18 @@ export abstract class BaseStageScene extends Phaser.Scene {
         }
         this.drawPillarVfx(task.x, task.groundY, 56, palette.inner, palette.outer, 350);
         this.cameras.main.shake(120, 0.007);
-        if (
-          !this.stageEnded &&
-          Math.abs(this.player.x - task.x) <= task.radiusX &&
-          Math.abs(this.player.groundY - task.groundY) <= task.radiusY
-        ) {
-          const hit = this.applyDamageToPlayer(task.damage, task.x, 180, 190);
-          if (hit) {
-            task.onHitPlayer?.();
+        if (!this.stageEnded) {
+          for (const m of this.partyMembers) {
+            if (
+              m.player.alive &&
+              Math.abs(m.player.x - task.x) <= task.radiusX &&
+              Math.abs(m.player.groundY - task.groundY) <= task.radiusY
+            ) {
+              const hit = this.applyDamageToPlayer(task.damage, task.x, 180, 190, m.player);
+              if (hit) {
+                task.onHitPlayer?.();
+              }
+            }
           }
         }
       }
@@ -3119,27 +4102,49 @@ export abstract class BaseStageScene extends Phaser.Scene {
         continue;
       }
       pk.update(dtSec);
-      if (Math.abs(pk.x - this.player.x) <= 38 && Math.abs(pk.groundY - this.player.groundY) <= 30) {
+      const picker = this.partyMembers.find(
+        (m) => m.player.alive && Math.abs(pk.x - m.player.x) <= 38 && Math.abs(pk.groundY - m.player.groundY) <= 30
+      );
+      if (picker) {
+        const isLocal = picker.player === this.player;
         soundEngine.playPickup();
+        this.queueNetEvent({ t: 'sfx', name: 'pickup' });
         if (pk.type === 'gold') {
           const gVal = pk.goldValue;
-          this.gold += gVal;
-          this.score += gVal * 2;
+          picker.gold += gVal;
+          picker.score += gVal * 2;
+          if (isLocal) {
+            this.gold = picker.gold;
+            this.score = picker.score;
+          }
           this.spawnFloatingText(pk.x, pk.groundY - 40, `+${gVal} G`, '#ffe066', '15px');
         } else if (pk.type === 'weapon' && pk.weaponId) {
-          this.acquireWeapon(pk.weaponId, true);
+          this.acquireWeapon(pk.weaponId, true, picker);
         } else if (pk.type === 'meat') {
-          const healed = this.player.heal(42);
+          const healed = picker.player.heal(42);
           soundEngine.playHeal();
+          this.queueNetEvent({ t: 'sfx', name: 'heal' });
           this.spawnFloatingText(pk.x, pk.groundY - 40, `+${healed} HP (고기)`, '#6eff9e', '15px');
         } else if (pk.type === 'scroll') {
-          this.ringMenu.addItem('magic_scroll', 1);
+          if (isLocal) this.ringMenu.addItem('magic_scroll', 1);
+          else {
+            const sl = picker.ringItems.find((s) => s.id === 'magic_scroll');
+            if (sl) sl.count = Math.min(sl.maxCount, sl.count + 1);
+          }
           this.spawnFloatingText(pk.x, pk.groundY - 40, '마법 스크롤 +1', '#d9a3ff', '15px');
         } else if (pk.type === 'dagger_pack') {
-          this.ringMenu.addItem('dagger', 4);
+          if (isLocal) this.ringMenu.addItem('dagger', 4);
+          else {
+            const sl = picker.ringItems.find((s) => s.id === 'dagger');
+            if (sl) sl.count = Math.min(sl.maxCount, sl.count + 4);
+          }
           this.spawnFloatingText(pk.x, pk.groundY - 40, '투척 단검 +4', '#dce6f2', '15px');
         } else if (pk.type === 'holy_water_pack') {
-          this.ringMenu.addItem('holy_water', 2);
+          if (isLocal) this.ringMenu.addItem('holy_water', 2);
+          else {
+            const sl = picker.ringItems.find((s) => s.id === 'holy_water');
+            if (sl) sl.count = Math.min(sl.maxCount, sl.count + 2);
+          }
           this.spawnFloatingText(pk.x, pk.groundY - 40, '성수병 +2', '#7ae7ff', '15px');
         }
         pk.destroy();
@@ -3150,8 +4155,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected updateCameraAndVisuals(realDtSec: number): void {
     const cam = this.cameras.main;
+    const alive = this.getAlivePartyMembers();
+    const focusX =
+      coopManager.isHost() && alive.length > 0
+        ? alive.reduce((sum, m) => sum + m.player.x, 0) / alive.length
+        : this.player.x;
     const targetScrollX = Phaser.Math.Clamp(
-      this.player.x - cam.width * 0.42,
+      focusX - cam.width * 0.42,
       this.waveActive ? this.arenaMinX : cam.scrollX,
       Math.max(this.arenaMinX, this.arenaMaxX - cam.width)
     );
@@ -3206,5 +4216,443 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
 
     this.refreshHud();
+  }
+
+  // ==================== CO-OP SNAPSHOT BROADCAST & GUEST RENDERING ====================
+
+  protected getSecretRoomNetState(): WorldSnapshot['secretRoom'] {
+    return undefined;
+  }
+
+  protected applySecretRoomNetState(_state: NonNullable<WorldSnapshot['secretRoom']>): void {
+    // Overridden in SecretRoomScene
+  }
+
+  protected maybeBroadcastSnapshot(realDtMs: number): void {
+    this.snapshotSendAccumMs += realDtMs;
+    if (this.snapshotSendAccumMs < 40) return; // ~25Hz
+    this.snapshotSendAccumMs = 0;
+
+    const players: NetPlayerState[] = this.partyMembers.map((m) => {
+      const isLocal = m.player === this.player;
+      return {
+        slot: m.slot,
+        name: m.name,
+        classId: m.classId,
+        x: Math.round(m.player.x * 10) / 10,
+        groundY: Math.round(m.player.groundY * 10) / 10,
+        z: Math.round(m.player.z * 10) / 10,
+        facing: m.player.facing,
+        animKey: m.player.sprite.anims.currentAnim?.key ?? `hero_${m.classId}_idle`,
+        hp: m.player.hp,
+        maxHp: m.player.maxHp,
+        trailHp: Math.round(m.player.trailHp),
+        alive: m.player.alive,
+        guarding: m.player.guarding,
+        invuln: m.player.invulnTimer > 0,
+        hitFlash: m.player.hitFlashTimer > 0,
+        knockdown: m.player.knockdownTimer > 120,
+        specialRatio: Math.round(m.player.getSpecialReadyRatio() * 100) / 100,
+        holyEmpowered: m.player.isHolyEmpowered(),
+        bloodRageRatio: Math.round(m.player.getBloodRageBonusRatio() * 100) / 100,
+        whirlwinding: m.player.isWhirlwinding(),
+        score: isLocal ? this.score : m.score,
+        gold: isLocal ? this.gold : m.gold,
+        kills: isLocal ? this.kills : m.kills,
+        comboCount: isLocal ? this.comboCount : m.comboCount,
+        maxCombo: isLocal ? this.maxCombo : m.maxCombo,
+        equippedWeaponId: isLocal ? this.equippedWeaponId : m.equippedWeaponId,
+        ownedWeapons: isLocal ? [...this.ownedWeapons] : [...m.ownedWeapons],
+        unlockedSkills: m.player.getUnlockedSkills(),
+        ringSlots: isLocal
+          ? this.ringMenu.getItemSlots()
+          : m.ringItems.map((s) => ({ id: s.id, count: s.count })),
+        ringOpen: isLocal ? this.ringMenu.isOpen() : m.ringOpen,
+      };
+    });
+
+    const snap: WorldSnapshot = {
+      kind: 'snapshot',
+      tick: ++this.snapshotTick,
+      stageId: this.stageDef.id,
+      isSecretRoom: this.isSecretRoomScene,
+      elapsedSeconds: Math.round(this.stageElapsedSec * 100) / 100,
+      waveActive: this.waveActive,
+      currentWaveIdx: this.currentWaveIdx,
+      arenaMinX: this.arenaMinX,
+      arenaMaxX: this.arenaMaxX,
+      cameraScrollX: Math.round(this.cameras.main.scrollX),
+      crimsonTarget: this.crimsonTarget,
+      goBannerVisible: this.goBanner?.visible ?? false,
+      bossHudVisible: this.bossHudContainer?.visible ?? false,
+      players,
+      enemies: this.enemies.map((e) => ({
+        id: this.getNetId(e),
+        type: e.enemyType,
+        x: Math.round(e.x * 10) / 10,
+        groundY: Math.round(e.groundY * 10) / 10,
+        z: Math.round(e.z * 10) / 10,
+        facing: e.facing,
+        animKey: e.sprite.anims.currentAnim?.key ?? `enemy_${e.enemyType}_idle`,
+        hp: e.hp,
+        maxHp: e.maxHp,
+        trailHp: Math.round(e.trailHp),
+        alive: e.alive,
+        stun: e.stunTimer > 0,
+        knockdown: e.knockdownTimer > 120,
+        hitFlash: e.hitFlashTimer > 0,
+      })),
+      boss:
+        this.boss && this.boss.alive
+          ? {
+              type: this.stageDef.bossType,
+              x: Math.round(this.boss.x * 10) / 10,
+              groundY: Math.round(this.boss.groundY * 10) / 10,
+              z: Math.round(this.boss.z * 10) / 10,
+              facing: this.boss.facing,
+              animKey: this.boss.sprite.anims.currentAnim?.key ?? `enemy_${this.stageDef.bossType}_idle`,
+              hp: this.boss.hp,
+              maxHp: this.boss.maxHp,
+              trailHp: Math.round(this.boss.trailHp),
+              phase: this.boss.phase,
+              alive: this.boss.alive,
+              invuln: this.boss.isInvulnerable(),
+              stun: this.boss.stunTimer > 0,
+              hitFlash: this.boss.hitFlashTimer > 0,
+            }
+          : null,
+      projectiles: this.projectiles
+        .filter((pr) => pr.active)
+        .map((pr) => ({
+          id: this.getNetId(pr),
+          kind: pr.kind,
+          fromPlayer: pr.fromPlayer,
+          x: Math.round(pr.x),
+          groundY: Math.round(pr.groundY),
+          z: Math.round(pr.z),
+          vx: Math.round(pr.vx),
+          angle: Math.round(pr.sprite.angle),
+        })),
+      firePools: this.firePools
+        .filter((fp) => fp.active)
+        .map((fp) => ({
+          id: this.getNetId(fp),
+          x: Math.round(fp.x),
+          groundY: Math.round(fp.groundY),
+          lifeMs: Math.round(fp.lifeMs),
+        })),
+      sanctuaryZones: this.sanctuaryZones
+        .filter((sz) => sz.active)
+        .map((sz) => ({
+          id: this.getNetId(sz),
+          x: Math.round(sz.x),
+          groundY: Math.round(sz.groundY),
+          lifeMs: Math.round(sz.lifeMs),
+        })),
+      pickups: this.pickups
+        .filter((pk) => pk.active)
+        .map((pk) => ({
+          id: this.getNetId(pk),
+          type: pk.type,
+          weaponId: pk.weaponId,
+          goldValue: pk.goldValue,
+          x: Math.round(pk.x),
+          groundY: Math.round(pk.groundY),
+          z: Math.round(pk.z),
+        })),
+      props: this.props.map((pr, idx) => ({ idx, broken: pr.broken, hp: pr.hp })),
+      hazards: this.hazards.map((hz, idx) => ({ idx, ...hz.getNetState() })),
+      strikes: this.strikeTasks.map((st) => ({
+        id: this.getNetId(st),
+        x: Math.round(st.x),
+        groundY: Math.round(st.groundY),
+        radiusX: st.radiusX,
+        radiusY: st.radiusY,
+        style: st.style,
+        progress: Math.round(Phaser.Math.Clamp(1 - st.timerMs / Math.max(1, st.totalMs), 0, 1) * 100) / 100,
+      })),
+      secretDoors: this.secretDoors.map((d) => ({ id: d.def.id, cleared: d.cleared })),
+      secretRoom: this.getSecretRoomNetState(),
+      events: this.pendingNetEvents,
+    };
+
+    this.pendingNetEvents = [];
+    coopManager.broadcastFromHost(snap);
+  }
+
+  protected updateGuestFrame(input: InputSnapshot, realDtMs: number, realDtSec: number): void {
+    // 1. Handle local Ring Menu & Quickslots (NEVER pauses world!)
+    const ringWasOpen = this.ringMenu.isOpen();
+    if (!this.stageEnded && !this.secretRoomEntering && this.player.alive && !this.helpOpen) {
+      if (this.ringNavCooldown > 0) this.ringNavCooldown -= realDtMs;
+
+      if (!ringWasOpen) {
+        if (input.quickSlotPressed === 1) {
+          this.triggerQuickItem('dagger');
+        } else if (input.quickSlotPressed === 2) {
+          this.triggerQuickItem('holy_water');
+        } else if (input.quickSlotPressed === 3) {
+          this.triggerQuickItem('potion');
+        } else if (input.quickSlotPressed === 4) {
+          this.triggerQuickItem('magic_scroll');
+        } else if (input.quickSlotPressed === 5) {
+          this.triggerCycleWeapon();
+        } else if (input.ringTogglePressed) {
+          this.ringMenu.openMenu(0, 'tab');
+        } else if (input.ringPrevPressed) {
+          this.ringMenu.openMenu(0, 'q');
+        } else if (input.ringNextPressed) {
+          this.ringMenu.openMenu(0, 'e');
+        }
+      } else {
+        const closePressed =
+          input.ringTogglePressed || input.ringPrevPressed || input.ringNextPressed || input.cancelPressed;
+        if (closePressed && this.ringMenu.canAcceptCloseInput()) {
+          this.ringMenu.closeMenu(true);
+        } else if (input.moveX < 0 && this.ringNavCooldown <= 0) {
+          this.ringMenu.rotate(-1);
+          this.ringNavCooldown = 170;
+        } else if (input.moveX > 0 && this.ringNavCooldown <= 0) {
+          this.ringMenu.rotate(1);
+          this.ringNavCooldown = 170;
+        } else if (input.confirmPressed && this.ringMenu.canAcceptCloseInput()) {
+          const sel = this.ringMenu.getSelectedSlot();
+          if (sel) {
+            if (sel.kind === 'weapon' && sel.weaponId) {
+              this.ringMenu.closeMenu(false);
+              coopManager.sendToHost({ kind: 'action', action: 'equip_weapon', weaponId: sel.weaponId });
+            } else if (sel.count > 0) {
+              this.ringMenu.closeMenu(false);
+              coopManager.sendToHost({ kind: 'action', action: 'use_item', itemId: sel.id as RingItemId });
+            } else {
+              soundEngine.playGuard(false);
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Accumulate & send guest input packet to Host (~30Hz, immediate on edge press)
+    const controlsLocked = ringWasOpen || this.ringMenu.isOpen() || this.helpOpen || this.stageEnded;
+    const pkt: GuestInputPacket = this.pendingGuestInput ?? {
+      kind: 'input',
+      seq: ++this.guestInputSeq,
+      moveX: 0,
+      moveY: 0,
+      attackHeld: false,
+      guardHeld: false,
+      ringOpen: this.ringMenu.isOpen(),
+      upJustPressed: false,
+      attackPressed: false,
+      jumpPressed: false,
+      guardPressed: false,
+      specialPressed: false,
+      specialCommandDir: 0,
+      stunStrikeDir: 0,
+      risingLauncherPressed: false,
+      megaCrashPressed: false,
+      dashTriggerDir: 0,
+      slideTriggerDir: 0,
+      slideShortcutPressed: false,
+      ringNextPressed: false,
+    };
+    pkt.ringOpen = this.ringMenu.isOpen();
+    if (controlsLocked) {
+      pkt.moveX = 0;
+      pkt.moveY = 0;
+      pkt.attackHeld = false;
+      pkt.guardHeld = false;
+    } else {
+      pkt.moveX = (input.moveX < 0 ? -1 : input.moveX > 0 ? 1 : 0) as -1 | 0 | 1;
+      pkt.moveY = (input.moveY < 0 ? -1 : input.moveY > 0 ? 1 : 0) as -1 | 0 | 1;
+      pkt.attackHeld = input.attackHeld;
+      pkt.guardHeld = input.guardHeld;
+      pkt.upJustPressed = pkt.upJustPressed || input.upJustPressed;
+      pkt.attackPressed = pkt.attackPressed || input.attackPressed;
+      pkt.jumpPressed = pkt.jumpPressed || input.jumpPressed;
+      pkt.guardPressed = pkt.guardPressed || input.guardPressed;
+      pkt.specialPressed = pkt.specialPressed || input.specialPressed;
+      if (input.specialCommandDir !== 0) pkt.specialCommandDir = input.specialCommandDir;
+      if (input.stunStrikeDir !== 0) pkt.stunStrikeDir = input.stunStrikeDir;
+      pkt.risingLauncherPressed = pkt.risingLauncherPressed || input.risingLauncherPressed;
+      pkt.megaCrashPressed = pkt.megaCrashPressed || input.megaCrashPressed;
+      if (input.dashTriggerDir !== 0) pkt.dashTriggerDir = input.dashTriggerDir;
+      if (input.slideTriggerDir !== 0) pkt.slideTriggerDir = input.slideTriggerDir;
+      pkt.slideShortcutPressed = pkt.slideShortcutPressed || input.slideShortcutPressed;
+      pkt.ringNextPressed = pkt.ringNextPressed || input.ringNextPressed;
+    }
+    this.pendingGuestInput = pkt;
+
+    const hasEdge =
+      pkt.upJustPressed ||
+      pkt.attackPressed ||
+      pkt.jumpPressed ||
+      pkt.guardPressed ||
+      pkt.specialPressed ||
+      pkt.specialCommandDir !== 0 ||
+      pkt.stunStrikeDir !== 0 ||
+      pkt.risingLauncherPressed ||
+      pkt.megaCrashPressed ||
+      pkt.dashTriggerDir !== 0 ||
+      pkt.slideTriggerDir !== 0 ||
+      pkt.slideShortcutPressed ||
+      pkt.ringNextPressed;
+
+    this.guestInputSendAccumMs += realDtMs;
+    if (hasEdge || this.guestInputSendAccumMs >= 33) {
+      this.guestInputSendAccumMs = 0;
+      coopManager.sendToHost(pkt);
+      this.pendingGuestInput = null;
+    }
+
+    // 3. Interpolate all puppets smoothly at 60fps & update camera/parallax/HUD
+    this.guestRenderer?.interpolate(realDtSec);
+    const myPos = this.guestRenderer?.getPlayerVisualPos(coopManager.mySlot);
+    if (myPos) {
+      this.player.x = myPos.x;
+      this.player.groundY = myPos.groundY;
+      this.player.z = myPos.z;
+    }
+    this.ringMenu.update(this.player.x, this.player.groundY - this.player.z, realDtSec);
+
+    if (this.latestGuestSnapshot) {
+      const cam = this.cameras.main;
+      cam.scrollX += (this.latestGuestSnapshot.cameraScrollX - cam.scrollX) * Math.min(1, realDtSec * 12);
+      if (this.farArches) this.farArches.tilePositionX = cam.scrollX * 0.22;
+      if (this.midCathedral) this.midCathedral.tilePositionX = cam.scrollX * 0.55;
+      if (this.floorTile) this.floorTile.tilePositionX = cam.scrollX;
+
+      for (const h of this.latestGuestSnapshot.hazards) {
+        const hz = this.hazards[h.idx];
+        if (hz) hz.applyNetVisual(h.state, h.progress, realDtSec);
+      }
+
+      const fx = getArcadePostFX(cam);
+      if (fx) {
+        fx.crimsonIntensity += (this.latestGuestSnapshot.crimsonTarget - fx.crimsonIntensity) * Math.min(1, realDtSec * 3.5);
+        const visibleLights: Array<{ nx: number; ny: number; intensity: number }> = [];
+        for (const t of this.torchSprites) {
+          const sx = t.x - cam.scrollX;
+          if (sx >= -80 && sx <= cam.width + 80) {
+            visibleLights.push({ nx: sx / cam.width, ny: 1.0 - t.y / cam.height, intensity: 1.0 });
+            if (visibleLights.length >= 4) break;
+          }
+        }
+        fx.setTorches(visibleLights);
+      }
+    }
+
+    const targetHpW = Math.round(this.hudHpBarWidth * Phaser.Math.Clamp(this.player.hp / Math.max(1, this.player.maxHp), 0, 1));
+    const curTrailW = this.hpTrailFill.displayWidth;
+    if (curTrailW > targetHpW) {
+      this.hpTrailFill.setDisplaySize(Math.max(targetHpW, curTrailW - 110 * realDtSec), 12);
+    } else {
+      this.hpTrailFill.setDisplaySize(targetHpW, 12);
+    }
+    this.refreshHud();
+  }
+
+  protected applyGuestSnapshot(snap: WorldSnapshot): void {
+    this.stageElapsedSec = snap.elapsedSeconds;
+    this.waveActive = snap.waveActive;
+    this.currentWaveIdx = snap.currentWaveIdx;
+    this.arenaMinX = snap.arenaMinX;
+    this.arenaMaxX = snap.arenaMaxX;
+    this.crimsonTarget = snap.crimsonTarget;
+    this.goBanner?.setVisible(snap.goBannerVisible);
+
+    // Sync props
+    for (const ps of snap.props) {
+      const prop = this.props[ps.idx];
+      if (prop && ps.broken && !prop.broken) {
+        prop.broken = true;
+        prop.hp = 0;
+        prop.sprite.setFrame(1).setAlpha(0.75);
+      }
+    }
+
+    // Sync secret doors
+    for (const sd of snap.secretDoors) {
+      const door = this.secretDoors.find((d) => d.def.id === sd.id);
+      if (door && sd.cleared && !door.cleared) {
+        door.cleared = true;
+        door.sprite.setFrame(1);
+        door.glow.setVisible(false);
+        door.promptContainer.setVisible(false);
+        door.clearedBadge.setVisible(true);
+      }
+    }
+
+    if (snap.secretRoom) {
+      this.applySecretRoomNetState(snap.secretRoom);
+    }
+
+    // Sync local player HUD fields from authoritative player state
+    const me = snap.players.find((p) => p.slot === coopManager.mySlot);
+    if (me) {
+      this.player.x = me.x;
+      this.player.groundY = me.groundY;
+      this.player.z = me.z;
+      this.player.facing = me.facing;
+      this.player.hp = me.hp;
+      this.player.maxHp = me.maxHp;
+      this.player.trailHp = me.trailHp;
+      this.player.alive = me.alive;
+      this.player.specialCooldownTimer = Math.round((1 - me.specialRatio) * this.player.classDef.specialCooldownMs);
+      this.score = me.score;
+      this.gold = me.gold;
+      this.kills = me.kills;
+      this.comboCount = me.comboCount;
+      this.maxCombo = me.maxCombo;
+
+      const weaponsChanged =
+        this.equippedWeaponId !== me.equippedWeaponId ||
+        this.ownedWeapons.length !== me.ownedWeapons.length;
+      if (weaponsChanged) {
+        this.ownedWeapons = [...me.ownedWeapons];
+        this.equippedWeaponId = me.equippedWeaponId;
+        this.player.equipWeapon(this.equippedWeaponId);
+        this.ringMenu.syncWeapons(this.ownedWeapons, this.equippedWeaponId, this.classId);
+      }
+      me.unlockedSkills.forEach((sk) => this.player.unlockSkill(sk));
+      this.ringMenu.setItemCounts(me.ringSlots);
+    }
+
+    this.guestRenderer?.applySnapshot(snap, coopManager.mySlot);
+  }
+
+  public getCoopDebugState(): Record<string, unknown> {
+    const isGuest = coopManager.isGuest();
+    const gSnap = this.latestGuestSnapshot;
+    return {
+      sceneKey: this.scene.key,
+      stageId: this.stageDef.id,
+      mode: coopManager.mode,
+      mySlot: coopManager.mySlot,
+      roomCode: coopManager.getRoomCode(),
+      elapsedSec: Math.round(this.stageElapsedSec * 1000) / 1000,
+      ringOpen: this.ringMenu.isOpen(),
+      quickslots: this.ringMenu.getItemSlots(),
+      equippedWeaponId: this.equippedWeaponId,
+      ownedWeapons: this.ownedWeapons,
+      waveActive: this.waveActive,
+      kills: this.kills,
+      score: this.score,
+      gold: this.gold,
+      playerX: Math.round(this.player.x),
+      playerGroundY: Math.round(this.player.groundY),
+      playerHp: this.player.hp,
+      playerAlive: this.player.alive,
+      partyCount: isGuest ? (gSnap?.players.length ?? 0) : this.partyMembers.length,
+      partyPositions: isGuest
+        ? (gSnap?.players ?? []).map((p) => ({ slot: p.slot, x: Math.round(p.x), y: Math.round(p.groundY), hp: p.hp, alive: p.alive, classId: p.classId }))
+        : this.partyMembers.map((m) => ({ slot: m.slot, x: Math.round(m.player.x), y: Math.round(m.player.groundY), hp: m.player.hp, alive: m.player.alive, classId: m.classId })),
+      enemyCount: isGuest ? (gSnap?.enemies.length ?? 0) : this.enemies.filter((e) => e.alive).length,
+      enemyPositions: isGuest
+        ? (gSnap?.enemies ?? []).map((e) => ({ id: e.id, x: Math.round(e.x), hp: e.hp }))
+        : this.enemies.filter((e) => e.alive).map((e) => ({ id: this.getNetId(e), x: Math.round(e.x), hp: e.hp })),
+      bossAlive: isGuest ? Boolean(gSnap?.boss?.alive) : Boolean(this.boss?.alive),
+      snapshotTick: isGuest ? (gSnap?.tick ?? 0) : this.snapshotTick,
+    };
   }
 }

@@ -8,6 +8,14 @@ import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame } from '../graphics/PortraitUI';
 import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
+import { coopManager } from '../net/CoopManager';
+import {
+  BranchVoteResult,
+  decideStage2Branch,
+  Stage2BranchId,
+  TransitionMemberStatus,
+  TransitionSyncPayload,
+} from '../net/CoopProtocol';
 
 type ShopOfferId =
   | 'skill_stun_strike'
@@ -162,8 +170,26 @@ export class StageTransitionScene extends Phaser.Scene {
   private inputLockMs = 0;
   private navCooldownMs = 0;
   private transitioning = false;
-  private key1?: Phaser.Input.Keyboard.Key;
-  private key2?: Phaser.Input.Keyboard.Key;
+  private keyR?: Phaser.Input.Keyboard.Key;
+
+  // Co-op Shop / Ready / Voting state
+  private myReady = false;
+  private myVote: Stage2BranchId | undefined = undefined;
+  private coopUnsubs: Array<() => void> = [];
+  private hostMemberStates = new Map<
+    number,
+    { ready: boolean; vote?: Stage2BranchId; carryover: CarryoverState }
+  >();
+  private syncedMembers: TransitionMemberStatus[] = [];
+  private syncedDecision?: BranchVoteResult;
+  private coopReadyBannerText?: Phaser.GameObjects.Text;
+  private shopReadyBtn?: Phaser.GameObjects.Rectangle;
+  private shopReadyLabel?: Phaser.GameObjects.Text;
+  private branchReadyBtn?: Phaser.GameObjects.Rectangle;
+  private branchReadyLabel?: Phaser.GameObjects.Text;
+  private routeAVoteBadge?: Phaser.GameObjects.Text;
+  private routeBVoteBadge?: Phaser.GameObjects.Text;
+  private voteDecisionBanner?: Phaser.GameObjects.Text;
 
   // Shared top status HUD
   private goldStatusText!: Phaser.GameObjects.Text;
@@ -211,26 +237,31 @@ export class StageTransitionScene extends Phaser.Scene {
   }): void {
     this.nextDestination = data?.nextDestination ?? 'stage2_branch';
     this.fromStageId = data?.fromStageId ?? 'stage1';
-    const fallbackClass = CLASS_MAP.paladin;
-    if (data?.carryover) {
-      const owned: WeaponId[] = data.carryover.ownedWeapons?.length
-        ? Array.from(new Set<WeaponId>(['iron_default', ...data.carryover.ownedWeapons]))
+    const myCoopCarry = coopManager.isCoop() ? coopManager.partyCarryovers[coopManager.mySlot] : undefined;
+    const incoming = myCoopCarry ?? data?.carryover;
+    const fallbackClassId = coopManager.isCoop()
+      ? coopManager.getMyMember()?.classId ?? 'paladin'
+      : 'paladin';
+    const fallbackClass = CLASS_MAP[fallbackClassId] ?? CLASS_MAP.paladin;
+    if (incoming) {
+      const owned: WeaponId[] = incoming.ownedWeapons?.length
+        ? Array.from(new Set<WeaponId>(['iron_default', ...incoming.ownedWeapons]))
         : ['iron_default'];
       const equipped: WeaponId =
-        data.carryover.equippedWeaponId && owned.includes(data.carryover.equippedWeaponId)
-          ? data.carryover.equippedWeaponId
+        incoming.equippedWeaponId && owned.includes(incoming.equippedWeaponId)
+          ? incoming.equippedWeaponId
           : 'iron_default';
       this.carryover = {
-        ...data.carryover,
-        ringSlots: data.carryover.ringSlots.map((s) => ({ ...s })),
-        hpUpgradesPurchased: data.carryover.hpUpgradesPurchased ?? 0,
-        unlockedSkills: [...new Set(data.carryover.unlockedSkills ?? [])],
+        ...incoming,
+        ringSlots: incoming.ringSlots.map((s) => ({ ...s })),
+        hpUpgradesPurchased: incoming.hpUpgradesPurchased ?? 0,
+        unlockedSkills: [...new Set(incoming.unlockedSkills ?? [])],
         ownedWeapons: owned,
         equippedWeaponId: equipped,
       };
     } else {
       this.carryover = {
-        classId: 'paladin',
+        classId: fallbackClass.id,
         hp: fallbackClass.stats.hp,
         maxHp: fallbackClass.stats.hp,
         score: 0,
@@ -262,10 +293,14 @@ export class StageTransitionScene extends Phaser.Scene {
     this.navCooldownMs = 0;
     this.transitioning = false;
     this.toastTimerMs = 0;
+    this.myReady = false;
+    this.myVote = this.nextDestination === 'stage2_branch' ? 'stage2a' : undefined;
+    this.hostMemberStates.clear();
+    this.syncedMembers = [];
+    this.syncedDecision = undefined;
 
     if (this.input.keyboard) {
-      this.key1 = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ONE);
-      this.key2 = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.TWO);
+      this.keyR = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
     }
 
     if (this.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
@@ -344,7 +379,7 @@ export class StageTransitionScene extends Phaser.Scene {
 
     // Floating feedback toast
     this.toastText = this.add
-      .text(width / 2, 84, '', {
+      .text(width / 2, coopManager.isCoop() ? 98 : 84, '', {
         fontSize: '13px',
         fontStyle: 'bold',
         color: '#8affb0',
@@ -355,13 +390,33 @@ export class StageTransitionScene extends Phaser.Scene {
       .setDepth(50)
       .setVisible(false);
 
+    if (coopManager.isCoop()) {
+      this.coopReadyBannerText = this.add
+        .text(width / 2, 81, 'CO-OP PARTY READY 0/2', {
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#8cf2ff',
+          backgroundColor: 'rgba(15, 24, 38, 0.92)',
+          padding: { x: 10, y: 3 },
+        })
+        .setOrigin(0.5)
+        .setDepth(45);
+    }
+
     this.buildShopView(width, height);
     this.buildBranchView(width, height);
+
+    this.setupCoopTransitionSync();
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      for (const u of this.coopUnsubs) u();
+      this.coopUnsubs = [];
+    });
 
     this.setMode('shop');
     this.refreshStatusTexts();
     this.refreshShopVisuals();
     this.refreshBranchVisuals();
+    this.refreshCoopBanner();
   }
 
   private buildShopView(width: number, height: number): void {
@@ -500,9 +555,12 @@ export class StageTransitionScene extends Phaser.Scene {
       this.cardNodes.push({ container, card, iconBg, icon, titleTxt, descTxt, countTxt, priceTxt });
     }
 
-    // Proceed to Branch Selection Button
+    // Proceed to Branch Selection Button (+ Co-op READY toggle side-by-side when in Co-op!)
+    const isCoop = coopManager.isCoop();
+    const proceedX = isCoop ? width / 2 - 140 : width / 2;
+    const proceedW = isCoop ? 340 : 410;
     this.proceedBtn = this.add
-      .rectangle(width / 2, height - 62, 410, 44, 0x3b1526, 0.96)
+      .rectangle(proceedX, height - 62, proceedW, 44, 0x3b1526, 0.96)
       .setStrokeStyle(2.5, 0xf2c14e)
       .setInteractive({ useHandCursor: true })
       .on('pointerover', () => {
@@ -517,20 +575,40 @@ export class StageTransitionScene extends Phaser.Scene {
 
     this.proceedLabel = this.add
       .text(
-        width / 2,
+        proceedX,
         height - 62,
-        this.nextDestination === 'stage4'
-          ? '▶  FINAL STAGE 4 「심연의 알현실」 최종 결전 출정  ➔'
-          : this.nextDestination === 'stage3'
-            ? '▶  STAGE 3 「피의 용광로」 출정으로 진행  ➔'
-            : '▶  STAGE 2 분기 루트 선택으로 진행  ➔',
+        isCoop
+          ? this.nextDestination === 'stage2_branch'
+            ? '▶  STAGE 2 분기 투표 & 준비  ➔'
+            : '▶  다음 스테이지 출정 준비  ➔'
+          : this.nextDestination === 'stage4'
+            ? '▶  FINAL STAGE 4 「심연의 알현실」 최종 결전 출정  ➔'
+            : this.nextDestination === 'stage3'
+              ? '▶  STAGE 3 「피의 용광로」 출정으로 진행  ➔'
+              : '▶  STAGE 2 분기 루트 선택으로 진행  ➔',
         {
-          fontSize: '15px',
+          fontSize: isCoop ? '13.5px' : '15px',
           fontStyle: 'bold',
           color: '#ffe699',
         }
       )
       .setOrigin(0.5);
+
+    if (isCoop) {
+      this.shopReadyBtn = this.add
+        .rectangle(width / 2 + 195, height - 62, 260, 44, 0x163226, 0.96)
+        .setStrokeStyle(2.5, 0x6effa8)
+        .setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => this.toggleCoopReady());
+      this.shopReadyLabel = this.add
+        .text(width / 2 + 195, height - 62, '[R] READY 토글 (0/2)', {
+          fontSize: '13.5px',
+          fontStyle: 'bold',
+          color: '#9cffbe',
+        })
+        .setOrigin(0.5);
+      this.shopContainer.add([this.shopReadyBtn, this.shopReadyLabel]);
+    }
 
     const hint = this.add
       .text(
@@ -618,7 +696,13 @@ export class StageTransitionScene extends Phaser.Scene {
             this.refreshBranchVisuals();
           }
         })
-        .on('pointerdown', () => this.launchStage(isStage4 ? 'stage4' : 'stage3'));
+        .on('pointerdown', () => {
+          if (coopManager.isCoop()) {
+            this.toggleCoopReady();
+          } else {
+            this.launchStage(isStage4 ? 'stage4' : 'stage3');
+          }
+        });
 
       const preview = this.add
         .image(width / 2, cardY - 62, isStage4 ? 'bg_4_mid' : 'bg_3_mid')
@@ -683,8 +767,9 @@ export class StageTransitionScene extends Phaser.Scene {
         }
       );
 
+      const backX = coopManager.isCoop() ? width / 2 - 160 : width / 2;
       this.backShopBtn = this.add
-        .rectangle(width / 2, height - 64, 270, 40, 0x1b1124, 0.95)
+        .rectangle(backX, height - 64, 260, 40, 0x1b1124, 0.95)
         .setStrokeStyle(2, 0x7c5b75)
         .setInteractive({ useHandCursor: true })
         .on('pointerover', () => {
@@ -697,12 +782,28 @@ export class StageTransitionScene extends Phaser.Scene {
         .on('pointerdown', () => this.setMode('shop'));
 
       this.backShopLabel = this.add
-        .text(width / 2, height - 64, '← 행상인 상점으로 돌아가기 [Esc]', {
-          fontSize: '13px',
+        .text(backX, height - 64, '← 행상인 상점으로 돌아가기 [Esc]', {
+          fontSize: '12.5px',
           fontStyle: 'bold',
           color: '#dfd0e6',
         })
         .setOrigin(0.5);
+
+      if (coopManager.isCoop()) {
+        this.branchReadyBtn = this.add
+          .rectangle(width / 2 + 160, height - 64, 280, 40, 0x163226, 0.96)
+          .setStrokeStyle(2.5, 0x6effa8)
+          .setInteractive({ useHandCursor: true })
+          .on('pointerdown', () => this.toggleCoopReady());
+        this.branchReadyLabel = this.add
+          .text(width / 2 + 160, height - 64, '[R] READY 토글 (0/2)', {
+            fontSize: '13px',
+            fontStyle: 'bold',
+            color: '#9cffbe',
+          })
+          .setOrigin(0.5);
+        this.branchContainer.add([this.branchReadyBtn, this.branchReadyLabel]);
+      }
 
       const hint = this.add
         .text(
@@ -782,7 +883,13 @@ export class StageTransitionScene extends Phaser.Scene {
           this.refreshBranchVisuals();
         }
       })
-      .on('pointerdown', () => this.launchStage('stage2a'));
+      .on('pointerdown', () => {
+        if (coopManager.isCoop()) {
+          this.castBranchVote('stage2a');
+        } else {
+          this.launchStage('stage2a');
+        }
+      });
 
     const aPreview = this.add.image(leftX, cardY - 62, 'bg_2a_mid').setDisplaySize(366, 98).setAlpha(0.75);
     const aBoss = this.add.sprite(leftX + 106, cardY - 22, 'enemy_ossian', 0).setOrigin(0.5, 0.9).setScale(0.68);
@@ -829,7 +936,13 @@ export class StageTransitionScene extends Phaser.Scene {
           this.refreshBranchVisuals();
         }
       })
-      .on('pointerdown', () => this.launchStage('stage2b'));
+      .on('pointerdown', () => {
+        if (coopManager.isCoop()) {
+          this.castBranchVote('stage2b');
+        } else {
+          this.launchStage('stage2b');
+        }
+      });
 
     const bPreview = this.add.image(rightX, cardY - 62, 'bg_2b_mid').setDisplaySize(366, 98).setAlpha(0.8);
     const bBoss = this.add.sprite(rightX + 106, cardY - 22, 'enemy_carmilla', 0).setOrigin(0.5, 0.9).setScale(0.68);
@@ -865,8 +978,10 @@ export class StageTransitionScene extends Phaser.Scene {
       }
     );
 
+    const isCoop = coopManager.isCoop();
+    const backX = isCoop ? width / 2 - 165 : width / 2;
     this.backShopBtn = this.add
-      .rectangle(width / 2, height - 64, 270, 40, 0x1b1124, 0.95)
+      .rectangle(backX, height - 64, 265, 40, 0x1b1124, 0.95)
       .setStrokeStyle(2, 0x7c5b75)
       .setInteractive({ useHandCursor: true })
       .on('pointerover', () => {
@@ -879,12 +994,65 @@ export class StageTransitionScene extends Phaser.Scene {
       .on('pointerdown', () => this.setMode('shop'));
 
     this.backShopLabel = this.add
-      .text(width / 2, height - 64, '← 행상인 상점으로 돌아가기 [Esc]', {
-        fontSize: '13px',
+      .text(backX, height - 64, '← 행상인 상점으로 돌아가기 [Esc]', {
+        fontSize: '12.5px',
         fontStyle: 'bold',
         color: '#dfd0e6',
       })
       .setOrigin(0.5);
+
+    if (isCoop) {
+      this.routeAVoteBadge = this.add
+        .text(leftX + 178, cardY - 118, '투표: 0표', {
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#8cf2ff',
+          backgroundColor: 'rgba(10, 24, 38, 0.9)',
+          padding: { x: 6, y: 2 },
+        })
+        .setOrigin(1, 0);
+
+      this.routeBVoteBadge = this.add
+        .text(rightX + 178, cardY - 118, '투표: 0표', {
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#ff96aa',
+          backgroundColor: 'rgba(38, 10, 22, 0.9)',
+          padding: { x: 6, y: 2 },
+        })
+        .setOrigin(1, 0);
+
+      this.voteDecisionBanner = this.add
+        .text(width / 2, 154, '다수결 투표 (동률 시 호스트 선택 우선) · 전원 READY 시 출정!', {
+          fontSize: '11px',
+          fontStyle: 'bold',
+          color: '#ffe680',
+          backgroundColor: 'rgba(28, 12, 34, 0.92)',
+          padding: { x: 10, y: 2 },
+        })
+        .setOrigin(0.5);
+
+      this.branchReadyBtn = this.add
+        .rectangle(width / 2 + 165, height - 64, 280, 40, 0x163226, 0.96)
+        .setStrokeStyle(2.5, 0x6effa8)
+        .setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => this.toggleCoopReady());
+      this.branchReadyLabel = this.add
+        .text(width / 2 + 165, height - 64, '[R] READY 토글 (0/2)', {
+          fontSize: '13px',
+          fontStyle: 'bold',
+          color: '#9cffbe',
+        })
+        .setOrigin(0.5);
+
+      this.branchContainer.add([
+        this.routeAVoteBadge,
+        this.routeBVoteBadge,
+        this.voteDecisionBanner,
+        this.branchReadyBtn,
+        this.branchReadyLabel,
+      ]);
+    }
 
     const hint = this.add
       .text(width / 2, height - 22, '←/→ 루트 선택  |  Enter / J / Z / Space / 클릭: 출정  |  ↓ / Esc: 행상인 상점으로 돌아가기', {
@@ -975,6 +1143,7 @@ export class StageTransitionScene extends Phaser.Scene {
       this.showToast(`${offer.titleKo} 습득 완료! (-${offer.price} G)`, '#7effa8');
       this.refreshStatusTexts();
       this.refreshShopVisuals();
+      this.syncMyTransitionState();
       return;
     }
 
@@ -989,6 +1158,7 @@ export class StageTransitionScene extends Phaser.Scene {
           this.showToast(`주무기 장착 변경: ${wName}`, WEAPON_MAP[wId].rarityHex);
           this.refreshStatusTexts();
           this.refreshShopVisuals();
+          this.syncMyTransitionState();
         } else {
           this.showToast(`이미 장착 중인 무기입니다 (${wName})`, '#ffd066');
         }
@@ -1007,6 +1177,7 @@ export class StageTransitionScene extends Phaser.Scene {
       this.showToast(`${wName} 구매 & 장착 완료! (-${offer.price} G)`, WEAPON_MAP[wId].rarityHex);
       this.refreshStatusTexts();
       this.refreshShopVisuals();
+      this.syncMyTransitionState();
       return;
     }
 
@@ -1066,6 +1237,7 @@ export class StageTransitionScene extends Phaser.Scene {
     this.showToast(`${offer.titleKo} 구매 완료! (-${offer.price} G)`, '#7effa8');
     this.refreshStatusTexts();
     this.refreshShopVisuals();
+    this.syncMyTransitionState();
   }
 
   private refreshStatusTexts(): void {
@@ -1261,6 +1433,252 @@ export class StageTransitionScene extends Phaser.Scene {
     });
   }
 
+  // ==================== CO-OP SHOP READY & BRANCH VOTING ====================
+
+  private setupCoopTransitionSync(): void {
+    this.coopUnsubs = [];
+    if (!coopManager.isCoop()) return;
+
+    if (coopManager.isHost()) {
+      for (const m of coopManager.getMembers()) {
+        const c = coopManager.partyCarryovers[m.slot] ?? this.carryover;
+        this.hostMemberStates.set(m.slot, {
+          ready: false,
+          vote: this.nextDestination === 'stage2_branch' ? 'stage2a' : undefined,
+          carryover: { ...c, ringSlots: c.ringSlots.map((s) => ({ ...s })) },
+        });
+      }
+      this.hostMemberStates.set(coopManager.mySlot, {
+        ready: this.myReady,
+        vote: this.myVote,
+        carryover: this.carryover,
+      });
+
+      this.coopUnsubs.push(
+        coopManager.on('from_guest', ({ fromSlot, payload }) => {
+          if (!this.scene.isActive() || this.transitioning) return;
+          if (payload.kind !== 'transition_state') return;
+          this.hostMemberStates.set(fromSlot, {
+            ready: payload.ready,
+            vote: payload.vote,
+            carryover: payload.carryover,
+          });
+          coopManager.partyCarryovers[fromSlot] = payload.carryover;
+          this.hostBroadcastAndCheckLaunch();
+        }),
+        coopManager.on('member_left', ({ slot }) => {
+          if (!this.scene.isActive() || this.transitioning) return;
+          this.hostMemberStates.delete(slot);
+          this.showToast(`P${slot + 1} 님이 퇴장했습니다. 남은 인원으로 진행합니다.`, '#ffb870');
+          this.hostBroadcastAndCheckLaunch();
+        })
+      );
+
+      this.hostBroadcastAndCheckLaunch();
+    } else if (coopManager.isGuest()) {
+      this.coopUnsubs.push(
+        coopManager.on('from_host', ({ payload }) => {
+          if (!this.scene.isActive() || this.transitioning) return;
+          if (payload.kind === 'transition_sync') {
+            this.syncedMembers = payload.members;
+            this.syncedDecision = payload.decision;
+            this.refreshCoopBanner();
+          } else if (payload.kind === 'transition_launch') {
+            coopManager.partyCarryovers = payload.partyCarryovers;
+            const myCarry = payload.partyCarryovers[coopManager.mySlot];
+            if (myCarry) this.carryover = myCarry;
+            const target = payload.stageId as Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4'>;
+            this.launchStage(target);
+          } else if (payload.kind === 'return_title') {
+            this.transitioning = true;
+            coopManager.disconnectToSolo(payload.reason);
+            this.scene.start('TitleScene');
+          }
+        }),
+        coopManager.on('host_left', ({ reason }) => {
+          if (!this.scene.isActive() || this.transitioning) return;
+          this.transitioning = true;
+          coopManager.disconnectNotice = reason;
+          this.scene.start('TitleScene');
+        })
+      );
+      this.syncMyTransitionState();
+    }
+  }
+
+  public castBranchVote(branch: Stage2BranchId): void {
+    if (!coopManager.isCoop() || this.nextDestination !== 'stage2_branch') return;
+    this.myVote = branch;
+    soundEngine.playMenuTick();
+    this.showToast(
+      branch === 'stage2a' ? '투표 완료: STAGE 2A (지하 납골당)' : '투표 완료: STAGE 2B (핏빛 수도원)',
+      branch === 'stage2a' ? '#8cf2ff' : '#ff96aa'
+    );
+    this.syncMyTransitionState();
+  }
+
+  public toggleCoopReady(): void {
+    if (!coopManager.isCoop() || this.transitioning) return;
+    this.myReady = !this.myReady;
+    soundEngine.playMenuOpen();
+    this.showToast(
+      this.myReady ? '✓ READY 완료! 전원 준비 시 출정합니다.' : 'READY 해제 (장비 정비 중)',
+      this.myReady ? '#7effa8' : '#ffd066'
+    );
+    this.syncMyTransitionState();
+  }
+
+  private syncMyTransitionState(): void {
+    if (!coopManager.isCoop() || this.transitioning) return;
+    coopManager.partyCarryovers[coopManager.mySlot] = this.carryover;
+    if (coopManager.isHost()) {
+      this.hostMemberStates.set(coopManager.mySlot, {
+        ready: this.myReady,
+        vote: this.myVote,
+        carryover: this.carryover,
+      });
+      this.hostBroadcastAndCheckLaunch();
+    } else if (coopManager.isGuest()) {
+      coopManager.sendToHost({
+        kind: 'transition_state',
+        ready: this.myReady,
+        vote: this.myVote,
+        carryover: this.carryover,
+      });
+      this.refreshCoopBanner();
+    }
+  }
+
+  private hostBroadcastAndCheckLaunch(): void {
+    if (!coopManager.isHost() || this.transitioning) return;
+    const activeMembers = coopManager.getMembers();
+    const activeSlots = activeMembers.map((m) => m.slot);
+
+    const votes: Record<number, Stage2BranchId | undefined> = {};
+    const statusList: TransitionMemberStatus[] = activeMembers.map((m) => {
+      const st = this.hostMemberStates.get(m.slot);
+      const carry = st?.carryover ?? coopManager.partyCarryovers[m.slot] ?? this.carryover;
+      const vote = this.nextDestination === 'stage2_branch' ? st?.vote ?? 'stage2a' : undefined;
+      votes[m.slot] = vote;
+      return {
+        slot: m.slot,
+        name: m.name,
+        classId: m.classId,
+        ready: st?.ready ?? false,
+        vote,
+        gold: carry.gold,
+        hp: carry.hp,
+        maxHp: carry.maxHp,
+      };
+    });
+
+    const decision =
+      this.nextDestination === 'stage2_branch'
+        ? decideStage2Branch(votes, activeSlots, coopManager.getHostSlot())
+        : undefined;
+
+    this.syncedMembers = statusList;
+    this.syncedDecision = decision;
+
+    const syncMsg: TransitionSyncPayload = {
+      kind: 'transition_sync',
+      nextDestination: this.nextDestination,
+      fromStageId: this.fromStageId,
+      members: statusList,
+      decision,
+    };
+    coopManager.broadcastFromHost(syncMsg);
+    this.refreshCoopBanner();
+
+    const allReady = activeSlots.length > 0 && statusList.every((m) => m.ready);
+    if (allReady) {
+      const targetStage: Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4'> =
+        this.nextDestination === 'stage2_branch'
+          ? decision?.winner ?? 'stage2a'
+          : this.nextDestination === 'stage4'
+            ? 'stage4'
+            : 'stage3';
+
+      const partyCarryovers: Record<number, CarryoverState> = {};
+      for (const m of activeMembers) {
+        const st = this.hostMemberStates.get(m.slot);
+        partyCarryovers[m.slot] = st?.carryover ?? coopManager.partyCarryovers[m.slot] ?? this.carryover;
+      }
+      coopManager.partyCarryovers = partyCarryovers;
+
+      coopManager.broadcastFromHost({
+        kind: 'transition_launch',
+        stageId: targetStage,
+        partyCarryovers,
+      });
+      this.launchStage(targetStage);
+    }
+  }
+
+  private refreshCoopBanner(): void {
+    if (!coopManager.isCoop()) return;
+    const total = Math.max(1, this.syncedMembers.length || coopManager.getMembers().length);
+    const readyCount = this.syncedMembers.filter((m) => m.ready).length;
+
+    if (this.coopReadyBannerText) {
+      const pills = this.syncedMembers
+        .map((m) => {
+          const pTag = m.slot === 0 ? 'P1★' : `P${m.slot + 1}`;
+          const voteTag = m.vote ? (m.vote === 'stage2a' ? '·2A' : '·2B') : '';
+          return `${pTag}[${m.ready ? 'READY' : '대기'}${voteTag}]`;
+        })
+        .join('  ');
+      this.coopReadyBannerText.setText(`READY ${readyCount}/${total}   |   ${pills || '동기화 중...'}`);
+    }
+
+    const btnText = this.myReady
+      ? `✓ READY 완료 (${readyCount}/${total}) [R 취소]`
+      : `[R] READY (${readyCount}/${total})`;
+
+    if (this.shopReadyBtn && this.shopReadyLabel) {
+      this.shopReadyBtn
+        .setFillStyle(this.myReady ? 0x1d5235 : 0x162b22, 0.96)
+        .setStrokeStyle(this.myReady ? 3 : 2, this.myReady ? 0x7effa8 : 0x52a878);
+      this.shopReadyLabel.setText(btnText).setColor(this.myReady ? '#d8ffe6' : '#9cffbe');
+    }
+    if (this.branchReadyBtn && this.branchReadyLabel) {
+      this.branchReadyBtn
+        .setFillStyle(this.myReady ? 0x1d5235 : 0x162b22, 0.96)
+        .setStrokeStyle(this.myReady ? 3 : 2, this.myReady ? 0x7effa8 : 0x52a878);
+      this.branchReadyLabel.setText(btnText).setColor(this.myReady ? '#d8ffe6' : '#9cffbe');
+    }
+
+    if (this.nextDestination === 'stage2_branch') {
+      const votersA = this.syncedMembers.filter((m) => m.vote === 'stage2a').map((m) => (m.slot === 0 ? 'P1★' : `P${m.slot + 1}`));
+      const votersB = this.syncedMembers.filter((m) => m.vote === 'stage2b').map((m) => (m.slot === 0 ? 'P1★' : `P${m.slot + 1}`));
+      this.routeAVoteBadge?.setText(`투표: ${votersA.length}표${votersA.length ? ` (${votersA.join(',')})` : ''}`);
+      this.routeBVoteBadge?.setText(`투표: ${votersB.length}표${votersB.length ? ` (${votersB.join(',')})` : ''}`);
+      if (this.voteDecisionBanner && this.syncedDecision) {
+        const d = this.syncedDecision;
+        const winLabel = d.winner === 'stage2a' ? 'STAGE 2A · 지하 납골당' : 'STAGE 2B · 핏빛 수도원';
+        const reason = d.isTie ? '동률 → 호스트 선택 우선!' : `다수결 (${d.votesA}:${d.votesB})`;
+        this.voteDecisionBanner.setText(`현재 결정 예정: ${winLabel}  [${reason}]  ·  READY ${readyCount}/${total}`);
+      }
+    }
+  }
+
+  public getTransitionDebugState(): Record<string, unknown> {
+    return {
+      sceneKey: this.scene.key,
+      mode: this.mode,
+      coopMode: coopManager.mode,
+      mySlot: coopManager.mySlot,
+      nextDestination: this.nextDestination,
+      myReady: this.myReady,
+      myVote: this.myVote,
+      gold: this.carryover.gold,
+      readyCount: this.syncedMembers.filter((m) => m.ready).length,
+      totalCount: this.syncedMembers.length,
+      members: this.syncedMembers,
+      decision: this.syncedDecision,
+    };
+  }
+
   private toggleCrt(): void {
     const next = !Boolean(this.registry.get('crtEnabled'));
     this.registry.set('crtEnabled', next);
@@ -1293,10 +1711,14 @@ export class StageTransitionScene extends Phaser.Scene {
       this.navCooldownMs = Math.max(0, this.navCooldownMs - dtMs);
     }
 
+    if (coopManager.isCoop() && this.keyR && Phaser.Input.Keyboard.JustDown(this.keyR)) {
+      this.toggleCoopReady();
+    }
+
     if (this.mode === 'shop') {
-      if ((this.key1 && Phaser.Input.Keyboard.JustDown(this.key1)) || snap.ringPrevPressed) {
+      if (snap.quickSlotPressed === 1 || snap.ringPrevPressed) {
         this.switchTab('combat');
-      } else if ((this.key2 && Phaser.Input.Keyboard.JustDown(this.key2)) || snap.ringNextPressed) {
+      } else if (snap.quickSlotPressed === 2 || snap.ringNextPressed) {
         this.switchTab('supply');
       }
 
@@ -1388,6 +1810,12 @@ export class StageTransitionScene extends Phaser.Scene {
       if (snap.confirmPressed) {
         if (this.branchFocusIdx === 2) {
           this.setMode('shop');
+        } else if (coopManager.isCoop()) {
+          if (this.nextDestination === 'stage2_branch') {
+            this.castBranchVote(this.branchFocusIdx === 0 ? 'stage2a' : 'stage2b');
+          } else {
+            this.toggleCoopReady();
+          }
         } else if (this.nextDestination === 'stage4') {
           this.launchStage('stage4');
         } else if (this.nextDestination === 'stage3') {

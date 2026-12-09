@@ -36,6 +36,40 @@ export interface InputSnapshot {
   helpTogglePressed: boolean;
   confirmPressed: boolean;
   cancelPressed: boolean;
+  quickSlotPressed: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+}
+
+export function createEmptyInputSnapshot(nowMs = 0): InputSnapshot {
+  return {
+    nowMs,
+    moveX: 0,
+    moveY: 0,
+    currentDir: 5,
+    upJustPressed: false,
+    attackPressed: false,
+    attackHeld: false,
+    attackHoldMs: 0,
+    jumpPressed: false,
+    guardHeld: false,
+    guardPressed: false,
+    specialPressed: false,
+    specialCommandDir: 0,
+    stunStrikeDir: 0,
+    risingLauncherPressed: false,
+    megaCrashPressed: false,
+    ringTogglePressed: false,
+    ringPrevPressed: false,
+    ringNextPressed: false,
+    dashTriggerDir: 0,
+    slideTriggerDir: 0,
+    slideShortcutPressed: false,
+    crtTogglePressed: false,
+    muteTogglePressed: false,
+    helpTogglePressed: false,
+    confirmPressed: false,
+    cancelPressed: false,
+    quickSlotPressed: 0,
+  };
 }
 
 export class InputManager {
@@ -96,6 +130,18 @@ export class InputManager {
         M: Phaser.Input.Keyboard.KeyCodes.M,
         H: Phaser.Input.Keyboard.KeyCodes.H,
         SHIFT: Phaser.Input.Keyboard.KeyCodes.SHIFT,
+        ONE: Phaser.Input.Keyboard.KeyCodes.ONE,
+        TWO: Phaser.Input.Keyboard.KeyCodes.TWO,
+        THREE: Phaser.Input.Keyboard.KeyCodes.THREE,
+        FOUR: Phaser.Input.Keyboard.KeyCodes.FOUR,
+        FIVE: Phaser.Input.Keyboard.KeyCodes.FIVE,
+        SIX: Phaser.Input.Keyboard.KeyCodes.SIX,
+        NUM1: Phaser.Input.Keyboard.KeyCodes.NUMPAD_ONE,
+        NUM2: Phaser.Input.Keyboard.KeyCodes.NUMPAD_TWO,
+        NUM3: Phaser.Input.Keyboard.KeyCodes.NUMPAD_THREE,
+        NUM4: Phaser.Input.Keyboard.KeyCodes.NUMPAD_FOUR,
+        NUM5: Phaser.Input.Keyboard.KeyCodes.NUMPAD_FIVE,
+        NUM6: Phaser.Input.Keyboard.KeyCodes.NUMPAD_SIX,
       };
       for (const [name, code] of Object.entries(mapping)) {
         this.keys[name] = kb.addKey(code, true, false);
@@ -398,6 +444,14 @@ export class InputManager {
       rawAttackPressed || this.justDown('ENTER') || spaceJustDown || !!pad.btnJustDown[0] || !!pad.btnJustDown[9];
     const cancelPressed = this.justDown('ESC') || this.justDown('BACKSPACE') || guardPressed;
 
+    let quickSlotPressed: 0 | 1 | 2 | 3 | 4 | 5 | 6 = 0;
+    if (this.justDown('ONE') || this.justDown('NUM1')) quickSlotPressed = 1;
+    else if (this.justDown('TWO') || this.justDown('NUM2')) quickSlotPressed = 2;
+    else if (this.justDown('THREE') || this.justDown('NUM3')) quickSlotPressed = 3;
+    else if (this.justDown('FOUR') || this.justDown('NUM4')) quickSlotPressed = 4;
+    else if (this.justDown('FIVE') || this.justDown('NUM5')) quickSlotPressed = 5;
+    else if (this.justDown('SIX') || this.justDown('NUM6')) quickSlotPressed = 6;
+
     return {
       nowMs,
       moveX,
@@ -426,6 +480,7 @@ export class InputManager {
       helpTogglePressed,
       confirmPressed,
       cancelPressed,
+      quickSlotPressed,
     };
   }
 

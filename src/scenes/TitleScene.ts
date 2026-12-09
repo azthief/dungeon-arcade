@@ -8,6 +8,7 @@ import { createGothicPortraitFrame, GothicPortraitHandle, hasPortraitTexture } f
 import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
 import { triggerIntroReplay } from '../intro/introController';
+import { coopManager } from '../net/CoopManager';
 
 const START_STAGE_OPTIONS: Array<{ id: StageId | 'shop'; label: string; color: number; hex: string }> = [
   { id: 'stage1', label: 'ST 1 · 대성당', color: 0xf4c85d, hex: '#ffe29c' },
@@ -38,12 +39,7 @@ export class TitleScene extends Phaser.Scene {
   private crtBadge!: Phaser.GameObjects.Text;
   private muteBadge!: Phaser.GameObjects.Text;
   private introBadge!: Phaser.GameObjects.Text;
-  private key1?: Phaser.Input.Keyboard.Key;
-  private key2?: Phaser.Input.Keyboard.Key;
-  private key3?: Phaser.Input.Keyboard.Key;
-  private key4?: Phaser.Input.Keyboard.Key;
-  private key5?: Phaser.Input.Keyboard.Key;
-  private key6?: Phaser.Input.Keyboard.Key;
+  private coopBadge!: Phaser.GameObjects.Text;
   private inputGuardMs = 0;
 
   constructor() {
@@ -57,14 +53,15 @@ export class TitleScene extends Phaser.Scene {
     this.inputGuardMs = 280;
 
     if (this.input.keyboard) {
-      this.key1 = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ONE);
-      this.key2 = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.TWO);
-      this.key3 = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.THREE);
-      this.key4 = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.FOUR);
-      this.key5 = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.FIVE);
-      this.key6 = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SIX);
+      this.input.keyboard.enabled = true;
       this.input.keyboard.on('keydown-O', this.handleReplayKey, this);
+      this.input.keyboard.on('keydown-N', this.handleCoopKey, this);
     }
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.input.keyboard?.off('keydown-O', this.handleReplayKey, this);
+      this.input.keyboard?.off('keydown-N', this.handleCoopKey, this);
+    });
 
     // Attach PostFX pipeline (reset theme to warm cathedral torches)
     if (this.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
@@ -145,6 +142,21 @@ export class TitleScene extends Phaser.Scene {
       .on('pointerover', () => this.introBadge.setStyle({ backgroundColor: '#3f152a', color: '#fff2cc' }))
       .on('pointerout', () => this.introBadge.setStyle({ backgroundColor: '#260d1c', color: '#ffd996' }))
       .on('pointerdown', () => this.replayIntro());
+
+    // Online Co-op badge (top-left, right below Intro badge)
+    this.coopBadge = this.add
+      .text(16, 40, '🌐 [N] ONLINE CO-OP (최대 4인)', {
+        fontSize: '11px',
+        fontStyle: 'bold',
+        color: '#9ceeff',
+        backgroundColor: '#122233',
+        padding: { x: 8, y: 4 },
+      })
+      .setOrigin(0, 0)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerover', () => this.coopBadge.setStyle({ backgroundColor: '#1d3852', color: '#e0faff' }))
+      .on('pointerout', () => this.coopBadge.setStyle({ backgroundColor: '#122233', color: '#9ceeff' }))
+      .on('pointerdown', () => this.openCoopLobby());
 
     // Status Badges (top-right)
     this.crtBadge = this.add
@@ -338,10 +350,10 @@ export class TitleScene extends Phaser.Scene {
       )
       .setOrigin(0.5);
 
-    // Start CTA button
+    // Start CTA buttons: SOLO PLAY (default) + ONLINE CO-OP
     const startBtn = this.add
-      .text(width / 2, 510, '▶  PRESS ENTER / J / CLICK TO ENTER THE CITADEL  ◀', {
-        fontSize: '15px',
+      .text(width / 2 - 125, 510, '▶  SOLO PLAY [ENTER / J / CLICK]  ◀', {
+        fontSize: '14.5px',
         fontStyle: 'bold',
         color: '#ffe082',
         stroke: '#2b0812',
@@ -353,13 +365,58 @@ export class TitleScene extends Phaser.Scene {
 
     this.tweens.add({
       targets: startBtn,
-      alpha: 0.45,
+      alpha: 0.55,
       duration: 650,
       yoyo: true,
       repeat: -1,
     });
 
+    const coopCtaBg = this.add
+      .rectangle(width / 2 + 235, 510, 232, 28, 0x15283d, 0.96)
+      .setStrokeStyle(2, 0x5cd8ff)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerover', () => coopCtaBg.setFillStyle(0x214266, 0.98))
+      .on('pointerout', () => coopCtaBg.setFillStyle(0x15283d, 0.96))
+      .on('pointerdown', () => this.openCoopLobby());
+    this.add
+      .text(width / 2 + 235, 510, '🌐 ONLINE CO-OP [N]', {
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color: '#a8f2ff',
+      })
+      .setOrigin(0.5);
+
     this.selectClass(0, false);
+
+    // Show disconnect notice banner if returned from an ended co-op host session
+    const disconnectNotice = coopManager.consumeDisconnectNotice();
+    if (disconnectNotice) {
+      const noticeBg = this.add
+        .rectangle(width / 2, 108, 620, 30, 0x3b0c18, 0.96)
+        .setStrokeStyle(2, 0xff5a78)
+        .setDepth(100);
+      const noticeTxt = this.add
+        .text(width / 2, 108, `⚠ ${disconnectNotice}`, {
+          fontSize: '12px',
+          fontStyle: 'bold',
+          color: '#ffd6dc',
+        })
+        .setOrigin(0.5)
+        .setDepth(101);
+      this.time.delayedCall(5200, () => {
+        if (noticeBg.active) {
+          this.tweens.add({
+            targets: [noticeBg, noticeTxt],
+            alpha: 0,
+            duration: 450,
+            onComplete: () => {
+              noticeBg.destroy();
+              noticeTxt.destroy();
+            },
+          });
+        }
+      });
+    }
 
     // Start BGM immediately if audio was already unlocked during the 3D opening, or on first interaction
     if (soundEngine.isRunning()) {
@@ -387,6 +444,18 @@ export class TitleScene extends Phaser.Scene {
   private handleReplayKey(): void {
     if (!this.scene.isActive('TitleScene')) return;
     this.replayIntro();
+  }
+
+  private handleCoopKey(): void {
+    if (!this.scene.isActive('TitleScene') || this.inputGuardMs > 0) return;
+    this.openCoopLobby();
+  }
+
+  public openCoopLobby(): void {
+    soundEngine.unlock();
+    soundEngine.playMenuOpen();
+    const chosen = CLASS_LIST[this.selectedIdx];
+    this.scene.start('LobbyScene', { classId: chosen.id });
   }
 
   private replayIntro(): void {
@@ -478,6 +547,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private startGame(): void {
+    coopManager.disconnectToSolo();
     soundEngine.unlock();
     soundEngine.playGoChime();
     const chosen = CLASS_LIST[this.selectedIdx];
@@ -535,12 +605,9 @@ export class TitleScene extends Phaser.Scene {
     if (snap.crtTogglePressed) this.toggleCrt();
     if (snap.muteTogglePressed) this.toggleMute();
 
-    if (this.key1 && Phaser.Input.Keyboard.JustDown(this.key1)) this.selectStage(0);
-    if (this.key2 && Phaser.Input.Keyboard.JustDown(this.key2)) this.selectStage(1);
-    if (this.key3 && Phaser.Input.Keyboard.JustDown(this.key3)) this.selectStage(2);
-    if (this.key4 && Phaser.Input.Keyboard.JustDown(this.key4)) this.selectStage(3);
-    if (this.key5 && Phaser.Input.Keyboard.JustDown(this.key5)) this.selectStage(4);
-    if (this.key6 && Phaser.Input.Keyboard.JustDown(this.key6)) this.selectStage(5);
+    if (snap.quickSlotPressed >= 1 && snap.quickSlotPressed <= 6) {
+      this.selectStage(snap.quickSlotPressed - 1);
+    }
 
     if (this.navCooldown <= 0) {
       if (snap.moveX < 0) {

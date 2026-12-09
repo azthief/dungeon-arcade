@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { TitleScene } from './scenes/TitleScene';
+import { LobbyScene } from './scenes/LobbyScene';
 import { Stage1Scene } from './scenes/Stage1Scene';
 import { Stage2AScene } from './scenes/Stage2AScene';
 import { Stage2BScene } from './scenes/Stage2BScene';
@@ -13,6 +14,8 @@ import { EndingScene } from './scenes/EndingScene';
 import { STAGE1_CONFIG } from './data/stage1';
 import { soundEngine } from './audio/SoundEngine';
 import { playOpeningCinematic, registerIntroReplayHandler } from './intro/introController';
+import { coopManager } from './net/CoopManager';
+import { decideStage2Branch } from './net/CoopProtocol';
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.WEBGL,
@@ -30,6 +33,7 @@ const config: Phaser.Types.Core.GameConfig = {
   scene: [
     BootScene,
     TitleScene,
+    LobbyScene,
     Stage1Scene,
     Stage2AScene,
     Stage2BScene,
@@ -56,6 +60,11 @@ function bootPhaserGame(): void {
   if (phaserGame) return;
   phaserGame = new Phaser.Game(config);
   (window as unknown as { __DUNGEON_GAME__?: Phaser.Game }).__DUNGEON_GAME__ = phaserGame;
+  (
+    window as unknown as {
+      __DUNGEON_COOP__?: { coopManager: typeof coopManager; decideStage2Branch: typeof decideStage2Branch };
+    }
+  ).__DUNGEON_COOP__ = { coopManager, decideStage2Branch };
   window.setTimeout(focusPhaserCanvas, 60);
 }
 
@@ -88,7 +97,12 @@ registerIntroReplayHandler(() => {
   });
 });
 
-// Play the Three.js 3D Opening Cinematic first, then cleanly dispose it and boot Phaser
-playOpeningCinematic(() => {
+// Play the Three.js 3D Opening Cinematic first (unless ?skipIntro=1 is explicitly set), then boot Phaser
+const shouldSkipIntro = new URLSearchParams(window.location.search).get('skipIntro') === '1';
+if (shouldSkipIntro) {
   bootPhaserGame();
-});
+} else {
+  playOpeningCinematic(() => {
+    bootPhaserGame();
+  });
+}
