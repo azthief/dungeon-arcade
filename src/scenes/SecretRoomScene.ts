@@ -7,6 +7,7 @@ import { FieldPickup } from '../entities/PropAndPickup';
 import { PlayerHitboxEvent } from '../entities/Player';
 import { getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
+import { resolvePropSprite } from '../assets/AssetManifest';
 import { coopManager } from '../net/CoopManager';
 import { WorldSnapshot } from '../net/CoopProtocol';
 
@@ -190,9 +191,11 @@ export class SecretRoomScene extends BaseStageScene {
       repeat: -1,
     });
 
+    const resolvedClosed = resolvePropSprite(this, 'pickup_chest', 'prop_grand_chest', 62, 0.92);
     this.grandChestSprite = this.add
-      .sprite(this.grandChestX, this.grandChestY, 'prop_grand_chest', 0)
-      .setOrigin(0.5, 0.92)
+      .sprite(this.grandChestX, this.grandChestY, resolvedClosed.textureKey, 0)
+      .setOrigin(resolvedClosed.originX, resolvedClosed.originY)
+      .setScale(resolvedClosed.scale)
       .setDepth(this.grandChestY + 6);
 
     this.grandChestPrompt = this.add
@@ -210,7 +213,15 @@ export class SecretRoomScene extends BaseStageScene {
   private openGrandChest(): void {
     if (!this.chestSpawned || this.chestOpened) return;
     this.chestOpened = true;
-    this.grandChestSprite?.setFrame(1);
+    const resolvedOpen = resolvePropSprite(this, 'pickup_chest_open', 'prop_grand_chest', 70, 0.92);
+    if (resolvedOpen.isExternal) {
+      this.grandChestSprite
+        ?.setTexture(resolvedOpen.textureKey, 0)
+        .setOrigin(resolvedOpen.originX, resolvedOpen.originY)
+        .setScale(resolvedOpen.scale);
+    } else {
+      this.grandChestSprite?.setFrame(1);
+    }
     this.grandChestPrompt?.setVisible(false);
     this.grandChestGlow?.setFillStyle(0xffe066, 0.14);
 
@@ -276,7 +287,15 @@ export class SecretRoomScene extends BaseStageScene {
     }
     if (state.chestOpened && !this.chestOpened) {
       this.chestOpened = true;
-      this.grandChestSprite?.setFrame(1);
+      const resolvedOpen = resolvePropSprite(this, 'pickup_chest_open', 'prop_grand_chest', 70, 0.92);
+      if (resolvedOpen.isExternal) {
+        this.grandChestSprite
+          ?.setTexture(resolvedOpen.textureKey, 0)
+          .setOrigin(resolvedOpen.originX, resolvedOpen.originY)
+          .setScale(resolvedOpen.scale);
+      } else {
+        this.grandChestSprite?.setFrame(1);
+      }
       this.grandChestPrompt?.setVisible(false);
       this.grandChestGlow?.setFillStyle(0xffe066, 0.14);
     }

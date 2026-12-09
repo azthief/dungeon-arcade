@@ -57,6 +57,9 @@ export interface BackgroundAssetEntry {
   parallaxFactor?: number;
   overlayAlpha?: number;
   floorOverlayAlpha?: number;
+  cropTopRatio?: number;
+  cropBottomRatio?: number;
+  horizonY?: number;
 }
 
 export interface IconAssetEntry {
@@ -73,8 +76,11 @@ export interface SpriteAnimConfig {
 export interface SpriteAssetEntry {
   enabled: boolean;
   path: string;
-  frameWidth: number;
-  frameHeight: number;
+  mode?: 'spritesheet' | 'single';
+  frameWidth?: number;
+  frameHeight?: number;
+  targetHeight?: number;
+  defaultFacing?: 1 | -1;
   filter?: 'NEAREST' | 'LINEAR';
   scale?: number;
   originX?: number;
@@ -125,9 +131,21 @@ export interface AssetManifestData {
 export interface ResolvedFighterSprite {
   textureKey: string;
   isExternal: boolean;
+  isSingleFrame: boolean;
   scale: number;
   originX: number;
   originY: number;
+  defaultFacing: 1 | -1;
+  displayHeight: number;
+}
+
+export interface ResolvedPropSprite {
+  textureKey: string;
+  isExternal: boolean;
+  scale: number;
+  originX: number;
+  originY: number;
+  displayHeight: number;
 }
 
 export const PROCEDURAL_ICON_TO_SLOT: Record<string, IconSlotId> = {
@@ -268,6 +286,13 @@ export function resolveIconTexture(
       return { key: extKey, isExternal: true };
     }
   }
+  // Allow shop/HUD icon lookups for pickup_gold / pickup_meat to reuse loaded external pickup PNGs
+  if (loadedSpriteOverrides.has(proceduralOrSlotKey)) {
+    const extSpriteKey = getExternalSpriteKey(proceduralOrSlotKey);
+    if (isTextureUsable(scene, extSpriteKey)) {
+      return { key: extSpriteKey, isExternal: true };
+    }
+  }
   return { key: proceduralOrSlotKey, isExternal: false };
 }
 
@@ -313,7 +338,11 @@ export function applyIconToImage(
   return isExternal;
 }
 
-// ==================== SPRITESHEETS ====================
+// ==================== SPRITES & SPRITESHEETS ====================
+
+export function isSingleFrameSpriteEntry(entry: SpriteAssetEntry): boolean {
+  return entry.mode === 'single' || !entry.frameWidth || !entry.frameHeight;
+}
 
 export function getExternalSpriteKey(entityKey: string): string {
   return `ext_sprite_${entityKey}`;
@@ -323,28 +352,169 @@ export function hasExternalSprite(scene: Phaser.Scene, entityKey: string): boole
   return loadedSpriteOverrides.has(entityKey) && isTextureUsable(scene, getExternalSpriteKey(entityKey));
 }
 
+export function getExternalSpriteEntry(entityKey: string): SpriteAssetEntry | undefined {
+  return loadedSpriteOverrides.get(entityKey);
+}
+
+export function getExternalSpritePublicUrl(entityKey: string): string | null {
+  const entry = loadedSpriteOverrides.get(entityKey) ?? getAssetManifest().sprites?.[entityKey];
+  if (!entry?.enabled || !entry.path?.trim()) return null;
+  return resolvePublicAssetUrl(entry.path);
+}
+
 /**
- * Resolves the texture key, scale, and origin for a player, enemy, or boss sprite.
- * Automatically falls back to the procedural SpriteGenerator key when no external sheet is active.
+ * Resolves the texture key, scale, origin, defaultFacing, and single-frame flag for a
+ * player, enemy, or boss sprite. Supports both multi-frame spritesheets and single high-res
+ * transparent PNGs with automatic targetHeight scaling and bottom-foot origin(0.5, 1.0).
  */
 export function resolveFighterSprite(scene: Phaser.Scene, baseTextureKey: string): ResolvedFighterSprite {
   const entry = loadedSpriteOverrides.get(baseTextureKey);
   const extKey = getExternalSpriteKey(baseTextureKey);
   if (entry && isTextureUsable(scene, extKey)) {
+    const single = isSingleFrameSpriteEntry(entry);
+    const tex = scene.textures.get(extKey);
+    const srcH = single
+      ? Math.max(1, tex?.source?.[0]?.height ?? 128)
+      : Math.max(1, entry.frameHeight ?? tex?.source?.[0]?.height ?? 112);
+    const scaleMult = entry.scale ?? 1.0;
+    const scale =
+      entry.targetHeight && entry.targetHeight > 0 ? (entry.targetHeight / srcH) * scaleMult : scaleMult;
+    const displayHeight = Math.round(srcH * scale);
+    const defaultFacing: 1 | -1 =
+      entry.defaultFacing ?? (single && baseTextureKey.startsWith('enemy_') ? -1 : 1);
+
     return {
       textureKey: extKey,
       isExternal: true,
-      scale: entry.scale ?? 1.0,
-      originX: entry.originX ?? 0.46,
-      originY: entry.originY ?? 0.92,
+      isSingleFrame: single,
+      scale,
+      originX: entry.originX ?? (single ? 0.5 : 0.46),
+      originY: entry.originY ?? (single ? 1.0 : 0.92),
+      defaultFacing,
+      displayHeight,
     };
   }
+  const isBoss =
+    baseTextureKey === 'enemy_malakor' ||
+    baseTextureKey === 'enemy_ossian' ||
+    baseTextureKey === 'enemy_carmilla' ||
+    baseTextureKey === 'enemy_ignis' ||
+    baseTextureKey === 'enemy_ashvael';
   return {
     textureKey: baseTextureKey,
     isExternal: false,
+    isSingleFrame: false,
     scale: 1.0,
     originX: 0.46,
     originY: 0.92,
+    defaultFacing: 1,
+    displayHeight: isBoss ? 148 : 78,
+  };
+}
+
+/**
+ * Resolves an external PNG override for field props (treasure chests) or pickups
+ * with automatic targetHeight scaling and bottom-center ground alignment.
+ */
+export function resolvePropSprite(
+  scene: Phaser.Scene,
+  externalSlotKey: string,
+  fallbackTextureKey: string,
+  overrideTargetHeight?: number,
+  fallbackOriginY = 0.92
+): ResolvedPropSprite {
+  const entry = loadedSpriteOverrides.get(externalSlotKey);
+  const extKey = getExternalSpriteKey(externalSlotKey);
+  if (entry && isTextureUsable(scene, extKey)) {
+    const tex = scene.textures.get(extKey);
+    const srcH = Math.max(1, tex?.source?.[0]?.height ?? 128);
+    const targetH = overrideTargetHeight ?? entry.targetHeight ?? 46;
+    const scale = (targetH / srcH) * (entry.scale ?? 1.0);
+    return {
+      textureKey: extKey,
+      isExternal: true,
+      scale,
+      originX: entry.originX ?? 0.5,
+      originY: entry.originY ?? 1.0,
+      displayHeight: Math.round(srcH * scale),
+    };
+  }
+  return {
+    textureKey: fallbackTextureKey,
+    isExternal: false,
+    scale: 1.0,
+    originX: 0.5,
+    originY: fallbackOriginY,
+    displayHeight: overrideTargetHeight ?? 46,
+  };
+}
+
+/**
+ * Resolves a field pickup sprite, checking dedicated external pickup PNGs first,
+ * then reusing external tool/weapon icon PNGs when available, and falling back to
+ * built-in procedural textures cleanly.
+ */
+export function resolvePickupVisual(
+  scene: Phaser.Scene,
+  pickupType: string,
+  fallbackTextureKey: string,
+  fallbackScale = 1.0
+): ResolvedPropSprite {
+  const spriteSlotByType: Record<string, { slot: string; targetH: number }> = {
+    gold: { slot: 'pickup_gold', targetH: 34 },
+    meat: { slot: 'pickup_meat', targetH: 38 },
+  };
+  const direct = spriteSlotByType[pickupType];
+  if (direct) {
+    const resolved = resolvePropSprite(scene, direct.slot, fallbackTextureKey, undefined, 0.88);
+    if (resolved.isExternal) return resolved;
+  }
+
+  // Tool & weapon drops can reuse high-res external icon PNGs cleanly
+  const iconFallbackMap: Record<string, { slot: IconSlotId; targetH: number }> = {
+    scroll: { slot: 'magic_scroll', targetH: 34 },
+    dagger_pack: { slot: 'dagger', targetH: 34 },
+    holy_water_pack: { slot: 'holy_water', targetH: 34 },
+  };
+  const mappedIcon = iconFallbackMap[pickupType];
+  if (mappedIcon && hasExternalIcon(scene, mappedIcon.slot)) {
+    const extKey = getExternalIconKey(mappedIcon.slot);
+    const tex = scene.textures.get(extKey);
+    const srcH = Math.max(1, tex?.source?.[0]?.height ?? 128);
+    const scale = mappedIcon.targetH / srcH;
+    return {
+      textureKey: extKey,
+      isExternal: true,
+      scale,
+      originX: 0.5,
+      originY: 0.96,
+      displayHeight: mappedIcon.targetH,
+    };
+  }
+
+  // Weapon drops (fallbackTextureKey is e.g. 'icon_weapon_storm')
+  const weaponResolved = resolveIconTexture(scene, fallbackTextureKey);
+  if (weaponResolved.isExternal) {
+    const tex = scene.textures.get(weaponResolved.key);
+    const srcH = Math.max(1, tex?.source?.[0]?.height ?? 128);
+    const targetH = 40;
+    return {
+      textureKey: weaponResolved.key,
+      isExternal: true,
+      scale: targetH / srcH,
+      originX: 0.5,
+      originY: 0.96,
+      displayHeight: targetH,
+    };
+  }
+
+  return {
+    textureKey: fallbackTextureKey,
+    isExternal: false,
+    scale: fallbackScale,
+    originX: 0.5,
+    originY: 0.88,
+    displayHeight: 34,
   };
 }
 
@@ -386,16 +556,22 @@ export function queueManifestPhaserLoads(scene: Phaser.Scene, manifest: AssetMan
     }
   }
 
-  // 4. External Character / Enemy / Boss Spritesheets
+  // 4. External Character / Enemy / Boss / Pickup Sprites (supports single-frame PNGs & spritesheets)
   if (manifest.sprites) {
     for (const [entityKey, entry] of Object.entries(manifest.sprites)) {
       if (!entry?.enabled || !entry.path?.trim()) continue;
-      const fw = Math.max(1, Math.round(entry.frameWidth || 112));
-      const fh = Math.max(1, Math.round(entry.frameHeight || 112));
-      scene.load.spritesheet(getExternalSpriteKey(entityKey), resolvePublicAssetUrl(entry.path), {
-        frameWidth: fw,
-        frameHeight: fh,
-      });
+      const extKey = getExternalSpriteKey(entityKey);
+      const url = resolvePublicAssetUrl(entry.path);
+      if (isSingleFrameSpriteEntry(entry)) {
+        scene.load.image(extKey, url);
+      } else {
+        const fw = Math.max(1, Math.round(entry.frameWidth || 112));
+        const fh = Math.max(1, Math.round(entry.frameHeight || 112));
+        scene.load.spritesheet(extKey, url, {
+          frameWidth: fw,
+          frameHeight: fh,
+        });
+      }
     }
   }
 }
@@ -435,7 +611,7 @@ export function finalizeManifestTextures(scene: Phaser.Scene, manifest: AssetMan
     }
   }
 
-  // 4. External Spritesheets -> filter + animation registration
+  // 4. External Sprites -> filter + optional spritesheet animation registration
   if (manifest.sprites) {
     for (const [entityKey, entry] of Object.entries(manifest.sprites)) {
       if (!entry?.enabled || !entry.path?.trim()) continue;
@@ -443,15 +619,21 @@ export function finalizeManifestTextures(scene: Phaser.Scene, manifest: AssetMan
       if (!isTextureUsable(scene, extKey)) continue;
 
       const tex = scene.textures.get(extKey);
+      const single = isSingleFrameSpriteEntry(entry);
+
+      const useLinear = entry.filter === 'LINEAR' || (entry.filter === undefined && single);
+      tex.setFilter(useLinear ? Phaser.Textures.FilterMode.LINEAR : Phaser.Textures.FilterMode.NEAREST);
+
+      loadedSpriteOverrides.set(entityKey, entry);
+
+      if (single) {
+        // Single-frame high-res PNG sprites use dynamic procedural motion in Fighter/GuestWorldRenderer
+        continue;
+      }
+
       // Total numeric frames (Phaser includes __BASE in frameTotal, so subtract 1)
       const usableFrameCount = Math.max(1, tex.frameTotal - 1);
       if (usableFrameCount < 1) continue;
-
-      tex.setFilter(
-        entry.filter === 'LINEAR' ? Phaser.Textures.FilterMode.LINEAR : Phaser.Textures.FilterMode.NEAREST
-      );
-
-      loadedSpriteOverrides.set(entityKey, entry);
 
       const mergedAnims: Record<string, SpriteAnimConfig> = {
         ...DEFAULT_FIGHTER_ANIMATIONS,

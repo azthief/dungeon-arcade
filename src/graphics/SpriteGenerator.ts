@@ -1864,16 +1864,24 @@ function generateProjectilesAndFX(scene: Phaser.Scene): void {
     });
   }
 
-  // Soft shadow ellipse
+  // Grounded elliptical contact shadow (crisp dark core fading smoothly to edges)
   const shadow = document.createElement('canvas');
-  shadow.width = 64;
+  shadow.width = 72;
   shadow.height = 24;
   const sctx = shadow.getContext('2d')!;
-  const sgrad = sctx.createRadialGradient(32, 12, 4, 32, 12, 28);
-  sgrad.addColorStop(0, 'rgba(0,0,0,0.68)');
-  sgrad.addColorStop(1, 'rgba(0,0,0,0)');
+  sctx.save();
+  sctx.translate(36, 12);
+  sctx.scale(1, 0.34);
+  const sgrad = sctx.createRadialGradient(0, 0, 3, 0, 0, 34);
+  sgrad.addColorStop(0, 'rgba(4, 2, 8, 0.84)');
+  sgrad.addColorStop(0.55, 'rgba(4, 2, 8, 0.56)');
+  sgrad.addColorStop(0.85, 'rgba(4, 2, 8, 0.22)');
+  sgrad.addColorStop(1, 'rgba(4, 2, 8, 0)');
   sctx.fillStyle = sgrad;
-  sctx.fillRect(0, 0, 64, 24);
+  sctx.beginPath();
+  sctx.arc(0, 0, 34, 0, Math.PI * 2);
+  sctx.fill();
+  sctx.restore();
   registerCanvasTexture(scene, 'fx_shadow', shadow);
 
   // Ash / Rain / Spark / Soul Mote / Crimson Petal particle textures
@@ -2105,59 +2113,210 @@ function generateCathedralBackgrounds(scene: Phaser.Scene): void {
 
   registerCanvasTexture(scene, 'bg_mid_cathedral', mid);
 
-  // 4. Playable 2.5D Flagstone Floor + Crimson Cathedral Carpet (640 x 240, tileable)
+  // 4. Playable 2.5D Ruined Cathedral Flagstone Floor (640 x 224, seamlessly tileable)
+  const floor = createPerspectiveStageFloor({
+    topColor: '#3b3430',
+    midColor: '#2d2724',
+    botColor: '#1b1615',
+    tileTones: ['#3f3834', '#36302d', '#2e2826', '#463e38', '#2a2422'],
+    mortarColor: '#120e0e',
+    bevelLight: 'rgba(220, 200, 178, 0.14)',
+    bevelDark: 'rgba(6, 4, 6, 0.45)',
+    curbTop: '#5b524b',
+    curbMid: '#3a332f',
+    curbTrim: '#141010',
+    ledgeTop: '#4c433d',
+    ledgeBody: '#1e1817',
+    mossColor: 'rgba(72, 92, 54, 0.34)',
+    seed: 101,
+    decorate: (fl) => {
+      // Weathered royal crimson cathedral runner with worn golden trim
+      fl.fillStyle = 'rgba(104, 20, 32, 0.56)';
+      fl.fillRect(0, 68, 640, 56);
+      fl.fillStyle = 'rgba(204, 152, 72, 0.46)';
+      fl.fillRect(0, 72, 640, 3);
+      fl.fillRect(0, 119, 640, 3);
+      fl.fillStyle = 'rgba(232, 182, 96, 0.28)';
+      for (let x = 24; x < 640; x += 64) {
+        fl.beginPath();
+        fl.moveTo(x + 8, 88);
+        fl.lineTo(x + 16, 96);
+        fl.lineTo(x + 8, 104);
+        fl.lineTo(x, 96);
+        fl.closePath();
+        fl.fill();
+      }
+      // Subtle torch-warmth sheen pools along upper flagstones
+      for (let x = 80; x < 640; x += 160) {
+        const tg = fl.createRadialGradient(x, 38, 4, x, 38, 68);
+        tg.addColorStop(0, 'rgba(255, 168, 86, 0.11)');
+        tg.addColorStop(1, 'rgba(255, 168, 86, 0)');
+        fl.fillStyle = tg;
+        fl.fillRect(x - 70, 12, 140, 68);
+      }
+    },
+  });
+
+  registerCanvasTexture(scene, 'bg_floor', floor);
+}
+
+interface PerspectiveFloorSpec {
+  topColor: string;
+  midColor: string;
+  botColor: string;
+  tileTones: string[];
+  mortarColor: string;
+  bevelLight: string;
+  bevelDark: string;
+  curbTop: string;
+  curbMid: string;
+  curbTrim: string;
+  ledgeTop: string;
+  ledgeBody: string;
+  mossColor?: string;
+  rivets?: boolean;
+  seed: number;
+  decorate?: (fl: CanvasRenderingContext2D) => void;
+}
+
+/**
+ * Generates a high-detail, seamlessly tileable (640x224) 2.5D perspective stone/iron floor
+ * designed to lock cleanly onto walkMinY (y=318) through screen bottom (y=540) with a
+ * sculpted wall baseboard curb at top and a foreground border ledge below walkMaxY (y=488).
+ */
+function createPerspectiveStageFloor(spec: PerspectiveFloorSpec): HTMLCanvasElement {
+  const W = 640;
+  const H = 224;
   const floor = document.createElement('canvas');
-  floor.width = 640;
-  floor.height = 240;
+  floor.width = W;
+  floor.height = H;
   const fl = floor.getContext('2d')!;
 
-  const fg = fl.createLinearGradient(0, 0, 0, 240);
-  fg.addColorStop(0, '#2a202e');
-  fg.addColorStop(0.5, '#221a26');
-  fg.addColorStop(1, '#140e17');
+  const hash = (n: number): number => {
+    const x = Math.sin(n * 127.1 + spec.seed * 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+
+  // Base vertical depth gradient
+  const fg = fl.createLinearGradient(0, 0, 0, H);
+  fg.addColorStop(0, spec.topColor);
+  fg.addColorStop(0.55, spec.midColor);
+  fg.addColorStop(1, spec.botColor);
   fl.fillStyle = fg;
-  fl.fillRect(0, 0, 640, 240);
+  fl.fillRect(0, 0, W, H);
 
-  // Upper wall-floor curb molding
-  fl.fillStyle = '#44354c';
-  fl.fillRect(0, 0, 640, 12);
-  fl.fillStyle = '#120b14';
-  fl.fillRect(0, 12, 640, 4);
+  // Perspective rows: steps all divide 640 cleanly so TileSprite wraps seamlessly!
+  const rows = [14, 34, 58, 88, 124, 168, 184];
+  const steps = [40, 64, 80, 80, 128, 160];
 
-  // Perspective flagstones
-  fl.strokeStyle = '#150f19';
-  fl.lineWidth = 2;
-  const rows = [16, 42, 74, 112, 156, 206, 240];
   for (let r = 0; r < rows.length - 1; r++) {
     const y0 = rows[r];
     const y1 = rows[r + 1];
-    fl.beginPath();
-    fl.moveTo(0, y0);
-    fl.lineTo(640, y0);
-    fl.stroke();
-    const step = 64 + r * 12;
+    const rowH = y1 - y0;
+    const step = steps[r];
+    const cols = W / step;
     const shift = (r % 2) * (step / 2);
-    for (let x = -step; x < 720; x += step) {
-      fl.beginPath();
-      fl.moveTo(x + shift, y0);
-      fl.lineTo(x + shift - 10, y1);
-      fl.stroke();
+
+    for (let c = -1; c <= cols; c++) {
+      const tx = c * step + shift;
+      const wrapCol = ((c % cols) + cols) % cols;
+      const toneIdx = Math.floor(hash(r * 97 + wrapCol * 31) * spec.tileTones.length);
+      const tone = spec.tileTones[toneIdx];
+
+      // Individual slab fill
+      fl.fillStyle = tone;
+      fl.fillRect(tx + 1, y0 + 1, step - 2, rowH - 2);
+
+      // Subtle beveled top & left highlight
+      fl.fillStyle = spec.bevelLight;
+      fl.fillRect(tx + 2, y0 + 2, step - 4, 2);
+      fl.fillRect(tx + 2, y0 + 2, 2, rowH - 4);
+
+      // Recessed bottom & right shadow bevel
+      fl.fillStyle = spec.bevelDark;
+      fl.fillRect(tx + 2, y1 - 3, step - 4, 2);
+      fl.fillRect(tx + step - 3, y0 + 2, 2, rowH - 4);
+
+      // Subtle weathered cracks & stone grit speckles (deterministic per tile)
+      const hVal = hash(r * 193 + wrapCol * 53);
+      if (hVal > 0.56) {
+        fl.strokeStyle = 'rgba(8, 5, 10, 0.42)';
+        fl.lineWidth = 1;
+        const cx = tx + 10 + Math.floor(hVal * (step - 22));
+        const cy = y0 + 4 + Math.floor(hash(r * 41 + wrapCol * 79) * Math.max(4, rowH - 10));
+        fl.beginPath();
+        fl.moveTo(cx, cy);
+        fl.lineTo(cx + 8, cy + 4);
+        fl.lineTo(cx + 13, cy + 2);
+        fl.stroke();
+      }
+      if (spec.mossColor && r <= 2 && hash(r * 67 + wrapCol * 19) > 0.58) {
+        fl.fillStyle = spec.mossColor;
+        fl.fillRect(tx + 3, y0 + 1, Math.min(18, step * 0.35), 3);
+      }
+      if (spec.rivets) {
+        fl.fillStyle = 'rgba(210, 190, 180, 0.28)';
+        fl.fillRect(tx + 5, y0 + 5, 3, 3);
+        fl.fillRect(tx + step - 8, y0 + 5, 3, 3);
+        fl.fillRect(tx + 5, y1 - 7, 3, 3);
+        fl.fillRect(tx + step - 8, y1 - 7, 3, 3);
+      }
+
+      // Deep vertical mortar seam
+      fl.fillStyle = spec.mortarColor;
+      fl.fillRect(tx, y0, 2, rowH);
     }
+
+    // Horizontal mortar seam
+    fl.fillStyle = spec.mortarColor;
+    fl.fillRect(0, y0, W, 2);
   }
 
-  // Torn crimson royal cathedral runner along the middle belt
-  fl.fillStyle = 'rgba(110, 18, 34, 0.72)';
-  fl.fillRect(0, 82, 640, 62);
-  fl.fillStyle = 'rgba(205, 148, 62, 0.55)';
-  fl.fillRect(0, 86, 640, 4);
-  fl.fillRect(0, 136, 640, 4);
-  // Subtle gothic diamond trim on carpet
-  fl.fillStyle = 'rgba(224, 168, 76, 0.35)';
-  for (let x = 20; x < 640; x += 64) {
-    fl.fillRect(x, 108, 12, 10);
-  }
+  // Stage-specific central walkway detail (carpet, runes, lava grates, wet cobble sheen)
+  spec.decorate?.(fl);
 
-  registerCanvasTexture(scene, 'bg_floor', floor);
+  // Upper wall-floor baseboard molding (y = 0..15)
+  fl.fillStyle = spec.curbTop;
+  fl.fillRect(0, 0, W, 5);
+  fl.fillStyle = spec.curbMid;
+  fl.fillRect(0, 5, W, 7);
+  // Baseboard stone block joints (every 64px, seamless)
+  fl.fillStyle = spec.curbTrim;
+  for (let x = 0; x < W; x += 64) {
+    fl.fillRect(x, 0, 2, 12);
+  }
+  fl.fillStyle = spec.curbTrim;
+  fl.fillRect(0, 12, W, 3);
+  // Wall cast ambient occlusion shadow over the top 22px of the floor
+  const wallAo = fl.createLinearGradient(0, 14, 0, 38);
+  wallAo.addColorStop(0, 'rgba(6, 3, 10, 0.58)');
+  wallAo.addColorStop(1, 'rgba(6, 3, 10, 0)');
+  fl.fillStyle = wallAo;
+  fl.fillRect(0, 14, W, 24);
+
+  // Foreground border stone/iron coping ledge below walkMaxY (y = 180..224 -> screen y = 498..542)
+  fl.fillStyle = spec.mortarColor;
+  fl.fillRect(0, 178, W, 3);
+  fl.fillStyle = spec.ledgeTop;
+  fl.fillRect(0, 181, W, 6);
+  fl.fillStyle = spec.bevelLight;
+  fl.fillRect(0, 181, W, 2);
+  fl.fillStyle = spec.ledgeBody;
+  fl.fillRect(0, 187, W, H - 187);
+  // Foreground masonry coping seams (every 80px, divides 640 cleanly)
+  for (let x = 0; x < W; x += 80) {
+    fl.fillStyle = spec.mortarColor;
+    fl.fillRect(x, 181, 3, H - 181);
+    fl.fillStyle = spec.bevelLight;
+    fl.fillRect(x + 3, 182, 2, 10);
+  }
+  const botGrad = fl.createLinearGradient(0, 187, 0, H);
+  botGrad.addColorStop(0, 'rgba(0, 0, 0, 0.15)');
+  botGrad.addColorStop(1, 'rgba(0, 0, 0, 0.72)');
+  fl.fillStyle = botGrad;
+  fl.fillRect(0, 187, W, H - 187);
+
+  return floor;
 }
 
 // ==================== STAGE 2A: 지하 납골당 (CATACOMBS) ====================
@@ -2310,54 +2469,41 @@ function generateCatacombsBackgrounds(scene: Phaser.Scene): void {
 
   registerCanvasTexture(scene, 'bg_2a_mid', mid);
 
-  // 4. Catacombs Flagstone Floor (640 x 240, tileable)
-  const floor = document.createElement('canvas');
-  floor.width = 640;
-  floor.height = 240;
-  const fl = floor.getContext('2d')!;
-
-  const fg = fl.createLinearGradient(0, 0, 0, 240);
-  fg.addColorStop(0, '#1c2938');
-  fg.addColorStop(0.5, '#15202e');
-  fg.addColorStop(1, '#0b111a');
-  fl.fillStyle = fg;
-  fl.fillRect(0, 0, 640, 240);
-
-  fl.fillStyle = '#30475e';
-  fl.fillRect(0, 0, 640, 12);
-  fl.fillStyle = '#09101a';
-  fl.fillRect(0, 12, 640, 4);
-
-  fl.strokeStyle = '#0b131f';
-  fl.lineWidth = 2;
-  const rows = [16, 42, 74, 112, 156, 206, 240];
-  for (let r = 0; r < rows.length - 1; r++) {
-    const y0 = rows[r];
-    const y1 = rows[r + 1];
-    fl.beginPath();
-    fl.moveTo(0, y0);
-    fl.lineTo(640, y0);
-    fl.stroke();
-    const step = 64 + r * 12;
-    const shift = (r % 2) * (step / 2);
-    for (let x = -step; x < 720; x += step) {
-      fl.beginPath();
-      fl.moveTo(x + shift, y0);
-      fl.lineTo(x + shift - 10, y1);
-      fl.stroke();
-    }
-  }
-
-  // Faint cyan-indigo necromantic floor inscription strip along middle
-  fl.fillStyle = 'rgba(26, 76, 98, 0.34)';
-  fl.fillRect(0, 86, 640, 56);
-  fl.fillStyle = 'rgba(72, 232, 255, 0.22)';
-  fl.fillRect(0, 88, 640, 2);
-  fl.fillRect(0, 140, 640, 2);
-  for (let x = 28; x < 640; x += 80) {
-    fl.fillStyle = 'rgba(130, 190, 230, 0.24)';
-    fl.fillRect(x, 108, 16, 12);
-  }
+  // 4. Catacombs Damp Blue-Slate Ossuary Floor (640 x 224, seamlessly tileable)
+  const floor = createPerspectiveStageFloor({
+    topColor: '#293842',
+    midColor: '#1e2b34',
+    botColor: '#10181f',
+    tileTones: ['#2c3c47', '#23313b', '#1b2730', '#31434f', '#19232c'],
+    mortarColor: '#091016',
+    bevelLight: 'rgba(154, 212, 232, 0.15)',
+    bevelDark: 'rgba(4, 9, 14, 0.5)',
+    curbTop: '#415a69',
+    curbMid: '#263642',
+    curbTrim: '#091016',
+    ledgeTop: '#354b59',
+    ledgeBody: '#121b23',
+    mossColor: 'rgba(54, 108, 118, 0.28)',
+    seed: 202,
+    decorate: (fl) => {
+      // Recessed eerie necromantic rune drainage channel + damp cyan spirit reflections
+      fl.fillStyle = 'rgba(18, 52, 70, 0.42)';
+      fl.fillRect(0, 74, 640, 48);
+      fl.fillStyle = 'rgba(84, 224, 255, 0.24)';
+      fl.fillRect(0, 76, 640, 2);
+      fl.fillRect(0, 119, 640, 2);
+      for (let x = 32; x < 640; x += 80) {
+        fl.strokeStyle = 'rgba(92, 228, 255, 0.26)';
+        fl.lineWidth = 1.5;
+        fl.strokeRect(x, 90, 18, 14);
+        const pg = fl.createRadialGradient(x + 9, 97, 2, x + 9, 97, 46);
+        pg.addColorStop(0, 'rgba(68, 216, 255, 0.12)');
+        pg.addColorStop(1, 'rgba(68, 216, 255, 0)');
+        fl.fillStyle = pg;
+        fl.fillRect(x - 38, 56, 94, 80);
+      }
+    },
+  });
 
   registerCanvasTexture(scene, 'bg_2a_floor', floor);
 }
@@ -2491,56 +2637,39 @@ function generateCloisterBackgrounds(scene: Phaser.Scene): void {
 
   registerCanvasTexture(scene, 'bg_2b_mid', mid);
 
-  // 4. Crimson Cloister Obsidian-Marble & Royal Gold Carpet Floor (640 x 240, tileable)
-  const floor = document.createElement('canvas');
-  floor.width = 640;
-  floor.height = 240;
-  const fl = floor.getContext('2d')!;
-
-  const fg = fl.createLinearGradient(0, 0, 0, 240);
-  fg.addColorStop(0, '#301420');
-  fg.addColorStop(0.5, '#240e18');
-  fg.addColorStop(1, '#14060d');
-  fl.fillStyle = fg;
-  fl.fillRect(0, 0, 640, 240);
-
-  fl.fillStyle = '#73263d';
-  fl.fillRect(0, 0, 640, 10);
-  fl.fillStyle = '#d49d42';
-  fl.fillRect(0, 10, 640, 3);
-  fl.fillStyle = '#12050a';
-  fl.fillRect(0, 13, 640, 3);
-
-  fl.strokeStyle = '#14060c';
-  fl.lineWidth = 2;
-  const rows = [16, 42, 74, 112, 156, 206, 240];
-  for (let r = 0; r < rows.length - 1; r++) {
-    const y0 = rows[r];
-    const y1 = rows[r + 1];
-    fl.beginPath();
-    fl.moveTo(0, y0);
-    fl.lineTo(640, y0);
-    fl.stroke();
-    const step = 64 + r * 12;
-    const shift = (r % 2) * (step / 2);
-    for (let x = -step; x < 720; x += step) {
-      fl.beginPath();
-      fl.moveTo(x + shift, y0);
-      fl.lineTo(x + shift - 10, y1);
-      fl.stroke();
-    }
-  }
-
-  // Lush intact Crimson & Gold Cloister Carpet
-  fl.fillStyle = 'rgba(148, 18, 46, 0.85)';
-  fl.fillRect(0, 76, 640, 72);
-  fl.fillStyle = 'rgba(242, 190, 82, 0.78)';
-  fl.fillRect(0, 80, 640, 5);
-  fl.fillRect(0, 139, 640, 5);
-  fl.fillStyle = 'rgba(255, 214, 112, 0.45)';
-  for (let x = 18; x < 640; x += 64) {
-    fl.fillRect(x, 104, 16, 16);
-  }
+  // 4. Fortress Battlement & Crimson Cloister Stone Walkway (640 x 224, seamlessly tileable)
+  const floor = createPerspectiveStageFloor({
+    topColor: '#3d3334',
+    midColor: '#2e2528',
+    botColor: '#1a1316',
+    tileTones: ['#403537', '#352b2d', '#2b2225', '#473a3b', '#261e21'],
+    mortarColor: '#110a0d',
+    bevelLight: 'rgba(240, 196, 152, 0.15)',
+    bevelDark: 'rgba(8, 3, 6, 0.5)',
+    curbTop: '#635352',
+    curbMid: '#3d3133',
+    curbTrim: '#120a0d',
+    ledgeTop: '#564748',
+    ledgeBody: '#1e1518',
+    seed: 212,
+    decorate: (fl) => {
+      // Torch-lit warm amber & crimson rain-slicked reflections across fortress cobblestones
+      for (let x = 64; x < 640; x += 160) {
+        const rg = fl.createRadialGradient(x, 78, 8, x, 78, 92);
+        rg.addColorStop(0, 'rgba(255, 142, 62, 0.15)');
+        rg.addColorStop(0.55, 'rgba(186, 36, 64, 0.08)');
+        rg.addColorStop(1, 'rgba(186, 36, 64, 0)');
+        fl.fillStyle = rg;
+        fl.fillRect(x - 94, 14, 188, 140);
+      }
+      // Subtle crimson-gold fortress banner runner inlay
+      fl.fillStyle = 'rgba(132, 20, 44, 0.36)';
+      fl.fillRect(0, 74, 640, 52);
+      fl.fillStyle = 'rgba(226, 168, 74, 0.42)';
+      fl.fillRect(0, 76, 640, 2);
+      fl.fillRect(0, 123, 640, 2);
+    },
+  });
 
   registerCanvasTexture(scene, 'bg_2b_floor', floor);
 }
@@ -2700,70 +2829,68 @@ function generateFoundryBackgrounds(scene: Phaser.Scene): void {
 
   registerCanvasTexture(scene, 'bg_3_mid', mid);
 
-  // 4. Riveted Dark-Steel Foundry Floor with Glowing Lava Channels (640 x 240, tileable)
-  const floor = document.createElement('canvas');
-  floor.width = 640;
-  floor.height = 240;
-  const fl = floor.getContext('2d')!;
+  // 4. Riveted Dark-Steel Foundry Bridge with Glowing Iron Lava Grates (640 x 224, seamlessly tileable)
+  const floor = createPerspectiveStageFloor({
+    topColor: '#362c2b',
+    midColor: '#292021',
+    botColor: '#161113',
+    tileTones: ['#3b302f', '#312727', '#292122', '#423532', '#261e1f'],
+    mortarColor: '#110b0c',
+    bevelLight: 'rgba(255, 186, 120, 0.16)',
+    bevelDark: 'rgba(6, 3, 4, 0.56)',
+    curbTop: '#665048',
+    curbMid: '#3a2d2b',
+    curbTrim: '#140b0b',
+    ledgeTop: '#594642',
+    ledgeBody: '#1c1517',
+    rivets: true,
+    seed: 303,
+    decorate: (fl) => {
+      // Warm orange lava-glow lip right along the back edge of the catwalk
+      const topGlow = fl.createLinearGradient(0, 14, 0, 34);
+      topGlow.addColorStop(0, 'rgba(255, 112, 24, 0.42)');
+      topGlow.addColorStop(1, 'rgba(255, 112, 24, 0)');
+      fl.fillStyle = topGlow;
+      fl.fillRect(0, 14, 640, 20);
 
-  const fg = fl.createLinearGradient(0, 0, 0, 240);
-  fg.addColorStop(0, '#2b2024');
-  fg.addColorStop(0.5, '#21181c');
-  fg.addColorStop(1, '#120c0f');
-  fl.fillStyle = fg;
-  fl.fillRect(0, 0, 640, 240);
-
-  // Upper molten lava gutter along back wall curb!
-  fl.fillStyle = '#ff6a1a';
-  fl.fillRect(0, 0, 640, 8);
-  fl.fillStyle = '#ffe066';
-  fl.fillRect(0, 2, 640, 3);
-  fl.fillStyle = '#4a3a40';
-  fl.fillRect(0, 8, 640, 7);
-  fl.fillStyle = '#120b0d';
-  fl.fillRect(0, 15, 640, 3);
-
-  // Perspective riveted iron floor plates
-  fl.strokeStyle = '#120b0e';
-  fl.lineWidth = 2;
-  const rows = [18, 44, 76, 114, 158, 206, 240];
-  for (let r = 0; r < rows.length - 1; r++) {
-    const y0 = rows[r];
-    const y1 = rows[r + 1];
-    fl.beginPath();
-    fl.moveTo(0, y0);
-    fl.lineTo(640, y0);
-    fl.stroke();
-    const step = 64 + r * 12;
-    const shift = (r % 2) * (step / 2);
-    for (let x = -step; x < 720; x += step) {
-      fl.beginPath();
-      fl.moveTo(x + shift, y0);
-      fl.lineTo(x + shift - 10, y1);
-      fl.stroke();
-    }
-  }
-
-  // Central recessed iron foundry grate revealing boiling molten lava beneath!
-  fl.fillStyle = '#b82a0a';
-  fl.fillRect(0, 88, 640, 48);
-  fl.fillStyle = '#ff6e1a';
-  fl.fillRect(0, 96, 640, 32);
-  fl.fillStyle = 'rgba(255, 232, 112, 0.65)';
-  for (let x = 10; x < 640; x += 80) {
-    fl.fillRect(x, 106, 42, 10);
-  }
-  // Heavy iron bridge grate slats over the central lava channel
-  fl.fillStyle = '#241b1f';
-  fl.fillRect(0, 84, 640, 6);
-  fl.fillRect(0, 134, 640, 6);
-  for (let x = 0; x < 640; x += 20) {
-    fl.fillRect(x, 88, 10, 48);
-  }
-  fl.fillStyle = '#3d2f36';
-  for (let x = 0; x < 640; x += 20) {
-    fl.fillRect(x + 2, 88, 3, 48);
-  }
+      // Recessed iron foundry grate bays revealing glowing molten lava beneath (every 160px, seamless!)
+      for (let gx = 20; gx < 640; gx += 160) {
+        const gw = 104;
+        const gy = 78;
+        const gh = 48;
+        // Glowing molten pool under grate
+        const lg = fl.createLinearGradient(gx, gy, gx, gy + gh);
+        lg.addColorStop(0, '#9e2208');
+        lg.addColorStop(0.5, '#ff6e1a');
+        lg.addColorStop(1, '#c92e0a');
+        fl.fillStyle = lg;
+        fl.fillRect(gx, gy, gw, gh);
+        // Bright molten veins
+        fl.fillStyle = 'rgba(255, 232, 118, 0.72)';
+        fl.fillRect(gx + 14, gy + 18, 34, 8);
+        fl.fillRect(gx + 58, gy + 24, 28, 7);
+        // Heavy dark-iron grate frame & vertical bars
+        fl.strokeStyle = '#181214';
+        fl.lineWidth = 4;
+        fl.strokeRect(gx - 2, gy - 2, gw + 4, gh + 4);
+        for (let sx = gx + 6; sx < gx + gw; sx += 14) {
+          fl.fillStyle = '#241c1e';
+          fl.fillRect(sx, gy, 7, gh);
+          fl.fillStyle = '#47393b';
+          fl.fillRect(sx + 1, gy, 2, gh);
+        }
+        // Horizontal cross-bar across grate
+        fl.fillStyle = '#241c1e';
+        fl.fillRect(gx, gy + gh / 2 - 2, gw, 5);
+        // Subtle warm glow halo on adjacent iron plates
+        const halo = fl.createRadialGradient(gx + gw / 2, gy + gh / 2, 18, gx + gw / 2, gy + gh / 2, 74);
+        halo.addColorStop(0, 'rgba(255, 110, 28, 0.14)');
+        halo.addColorStop(1, 'rgba(255, 110, 28, 0)');
+        fl.fillStyle = halo;
+        fl.fillRect(gx - 24, gy - 24, gw + 48, gh + 48);
+      }
+    },
+  });
 
   registerCanvasTexture(scene, 'bg_3_floor', floor);
 }
@@ -2965,65 +3092,49 @@ function generateEclipseThroneBackgrounds(scene: Phaser.Scene): void {
 
   registerCanvasTexture(scene, 'bg_4_mid', mid);
 
-  // 4. Cracked Obsidian Marble Floor with Glowing Eclipse Runes & Crimson Carpet (640 x 240, tileable)
-  const floor = document.createElement('canvas');
-  floor.width = 640;
-  floor.height = 240;
-  const fl = floor.getContext('2d')!;
-
-  const fg = fl.createLinearGradient(0, 0, 0, 240);
-  fg.addColorStop(0, '#221533');
-  fg.addColorStop(0.5, '#180e24');
-  fg.addColorStop(1, '#0c0614');
-  fl.fillStyle = fg;
-  fl.fillRect(0, 0, 640, 240);
-
-  // Marble upper curb with crimson-violet vein
-  fl.fillStyle = '#472c66';
-  fl.fillRect(0, 0, 640, 10);
-  fl.fillStyle = '#ff3662';
-  fl.fillRect(0, 10, 640, 3);
-  fl.fillStyle = '#0a0410';
-  fl.fillRect(0, 13, 640, 3);
-
-  // Perspective obsidian marble tiles
-  fl.strokeStyle = '#0c0514';
-  fl.lineWidth = 2;
-  const rows = [16, 42, 74, 112, 156, 206, 240];
-  for (let r = 0; r < rows.length - 1; r++) {
-    const y0 = rows[r];
-    const y1 = rows[r + 1];
-    fl.beginPath();
-    fl.moveTo(0, y0);
-    fl.lineTo(640, y0);
-    fl.stroke();
-    const step = 64 + r * 12;
-    const shift = (r % 2) * (step / 2);
-    for (let x = -step; x < 720; x += step) {
-      fl.beginPath();
-      fl.moveTo(x + shift, y0);
-      fl.lineTo(x + shift - 10, y1);
-      fl.stroke();
-    }
-  }
-
-  // Royal torn crimson-violet Eclipse Throne runner + glowing inlaid eclipse medallions
-  fl.fillStyle = 'rgba(116, 14, 48, 0.8)';
-  fl.fillRect(0, 78, 640, 68);
-  fl.fillStyle = 'rgba(235, 180, 82, 0.72)';
-  fl.fillRect(0, 82, 640, 4);
-  fl.fillRect(0, 140, 640, 4);
-  for (let x = 40; x < 640; x += 80) {
-    fl.strokeStyle = 'rgba(255, 86, 132, 0.65)';
-    fl.lineWidth = 2;
-    fl.beginPath();
-    fl.arc(x, 112, 14, 0, Math.PI * 2);
-    fl.stroke();
-    fl.fillStyle = 'rgba(180, 92, 255, 0.45)';
-    fl.beginPath();
-    fl.arc(x, 112, 6, 0, Math.PI * 2);
-    fl.fill();
-  }
+  // 4. Abyssal Obsidian Marble Floor with Blood-Eclipse Reflections & Runes (640 x 224, seamlessly tileable)
+  const floor = createPerspectiveStageFloor({
+    topColor: '#30222d',
+    midColor: '#221723',
+    botColor: '#110a14',
+    tileTones: ['#332431', '#291c29', '#201522', '#3a2835', '#1b111e'],
+    mortarColor: '#0b050f',
+    bevelLight: 'rgba(232, 152, 178, 0.16)',
+    bevelDark: 'rgba(5, 2, 8, 0.56)',
+    curbTop: '#593b52',
+    curbMid: '#332030',
+    curbTrim: '#0b050f',
+    ledgeTop: '#4c3248',
+    ledgeBody: '#160d19',
+    seed: 404,
+    decorate: (fl) => {
+      // Glowing crimson-gold eclipse sheen & inlaid obsidian sigil runner
+      fl.fillStyle = 'rgba(112, 16, 44, 0.44)';
+      fl.fillRect(0, 72, 640, 54);
+      fl.fillStyle = 'rgba(226, 168, 86, 0.48)';
+      fl.fillRect(0, 75, 640, 2);
+      fl.fillRect(0, 122, 640, 2);
+      for (let x = 40; x < 640; x += 80) {
+        fl.strokeStyle = 'rgba(255, 86, 128, 0.48)';
+        fl.lineWidth = 1.6;
+        fl.beginPath();
+        fl.arc(x, 99, 12, 0, Math.PI * 2);
+        fl.stroke();
+        fl.fillStyle = 'rgba(18, 6, 22, 0.65)';
+        fl.beginPath();
+        fl.arc(x, 99, 7, 0, Math.PI * 2);
+        fl.fill();
+        const eg = fl.createRadialGradient(x, 99, 4, x, 99, 48);
+        eg.addColorStop(0, 'rgba(255, 58, 96, 0.14)');
+        eg.addColorStop(1, 'rgba(255, 58, 96, 0)');
+        fl.fillStyle = eg;
+        fl.fillRect(x - 48, 52, 96, 94);
+      }
+      // Faint crimson crack vein along upper dais curb
+      fl.fillStyle = 'rgba(255, 62, 102, 0.32)';
+      fl.fillRect(0, 13, 640, 2);
+    },
+  });
   registerCanvasTexture(scene, 'bg_4_floor', floor);
 
   // 5. True Ending Dawn Sky Backdrop (960 x 540) — Golden sunrise breaking after the Blood Eclipse fades

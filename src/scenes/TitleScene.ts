@@ -34,6 +34,8 @@ export class TitleScene extends Phaser.Scene {
   private portraitHandles: Array<GothicPortraitHandle | null> = [];
   private spriteGlows: Phaser.GameObjects.Ellipse[] = [];
   private heroSprites: Phaser.GameObjects.Sprite[] = [];
+  private heroSpriteBaseScale: number[] = [];
+  private heroSpriteIsSingle: boolean[] = [];
   private stagePills: Array<{ rect: Phaser.GameObjects.Rectangle; text: Phaser.GameObjects.Text }> = [];
   private detailTitle!: Phaser.GameObjects.Text;
   private detailRole!: Phaser.GameObjects.Text;
@@ -189,6 +191,8 @@ export class TitleScene extends Phaser.Scene {
     this.portraitHandles = [];
     this.spriteGlows = [];
     this.heroSprites = [];
+    this.heroSpriteBaseScale = [];
+    this.heroSpriteIsSingle = [];
     const cardW = 196;
     const cardH = 178;
     const gap = 16;
@@ -210,6 +214,9 @@ export class TitleScene extends Phaser.Scene {
       let sprite: Phaser.GameObjects.Sprite;
 
       const resolvedHero = resolveFighterSprite(this, `hero_${cls.id}`);
+      const cardScale = resolvedHero.isSingleFrame
+        ? ((hasPortrait ? 64 : 92) / Math.max(1, resolvedHero.displayHeight)) * resolvedHero.scale
+        : (hasPortrait ? 0.72 : 1.16) * resolvedHero.scale;
       if (hasPortrait) {
         portraitHandle = createGothicPortraitFrame(this, {
           x: -34,
@@ -219,21 +226,23 @@ export class TitleScene extends Phaser.Scene {
           accentColor: cls.accentColor,
           cornerSize: 6,
         });
-        glow = this.add.ellipse(58, 16, 48, 14, cls.accentColor, 0.22);
+        glow = this.add.ellipse(58, 18, 48, 14, cls.accentColor, 0.22);
         sprite = this.add
           .sprite(56, 22, resolvedHero.textureKey, 0)
           .setOrigin(resolvedHero.originX, resolvedHero.originY)
-          .setScale(0.72 * resolvedHero.scale);
+          .setScale(cardScale);
       } else {
-        glow = this.add.ellipse(0, 10, 88, 28, cls.accentColor, 0.18);
+        glow = this.add.ellipse(0, 14, 88, 28, cls.accentColor, 0.18);
         sprite = this.add
-          .sprite(0, 20, resolvedHero.textureKey, 0)
+          .sprite(0, 22, resolvedHero.textureKey, 0)
           .setOrigin(resolvedHero.originX, resolvedHero.originY)
-          .setScale(1.16 * resolvedHero.scale);
+          .setScale(cardScale);
       }
-      if (this.anims.exists(`${resolvedHero.textureKey}_idle`)) {
+      if (!resolvedHero.isSingleFrame && this.anims.exists(`${resolvedHero.textureKey}_idle`)) {
         sprite.play(`${resolvedHero.textureKey}_idle`);
       }
+      this.heroSpriteBaseScale.push(cardScale);
+      this.heroSpriteIsSingle.push(resolvedHero.isSingleFrame);
 
       const nameKo = this.add
         .text(0, 42, cls.nameKo, {
@@ -517,19 +526,35 @@ export class TitleScene extends Phaser.Scene {
       this.portraitHandles[i]?.setActiveStyle(active);
       this.spriteGlows[i]?.setFillStyle(c.accentColor, active ? 0.34 : 0.08);
       const texKey = this.heroSprites[i].texture.key;
+      const baseSc = this.heroSpriteBaseScale[i] ?? 1;
+      const isSingle = this.heroSpriteIsSingle[i] ?? false;
+      this.tweens.killTweensOf(this.heroSprites[i]);
+      this.heroSprites[i].setScale(baseSc).setAngle(0);
       if (active) {
         this.heroSprites[i].clearTint().setAlpha(1);
-        if (this.anims.exists(`${texKey}_attack3`)) {
-          this.heroSprites[i].play(`${texKey}_attack3`, false);
-        }
-        this.heroSprites[i].once('animationcomplete', () => {
-          if (this.heroSprites[i]?.active && this.anims.exists(`${texKey}_idle`)) {
-            this.heroSprites[i].play(`${texKey}_idle`, true);
+        if (isSingle) {
+          this.tweens.add({
+            targets: this.heroSprites[i],
+            scaleX: baseSc * 1.12,
+            scaleY: baseSc * 0.94,
+            angle: 6,
+            duration: 120,
+            yoyo: true,
+            ease: 'Quad.easeOut',
+          });
+        } else {
+          if (this.anims.exists(`${texKey}_attack3`)) {
+            this.heroSprites[i].play(`${texKey}_attack3`, false);
           }
-        });
+          this.heroSprites[i].once('animationcomplete', () => {
+            if (this.heroSprites[i]?.active && this.anims.exists(`${texKey}_idle`)) {
+              this.heroSprites[i].play(`${texKey}_idle`, true);
+            }
+          });
+        }
       } else {
         this.heroSprites[i].setTint(0x7e768f).setAlpha(0.74);
-        if (this.anims.exists(`${texKey}_idle`)) {
+        if (!isSingle && this.anims.exists(`${texKey}_idle`)) {
           this.heroSprites[i].play(`${texKey}_idle`, true);
         }
       }

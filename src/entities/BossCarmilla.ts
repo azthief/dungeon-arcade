@@ -218,7 +218,7 @@ export class BossCarmilla extends BossBase {
           this.callbacks.onSpawnAfterimage?.(
             this.x,
             this.groundY - this.z,
-            this.facing < 0,
+            this.getFlipX(),
             this.textureKey,
             7,
             0xff2454

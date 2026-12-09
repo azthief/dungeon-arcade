@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
 import { createInitialRingSlots } from '../data/items';
 import { STAGE_DEFS, StageDefinition } from '../data/stages';
+import { STAGE1_CONFIG } from '../data/stage1';
 import { getWeaponDisplayName, WEAPON_MAP } from '../data/weapons';
 import { getClassSkill } from '../data/skills';
 import {
@@ -40,6 +41,7 @@ import {
   getExternalBackgroundKey,
   getIconRenderScale,
   hasExternalBackground,
+  resolveFighterSprite,
 } from '../assets/AssetManifest';
 import { coopManager } from '../net/CoopManager';
 import {
@@ -766,6 +768,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected buildEnvironment(): void {
     const def = this.stageDef;
     const { width, height } = this.scale;
+    const horizonY = STAGE1_CONFIG.walkMinY;
     soundEngine.playBgm(def.stageBgm);
 
     this.externalBgImage = undefined;
@@ -777,38 +780,72 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (hasExternalBackground(this, def.id)) {
       const extKey = getExternalBackgroundKey(def.id);
       const bgCfg = getBackgroundConfig(def.id);
-      const parallaxMargin = Phaser.Math.Clamp(bgCfg?.parallaxFactor ?? 0.14, 0, 0.35);
+      const parallaxMargin = Phaser.Math.Clamp(bgCfg?.parallaxFactor ?? 0.08, 0, 0.25);
+      const bgHorizonY = bgCfg?.horizonY ?? horizonY;
+      const cropTopRatio = Phaser.Math.Clamp(bgCfg?.cropTopRatio ?? 0.03, 0, 0.35);
+      const cropBottomRatio = Phaser.Math.Clamp(bgCfg?.cropBottomRatio ?? 0.265, 0, 0.45);
       const texSrc = this.textures.get(extKey).source?.[0];
       const srcW = Math.max(1, texSrc?.width ?? width);
       const srcH = Math.max(1, texSrc?.height ?? height);
-      const coverScale = Math.max(width / srcW, height / srcH) * (1 + parallaxMargin);
-      const dispW = Math.ceil(srcW * coverScale);
-      const dispH = Math.ceil(srcH * coverScale);
+      const srcY0 = Math.round(srcH * cropTopRatio);
+      const srcCropH = Math.max(1, Math.round(srcH * (1 - cropTopRatio - cropBottomRatio)));
+      // Extend wall crop 4px under the floor baseboard so no 1px seam gap ever appears
+      const wallTargetH = bgHorizonY + 4;
+      const scaleY = wallTargetH / srcCropH;
+      const scaleX = Math.max(scaleY, (width * (1 + parallaxMargin)) / srcW);
+      const dispW = Math.ceil(srcW * scaleX);
 
       this.externalBgPanRange = Math.max(0, Math.floor((dispW - width) / 2));
       this.externalBgImage = this.add
-        .image(width / 2 + this.externalBgPanRange, height / 2, extKey)
-        .setDisplaySize(dispW, dispH)
+        .image(width / 2 + this.externalBgPanRange, -Math.round(srcY0 * scaleY), extKey)
+        .setOrigin(0.5, 0)
+        .setScale(scaleX, scaleY)
+        .setCrop(0, srcY0, srcW, srcCropH)
         .setScrollFactor(0)
         .setDepth(-50);
 
-      // Atmospheric dark tone harmony overlay so sprites & combat VFX pop clearly
-      const overlayAlpha = Phaser.Math.Clamp(bgCfg?.overlayAlpha ?? 0.18, 0, 0.75);
+      // Subtle atmospheric dark veil over the upper wall only so sprites & combat VFX pop clearly
+      const overlayAlpha = Phaser.Math.Clamp(bgCfg?.overlayAlpha ?? 0.14, 0, 0.75);
       if (overlayAlpha > 0) {
         this.add
-          .rectangle(width / 2, height / 2, width, height, 0x09040e, overlayAlpha)
+          .rectangle(width / 2, bgHorizonY / 2, width, bgHorizonY, 0x09040e, overlayAlpha)
           .setScrollFactor(0)
           .setDepth(-28);
       }
 
-      // Optional translucent scrolling floor texture below horizon (disabled by default for clean full-scene art)
-      const floorAlpha = Phaser.Math.Clamp(bgCfg?.floorOverlayAlpha ?? 0, 0, 0.85);
-      if (floorAlpha > 0) {
-        this.floorTile = this.add
-          .tileSprite(width / 2, 435, width, 210, def.floorKey)
-          .setScrollFactor(0)
-          .setDepth(-20)
-          .setAlpha(floorAlpha);
+      // Dedicated opaque perspective walkable floor covering walkMinY..height (eliminates double-floor floating!)
+      const floorAlpha = bgCfg?.floorOverlayAlpha !== undefined ? Phaser.Math.Clamp(bgCfg.floorOverlayAlpha, 0.85, 1) : 1;
+      this.floorTile = this.add
+        .tileSprite(width / 2, bgHorizonY, width, height - bgHorizonY, def.floorKey)
+        .setOrigin(0.5, 0)
+        .setScrollFactor(0)
+        .setDepth(-20)
+        .setAlpha(floorAlpha);
+
+      // Wall-to-floor architectural baseboard trim & ambient occlusion shadow gradient along walkMinY
+      const seamGfx = this.add.graphics().setScrollFactor(0).setDepth(-18);
+      // Soft upward shadow blending the painted background wall base into the baseboard
+      for (let i = 0; i < 6; i++) {
+        const t = i / 6;
+        seamGfx.fillStyle(0x07040a, 0.44 * (1 - t));
+        seamGfx.fillRect(0, bgHorizonY - 2 - i * 3, width, 3);
+      }
+      // Subtle top bevel highlight along baseboard lip
+      const trimAccent =
+        def.atmosphere === 'catacombs'
+          ? 0x5c8296
+          : def.atmosphere === 'foundry'
+            ? 0x996548
+            : def.atmosphere === 'eclipse'
+              ? 0x7c4868
+              : 0x7a685c;
+      seamGfx.fillStyle(trimAccent, 0.45);
+      seamGfx.fillRect(0, bgHorizonY, width, 2);
+      // Soft cast wall shadow falling onto the top strip of the walkable stone floor
+      for (let i = 0; i < 7; i++) {
+        const t = i / 7;
+        seamGfx.fillStyle(0x06030a, 0.36 * (1 - t));
+        seamGfx.fillRect(0, bgHorizonY + 4 + i * 3, width, 3);
       }
     } else {
       this.add.image(width / 2, 165, def.skyKey).setScrollFactor(0).setDepth(-50);
@@ -825,13 +862,19 @@ export abstract class BaseStageScene extends Phaser.Scene {
         .setDepth(-30);
 
       this.floorTile = this.add
-        .tileSprite(width / 2, 420, width, 240, def.floorKey)
+        .tileSprite(width / 2, horizonY, width, height - horizonY, def.floorKey)
+        .setOrigin(0.5, 0)
         .setScrollFactor(0)
         .setDepth(-20);
     }
 
+    const usingExternalBg = hasExternalBackground(this, def.id);
     def.torches.forEach((t) => {
       const sp = this.add.sprite(t.x, t.y, def.torchTextureKey).play(def.torchAnimKey).setDepth(5);
+      // External high-res stage paintings already include lit torches/braziers; keep sprites invisible as WebGL light anchors
+      if (usingExternalBg) {
+        sp.setVisible(false);
+      }
       this.torchSprites.push(sp);
     });
 
@@ -1889,9 +1932,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
     frameIndex: number,
     tint: number
   ): void {
+    const baseEntityKey = textureKey.startsWith('ext_sprite_') ? textureKey.slice('ext_sprite_'.length) : textureKey;
+    const resolved = resolveFighterSprite(this, baseEntityKey);
+    const useFrame = resolved.isSingleFrame ? 0 : frameIndex;
     const ghost = this.add
-      .sprite(Math.round(x), Math.round(y), textureKey, frameIndex)
-      .setOrigin(0.46, 0.92)
+      .sprite(Math.round(x), Math.round(y), resolved.textureKey, useFrame)
+      .setOrigin(resolved.originX, resolved.originY)
+      .setScale(resolved.scale)
       .setFlipX(flipX)
       .setTint(tint)
       .setAlpha(0.46)
@@ -4316,7 +4363,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         groundY: Math.round(m.player.groundY * 10) / 10,
         z: Math.round(m.player.z * 10) / 10,
         facing: m.player.facing,
-        animKey: m.player.sprite.anims.currentAnim?.key ?? `hero_${m.classId}_idle`,
+        animKey: m.player.getAnimKey(),
         hp: m.player.hp,
         maxHp: m.player.maxHp,
         trailHp: Math.round(m.player.trailHp),
@@ -4366,7 +4413,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         groundY: Math.round(e.groundY * 10) / 10,
         z: Math.round(e.z * 10) / 10,
         facing: e.facing,
-        animKey: e.sprite.anims.currentAnim?.key ?? `enemy_${e.enemyType}_idle`,
+        animKey: e.getAnimKey(),
         hp: e.hp,
         maxHp: e.maxHp,
         trailHp: Math.round(e.trailHp),
@@ -4383,7 +4430,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
               groundY: Math.round(this.boss.groundY * 10) / 10,
               z: Math.round(this.boss.z * 10) / 10,
               facing: this.boss.facing,
-              animKey: this.boss.sprite.anims.currentAnim?.key ?? `enemy_${this.stageDef.bossType}_idle`,
+              animKey: this.boss.getAnimKey(),
               hp: this.boss.hp,
               maxHp: this.boss.maxHp,
               trailHp: Math.round(this.boss.trailHp),

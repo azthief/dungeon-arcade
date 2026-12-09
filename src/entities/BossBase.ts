@@ -94,7 +94,7 @@ export abstract class BossBase extends Fighter {
     if (!this.alive || this.stunTimer <= 0) return;
     this.stunOrbitTime += dtSec;
     const cx = Math.round(this.x);
-    const cy = Math.round(this.groundY - this.z - 104);
+    const cy = Math.round(this.groundY - this.z - Math.max(104, this.displayHeightPx - 14));
     this.stunGfx.lineStyle(2, 0xffe46b, 0.65);
     this.stunGfx.strokeEllipse(cx, cy, 48, 14);
     for (let i = 0; i < 4; i++) {

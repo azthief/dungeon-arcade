@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { ClassId } from '../types/game';
+import { resolveFighterSprite } from '../assets/AssetManifest';
 
 export function getPortraitKey(classId: ClassId): string {
   return `portrait_${classId}`;
@@ -90,17 +91,20 @@ export function createGothicPortraitFrame(
     }
     children.push(portrait);
   } else {
-    const spriteScale = Math.max(0.45, (size / 76) * 0.92);
+    const resolvedHero = resolveFighterSprite(scene, `hero_${classId}`);
+    const spriteScale = resolvedHero.isSingleFrame
+      ? ((size * 0.88) / Math.max(1, resolvedHero.displayHeight)) * resolvedHero.scale
+      : Math.max(0.45, (size / 76) * 0.92) * resolvedHero.scale;
     fallbackSprite = scene.add
-      .sprite(0, Math.round(size * 0.34), `hero_${classId}`, 0)
-      .setOrigin(0.46, 0.92)
+      .sprite(0, Math.round(size * (resolvedHero.isSingleFrame ? 0.44 : 0.34)), resolvedHero.textureKey, 0)
+      .setOrigin(resolvedHero.originX, resolvedHero.originY)
       .setScale(spriteScale)
       .setAlpha(alpha);
     if (tint !== undefined) {
       fallbackSprite.setTint(tint);
     }
-    if (scene.anims.exists(`hero_${classId}_idle`)) {
-      fallbackSprite.play(`hero_${classId}_idle`);
+    if (!resolvedHero.isSingleFrame && scene.anims.exists(`${resolvedHero.textureKey}_idle`)) {
+      fallbackSprite.play(`${resolvedHero.textureKey}_idle`);
     }
     children.push(fallbackSprite);
   }

@@ -124,8 +124,8 @@ export class Enemy extends Fighter {
 
     if (enemyType === 'wraith') {
       this.sprite.setAlpha(0.92);
-    } else if (enemyType === 'crimson_knight') {
-      this.sprite.setScale(1.08);
+    } else if (enemyType === 'crimson_knight' && !this.isSingleFrameSprite) {
+      this.applyScaleMultiplier(1.08);
     }
     this.playAnim('idle');
     this.syncHpBar();
@@ -636,8 +636,9 @@ export class Enemy extends Fighter {
     const fillW = this.hpBarFill.width;
     const barX = Math.round(this.x);
     const barLeftX = Math.round(this.x - fillW / 2);
-    const yOff =
-      this.enemyType === 'crimson_knight'
+    const yOff = this.isSingleFrameSprite
+      ? this.displayHeightPx + 8
+      : this.enemyType === 'crimson_knight'
         ? 90
         : this.enemyType === 'hellhound'
           ? 64
@@ -665,8 +666,9 @@ export class Enemy extends Fighter {
     if (!this.alive || this.stunTimer <= 0) return;
 
     const cx = Math.round(this.x);
-    const yOff =
-      this.enemyType === 'crimson_knight'
+    const yOff = this.isSingleFrameSprite
+      ? Math.max(46, this.displayHeightPx - 4)
+      : this.enemyType === 'crimson_knight'
         ? 76
         : this.enemyType === 'hellhound'
           ? 52

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { PickupType, PropType, WeaponId } from '../types/game';
 import { WEAPON_MAP } from '../data/weapons';
+import { resolvePickupVisual, resolvePropSprite } from '../assets/AssetManifest';
 
 export class DestructibleProp {
   public sprite: Phaser.GameObjects.Sprite;
@@ -11,6 +12,7 @@ export class DestructibleProp {
   public hp: number;
   public broken = false;
   public guaranteedDrop?: PickupType;
+  private usingExternalChest = false;
 
   constructor(
     scene: Phaser.Scene,
@@ -25,11 +27,22 @@ export class DestructibleProp {
     this.guaranteedDrop = guaranteedDrop;
     this.hp = type === 'chest' ? 2 : 1;
 
-    const key = type === 'chest' ? 'prop_chest' : 'prop_urn';
-    this.shadow = scene.add.image(x, groundY + 2, 'fx_shadow').setScale(0.85).setDepth(groundY - 1);
+    const fallbackKey = type === 'chest' ? 'prop_chest' : 'prop_urn';
+    const resolved =
+      type === 'chest'
+        ? resolvePropSprite(scene, 'pickup_chest', fallbackKey, undefined, 0.92)
+        : { textureKey: fallbackKey, isExternal: false, scale: 1.0, originX: 0.5, originY: 0.92, displayHeight: 48 };
+    this.usingExternalChest = type === 'chest' && resolved.isExternal;
+
+    this.shadow = scene.add
+      .image(x, groundY, 'fx_shadow')
+      .setScale(type === 'chest' ? 0.92 : 0.78)
+      .setAlpha(0.76)
+      .setDepth(groundY - 1);
     this.sprite = scene.add
-      .sprite(x, groundY, key, 0)
-      .setOrigin(0.5, 0.92)
+      .sprite(x, groundY, resolved.textureKey, 0)
+      .setOrigin(resolved.originX, resolved.originY)
+      .setScale(resolved.scale)
       .setDepth(groundY + 5);
   }
 
@@ -42,8 +55,21 @@ export class DestructibleProp {
     });
     if (this.hp <= 0) {
       this.broken = true;
-      this.sprite.setFrame(1);
-      this.sprite.setAlpha(0.75);
+      if (this.usingExternalChest) {
+        const opened = resolvePropSprite(this.sprite.scene, 'pickup_chest_open', 'prop_chest', undefined, 0.92);
+        if (opened.isExternal) {
+          this.sprite
+            .setTexture(opened.textureKey, 0)
+            .setOrigin(opened.originX, opened.originY)
+            .setScale(opened.scale)
+            .setAlpha(0.95);
+        } else {
+          this.sprite.setAlpha(0.72);
+        }
+      } else {
+        this.sprite.setFrame(1);
+        this.sprite.setAlpha(0.75);
+      }
       return true;
     }
     return false;
@@ -68,6 +94,7 @@ export class FieldPickup {
   public vz = 210;
   public active = true;
   private bobTime = 0;
+  private shadowBaseScale = 0.55;
 
   constructor(
     scene: Phaser.Scene,
@@ -82,9 +109,9 @@ export class FieldPickup {
     this.x = x;
     this.groundY = groundY;
 
-    let texKey = 'pickup_gold';
+    let fallbackKey = 'pickup_gold';
     if (type === 'weapon' && this.weaponId) {
-      texKey = WEAPON_MAP[this.weaponId]?.iconKey ?? 'icon_weapon_storm';
+      fallbackKey = WEAPON_MAP[this.weaponId]?.iconKey ?? 'icon_weapon_storm';
     } else if (type !== 'weapon') {
       const keyMap: Record<Exclude<PickupType, 'weapon'>, string> = {
         gold: 'pickup_gold',
@@ -93,21 +120,27 @@ export class FieldPickup {
         dagger_pack: 'pickup_dagger_pack',
         holy_water_pack: 'pickup_holy_water_pack',
       };
-      texKey = keyMap[type];
+      fallbackKey = keyMap[type];
     }
 
-    this.shadow = scene.add.image(x, groundY + 2, 'fx_shadow').setScale(type === 'weapon' ? 0.65 : 0.5).setDepth(groundY - 1);
+    const resolved = resolvePickupVisual(scene, type, fallbackKey, type === 'weapon' ? 1.2 : 1.0);
+    this.shadowBaseScale = type === 'weapon' ? 0.66 : type === 'gold' || type === 'meat' ? 0.58 : 0.5;
+    this.shadow = scene.add
+      .image(x, groundY, 'fx_shadow')
+      .setScale(this.shadowBaseScale)
+      .setAlpha(0.74)
+      .setDepth(groundY - 1);
     if (type === 'weapon' && this.weaponId) {
       const wDef = WEAPON_MAP[this.weaponId];
       this.glow = scene.add
-        .circle(x, groundY - this.z - 12, 22, wDef.rarityColor, 0.28)
+        .circle(x, groundY - this.z - 16, 22, wDef.rarityColor, 0.28)
         .setStrokeStyle(2, wDef.rarityColor, 0.85)
         .setDepth(groundY + 7);
     }
     this.sprite = scene.add
-      .image(x, groundY - this.z, texKey)
-      .setOrigin(0.5, 0.85)
-      .setScale(type === 'weapon' ? 1.2 : 1.0)
+      .image(x, groundY - this.z, resolved.textureKey)
+      .setOrigin(resolved.originX, resolved.originY)
+      .setScale(resolved.scale)
       .setDepth(groundY + 8);
   }
 
@@ -122,11 +155,13 @@ export class FieldPickup {
         this.vz = 0;
       }
     }
-    const hover = this.z === 0 ? Math.sin(this.bobTime * 5) * 3 : 0;
+    const hover = this.z === 0 ? Math.sin(this.bobTime * 5) * 2.5 : 0;
     const py = Math.round(this.groundY - this.z - hover);
     this.sprite.setPosition(Math.round(this.x), py);
+    const zRatio = Phaser.Math.Clamp(1 - (this.z + Math.max(0, hover)) / 180, 0.45, 1);
+    this.shadow.setPosition(Math.round(this.x), Math.round(this.groundY)).setScale(this.shadowBaseScale * zRatio);
     if (this.glow) {
-      this.glow.setPosition(Math.round(this.x), py - 14);
+      this.glow.setPosition(Math.round(this.x), py - 16);
       this.glow.setScale(0.92 + Math.sin(this.bobTime * 6) * 0.14);
     }
   }

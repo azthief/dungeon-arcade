@@ -732,11 +732,14 @@ export class StageTransitionScene extends Phaser.Scene {
         .setAlpha(0.84);
       const bossBaseKey = isStage4 ? 'enemy_ashvael' : 'enemy_ignis';
       const resolvedBoss = resolveFighterSprite(this, bossBaseKey);
+      const bossPreviewScale = resolvedBoss.isSingleFrame
+        ? (100 / Math.max(1, resolvedBoss.displayHeight)) * resolvedBoss.scale
+        : 0.76 * resolvedBoss.scale;
       const bossSp = this.add
         .sprite(width / 2 + 218, cardY - 12, resolvedBoss.textureKey, 0)
-        .setOrigin(0.5, 0.92)
-        .setScale(0.76 * resolvedBoss.scale);
-      if (this.anims.exists(`${resolvedBoss.textureKey}_idle`)) {
+        .setOrigin(resolvedBoss.originX, resolvedBoss.originY)
+        .setScale(bossPreviewScale);
+      if (!resolvedBoss.isSingleFrame && this.anims.exists(`${resolvedBoss.textureKey}_idle`)) {
         bossSp.play(`${resolvedBoss.textureKey}_idle`);
       }
       const badge = this.add.text(

@@ -24,37 +24,52 @@
     "stage1": {
       "enabled": true,
       "path": "assets/backgrounds/bg_stage1.png",
-      "parallaxFactor": 0.14,
-      "overlayAlpha": 0.18,
-      "floorOverlayAlpha": 0
+      "parallaxFactor": 0.08,
+      "overlayAlpha": 0.14,
+      "cropTopRatio": 0.03,
+      "cropBottomRatio": 0.265,
+      "horizonY": 318,
+      "floorOverlayAlpha": 1
     },
     "stage2a": {
       "enabled": true,
       "path": "assets/backgrounds/bg_stage2a.png",
-      "parallaxFactor": 0.14,
-      "overlayAlpha": 0.18,
-      "floorOverlayAlpha": 0
+      "parallaxFactor": 0.08,
+      "overlayAlpha": 0.14,
+      "cropTopRatio": 0.04,
+      "cropBottomRatio": 0.265,
+      "horizonY": 318,
+      "floorOverlayAlpha": 1
     },
     "stage2b": {
       "enabled": true,
       "path": "assets/backgrounds/bg_stage2b.png",
-      "parallaxFactor": 0.14,
-      "overlayAlpha": 0.18,
-      "floorOverlayAlpha": 0
+      "parallaxFactor": 0.08,
+      "overlayAlpha": 0.14,
+      "cropTopRatio": 0.03,
+      "cropBottomRatio": 0.265,
+      "horizonY": 318,
+      "floorOverlayAlpha": 1
     },
     "stage3": {
       "enabled": true,
       "path": "assets/backgrounds/bg_stage3.png",
-      "parallaxFactor": 0.14,
-      "overlayAlpha": 0.18,
-      "floorOverlayAlpha": 0
+      "parallaxFactor": 0.08,
+      "overlayAlpha": 0.12,
+      "cropTopRatio": 0.03,
+      "cropBottomRatio": 0.27,
+      "horizonY": 318,
+      "floorOverlayAlpha": 1
     },
     "stage4": {
       "enabled": true,
       "path": "assets/backgrounds/bg_stage4.png",
-      "parallaxFactor": 0.14,
-      "overlayAlpha": 0.18,
-      "floorOverlayAlpha": 0
+      "parallaxFactor": 0.08,
+      "overlayAlpha": 0.14,
+      "cropTopRatio": 0.03,
+      "cropBottomRatio": 0.225,
+      "horizonY": 318,
+      "floorOverlayAlpha": 1
     },
     "ending_dawn": {
       "enabled": true,
@@ -98,140 +113,210 @@
   },
   "sprites": {
     "hero_paladin": {
-      "enabled": false,
-      "path": "assets/sprites/hero_paladin.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST",
-      "scale": 1.0,
-      "animations": {
-        "idle": { "frames": [0, 1], "frameRate": 4, "repeat": -1 },
-        "walk": { "frames": [2, 3, 4, 5], "frameRate": 9, "repeat": -1 },
-        "attack1": { "frames": [6, 7], "frameRate": 14, "repeat": 0 },
-        "attack2": { "frames": [8, 9], "frameRate": 14, "repeat": 0 },
-        "attack3": { "frames": [10, 11], "frameRate": 12, "repeat": 0 },
-        "jump": { "frames": [12], "frameRate": 1, "repeat": 0 },
-        "guard": { "frames": [13], "frameRate": 1, "repeat": 0 },
-        "hurt": { "frames": [14], "frameRate": 1, "repeat": 0 },
-        "magic": { "frames": [15], "frameRate": 1, "repeat": 0 },
-        "slide": { "frames": [16], "frameRate": 1, "repeat": 0 },
-        "backhop": { "frames": [17], "frameRate": 1, "repeat": 0 }
-      }
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/paladin.png",
+      "targetHeight": 82,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "hero_mercenary": {
-      "enabled": false,
-      "path": "assets/sprites/hero_mercenary.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST",
-      "scale": 1.0
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/mercenary.png",
+      "targetHeight": 78,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "hero_witchhunter": {
-      "enabled": false,
-      "path": "assets/sprites/hero_witchhunter.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST",
-      "scale": 1.0
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/witchhunter.png",
+      "targetHeight": 80,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "hero_cleric": {
-      "enabled": false,
-      "path": "assets/sprites/hero_cleric.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST",
-      "scale": 1.0
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/cleric.png",
+      "targetHeight": 78,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_skeleton": {
-      "enabled": false,
-      "path": "assets/sprites/enemy_skeleton.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST"
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/skeleton.png",
+      "targetHeight": 76,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_cultist": {
-      "enabled": false,
-      "path": "assets/sprites/enemy_cultist.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST"
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/cultist.png",
+      "targetHeight": 76,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_wraith": {
-      "enabled": false,
-      "path": "assets/sprites/enemy_wraith.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST"
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/wraith.png",
+      "targetHeight": 82,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_ghoul": {
-      "enabled": false,
-      "path": "assets/sprites/enemy_ghoul.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST"
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/ghoul.png",
+      "targetHeight": 68,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_crimson_knight": {
-      "enabled": false,
-      "path": "assets/sprites/enemy_crimson_knight.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST"
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/crimson_knight.png",
+      "targetHeight": 86,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_hellhound": {
-      "enabled": false,
-      "path": "assets/sprites/enemy_hellhound.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST"
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/hellhound.png",
+      "targetHeight": 58,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_blood_bat": {
-      "enabled": false,
-      "path": "assets/sprites/enemy_blood_bat.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST"
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/blood_bat.png",
+      "targetHeight": 62,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_magma_spider": {
-      "enabled": false,
-      "path": "assets/sprites/enemy_magma_spider.png",
-      "frameWidth": 112,
-      "frameHeight": 112,
-      "filter": "NEAREST"
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/magma_spider.png",
+      "targetHeight": 58,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_malakor": {
       "enabled": false,
-      "path": "assets/sprites/enemy_malakor.png",
-      "frameWidth": 168,
-      "frameHeight": 168,
-      "filter": "NEAREST"
+      "mode": "single",
+      "path": "assets/sprites/boss_malakor.png",
+      "targetHeight": 134,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_ossian": {
       "enabled": false,
-      "path": "assets/sprites/enemy_ossian.png",
-      "frameWidth": 168,
-      "frameHeight": 168,
-      "filter": "NEAREST"
+      "mode": "single",
+      "path": "assets/sprites/boss_ossian.png",
+      "targetHeight": 136,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_carmilla": {
       "enabled": false,
-      "path": "assets/sprites/enemy_carmilla.png",
-      "frameWidth": 168,
-      "frameHeight": 168,
-      "filter": "NEAREST"
+      "mode": "single",
+      "path": "assets/sprites/boss_carmilla.png",
+      "targetHeight": 132,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_ignis": {
       "enabled": false,
-      "path": "assets/sprites/enemy_ignis.png",
-      "frameWidth": 168,
-      "frameHeight": 168,
-      "filter": "NEAREST"
+      "mode": "single",
+      "path": "assets/sprites/boss_ignis.png",
+      "targetHeight": 148,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     },
     "enemy_ashvael": {
-      "enabled": false,
-      "path": "assets/sprites/enemy_ashvael.png",
-      "frameWidth": 168,
-      "frameHeight": 168,
-      "filter": "NEAREST"
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/boss_ashvael.png",
+      "targetHeight": 158,
+      "defaultFacing": -1,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
+    },
+    "pickup_chest": {
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/pickup_chest.png",
+      "targetHeight": 48,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
+    },
+    "pickup_chest_open": {
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/pickup_chest_open.png",
+      "targetHeight": 54,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
+    },
+    "pickup_gold": {
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/pickup_gold.png",
+      "targetHeight": 34,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
+    },
+    "pickup_meat": {
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/pickup_meat.png",
+      "targetHeight": 38,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
     }
   },
   "audio": {
