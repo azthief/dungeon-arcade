@@ -212,7 +212,6 @@ export class Enemy extends Fighter {
       this.recordDamageTrailHit(prevHp);
       this.triggerHitFlash(70);
       this.vx = dirX * knockbackX * 0.3;
-      soundEngine.playGuard(false);
       // Crimson Knight immediately transitions into a counter-strike windup when struck on shield!
       if (this.enemyType === 'crimson_knight' && this.hp > 0) {
         this.state = 'windup';

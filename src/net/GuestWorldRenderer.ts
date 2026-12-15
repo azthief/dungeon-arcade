@@ -1,3 +1,4 @@
+import { showImpact } from '../graphics/Impact';
 import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
 import { WEAPON_MAP } from '../data/weapons';
@@ -1223,6 +1224,10 @@ export class GuestWorldRenderer {
     switch (ev.t) {
       case 'float':
         this.hooks.onFloatingText(ev.x, ev.y, ev.text, ev.color, ev.size);
+        break;
+      case 'impact':
+        showImpact(this.scene, ev.hit);
+        soundEngine.playImpact(ev.hit.kind);
         break;
       case 'sparks':
         this.hooks.onHitSparks(ev.x, ev.y, ev.color, ev.count);

@@ -39,6 +39,26 @@ export interface InputSnapshot {
   quickSlotPressed: 0 | 1 | 2 | 3 | 4 | 5 | 6;
 }
 
+type CombatPresses = Pick<InputSnapshot,
+  'attackPressed' | 'jumpPressed' | 'guardPressed' | 'specialPressed' | 'specialCommandDir' |
+  'stunStrikeDir' | 'risingLauncherPressed' | 'megaCrashPressed' | 'dashTriggerDir' |
+  'slideTriggerDir' | 'slideShortcutPressed'>;
+
+// Combine one-shot actions across hitstop or a network tick. Never replay held movement or UI actions.
+export function mergeCombatPresses(target: CombatPresses, next: CombatPresses): void {
+  target.attackPressed ||= next.attackPressed;
+  target.jumpPressed ||= next.jumpPressed;
+  target.guardPressed ||= next.guardPressed;
+  target.specialPressed ||= next.specialPressed;
+  target.specialCommandDir = next.specialCommandDir || target.specialCommandDir;
+  target.stunStrikeDir = next.stunStrikeDir || target.stunStrikeDir;
+  target.risingLauncherPressed ||= next.risingLauncherPressed;
+  target.megaCrashPressed ||= next.megaCrashPressed;
+  target.dashTriggerDir = next.dashTriggerDir || target.dashTriggerDir;
+  target.slideTriggerDir = next.slideTriggerDir || target.slideTriggerDir;
+  target.slideShortcutPressed ||= next.slideShortcutPressed;
+}
+
 export function createEmptyInputSnapshot(nowMs = 0): InputSnapshot {
   return {
     nowMs,

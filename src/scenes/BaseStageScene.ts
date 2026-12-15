@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { Impact, ImpactKind, impactProfiles, showImpact } from '../graphics/Impact';
 import { CLASS_MAP } from '../data/classes';
 import { createInitialRingSlots } from '../data/items';
 import { STAGE_DEFS, StageDefinition } from '../data/stages';
@@ -20,7 +21,7 @@ import {
 } from '../types/game';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame } from '../graphics/PortraitUI';
-import { createEmptyInputSnapshot, InputManager, InputSnapshot } from '../systems/InputManager';
+import { createEmptyInputSnapshot, InputManager, InputSnapshot, mergeCombatPresses } from '../systems/InputManager';
 import { RingMenuUI } from '../systems/RingMenuUI';
 import { QuickslotBarUI } from '../systems/QuickslotBarUI';
 import { Player, PlayerCallbacks, PlayerHitboxEvent } from '../entities/Player';
@@ -183,6 +184,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   // Game feel & stats
   protected hitstopMs = 0;
+  private bufferedPresses: InputSnapshot | null = null;
   protected bossDefeatSlowmoMs = 0;
   protected score = 0;
   protected gold = 0;
@@ -299,6 +301,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.arenaMinX = 0;
     this.arenaMaxX = this.isSecretRoomScene ? this.scale.width : def.worldWidth;
     this.hitstopMs = 0;
+    this.bufferedPresses = null;
     this.bossDefeatSlowmoMs = 0;
 
     // Apply carryover state when continuing from Stage 1 -> Shop -> Stage 2 or Secret Room
@@ -678,17 +681,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     member.ringOpen = pkt.ringOpen;
     // OR edge-triggered presses so no input is lost between network ticks
     inp.upJustPressed = inp.upJustPressed || pkt.upJustPressed;
-    inp.attackPressed = inp.attackPressed || pkt.attackPressed;
-    inp.jumpPressed = inp.jumpPressed || pkt.jumpPressed;
-    inp.guardPressed = inp.guardPressed || pkt.guardPressed;
-    inp.specialPressed = inp.specialPressed || pkt.specialPressed;
-    if (pkt.specialCommandDir !== 0) inp.specialCommandDir = pkt.specialCommandDir;
-    if (pkt.stunStrikeDir !== 0) inp.stunStrikeDir = pkt.stunStrikeDir;
-    inp.risingLauncherPressed = inp.risingLauncherPressed || pkt.risingLauncherPressed;
-    inp.megaCrashPressed = inp.megaCrashPressed || pkt.megaCrashPressed;
-    if (pkt.dashTriggerDir !== 0) inp.dashTriggerDir = pkt.dashTriggerDir;
-    if (pkt.slideTriggerDir !== 0) inp.slideTriggerDir = pkt.slideTriggerDir;
-    inp.slideShortcutPressed = inp.slideShortcutPressed || pkt.slideShortcutPressed;
+    mergeCombatPresses(inp, pkt);
     inp.ringNextPressed = inp.ringNextPressed || pkt.ringNextPressed;
   }
 
@@ -2762,7 +2755,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected handlePlayerMeleeHitbox(evt: PlayerHitboxEvent, actor?: PartyMemberState): void {
-    let landedAny = false;
+    let impact: Impact | undefined;
     const actorMember = actor ?? this.getLocalPartyMember();
     const actorPlayer = actorMember?.player ?? this.player;
     const actorClassId = actorMember?.classId ?? this.classId;
@@ -2780,6 +2773,17 @@ export abstract class BaseStageScene extends Phaser.Scene {
           ? 0xffd27a
           : wDef.slashColor;
 
+    // Use the strongest contact once, so a wide swing does not stack pauses and sounds.
+    const kind: ImpactKind = evt.heavy || evt.isStunStrike || evt.isRisingLauncher ? 'heavy'
+      : actorPlayer.comboStep >= 2 ? 'combo' : 'light';
+    const angle = evt.isRisingLauncher ? -68 : evt.isLowSweep ? -7 : evt.heavy ? 32
+      : actorPlayer.comboStep === 2 ? -31 : 16;
+    const contact = (x: number, y: number, color: number, strength: ImpactKind) => {
+      if (!impact || impactProfiles[strength].stop > impactProfiles[impact.kind].stop) {
+        impact = { x: Math.round(x), y: Math.round(y), dir: evt.facing, kind: strength, color, angle };
+      }
+    };
+
     // 1. Check Enemies
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
@@ -2796,17 +2800,20 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const isCrit = wDef.critChance > 0 && Math.random() < wDef.critChance;
         const critMult = isCrit ? wDef.critMult : 1.0;
         const dmg = Math.round(evt.damage * bonus * critMult);
-        const shownDmg = guarded ? Math.max(2, Math.round(dmg * 0.45)) : dmg;
+        const hpBefore = enemy.hp;
         // Boost air-juggle lift when hitting an already launched enemy in mid-air
         const effectiveLaunchZ = evt.isAirAttack && enemy.z > 12 ? Math.max(evt.launchZ, 235) : evt.launchZ;
         const died = enemy.takeDamage(dmg, evt.facing, evt.knockbackX, effectiveLaunchZ, evt.stunMs ?? 0);
-        landedAny = true;
+        if (enemy.hp === hpBefore) continue; // phased wraith
+        const shownDmg = guarded ? hpBefore - enemy.hp : dmg;
+        contact(enemy.x, enemy.groundY - enemy.z - sparkYOffset, guarded ? 0x9ce6ff : isCrit ? 0xff4da6 : baseSparkColor,
+          guarded ? 'block' : died || isCrit ? 'finish' : kind);
         this.registerComboHit();
         this.spawnHitSparks(
           enemy.x,
           enemy.groundY - enemy.z - sparkYOffset,
           guarded ? 0x9ce6ff : isCrit ? 0xff4da6 : baseSparkColor,
-          evt.heavy || isCrit ? 13 : 8
+          evt.heavy || isCrit ? 8 : 4
         );
         const dmgText = guarded
           ? `GUARD ${shownDmg}`
@@ -2868,7 +2875,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (partMult <= 0) {
           // Armored / covered hitbox blocks all damage!
           this.boss.takePartDamage(matchedTarget.partId, 0, evt.facing, 0, 0);
-          landedAny = true;
+          contact(matchedTarget.x, matchedTarget.groundY - 54, 0xb8cce0, 'block');
           this.spawnHitSparks(matchedTarget.x, matchedTarget.groundY - 54, 0xb8cce0, 8);
         } else {
           const isCrit = wDef.critChance > 0 && Math.random() < wDef.critChance;
@@ -2877,7 +2884,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
           const dmg = Math.max(1, Math.round(evt.damage * undeadMult * critMult * partMult));
           const isFistPart = matchedTarget.partId === 'left_hand' || matchedTarget.partId === 'right_hand';
           const died = this.boss.takePartDamage(matchedTarget.partId, dmg, evt.facing, evt.knockbackX, evt.launchZ);
-          landedAny = true;
+          contact(matchedTarget.x, matchedTarget.groundY - (evt.isLowSweep ? 20 : 58),
+            isCrit || partMult > 1.2 ? 0xff4da6 : isFistPart ? 0xffbe55 : baseSparkColor,
+            died || isCrit || partMult > 1.2 ? 'finish' : kind);
           this.registerComboHit();
           this.spawnHitSparks(
             matchedTarget.x,
@@ -2922,7 +2931,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       if (Math.abs(gimmick.x - evt.x) <= evt.rangeX + hr.rx - 14 && Math.abs(gimmick.groundY - evt.groundY) <= evt.rangeY + hr.ry - 8) {
         hitSet?.add(gimmick);
         if (gimmick.onHitByPlayer(evt.damage, gimmickCb)) {
-          landedAny = true;
+          contact(gimmick.x, gimmick.groundY - 40, 0xffe47a, 'light');
           this.spawnHitSparks(gimmick.x, gimmick.groundY - 40, 0xffe47a, 10);
         }
       }
@@ -2935,7 +2944,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       if (Math.abs(prop.x - evt.x) <= evt.rangeX && Math.abs(prop.groundY - evt.groundY) <= evt.rangeY + 10) {
         hitSet?.add(prop);
         const smashed = prop.takeHit();
-        landedAny = true;
+        contact(prop.x, prop.groundY - 24, 0xe8c487, 'light');
         this.spawnHitSparks(prop.x, prop.groundY - 24, 0xe8c487, 8);
         if (smashed) {
           this.score += 100;
@@ -2945,12 +2954,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
       }
     }
 
-    if (landedAny) {
-      soundEngine.playHit(evt.heavy);
-      this.queueNetEvent({ t: 'sfx', name: 'hit', arg: evt.heavy ? 1 : 0 });
-      this.hitstopMs = Math.max(this.hitstopMs, evt.isStunStrike ? 85 : evt.heavy ? 68 : evt.isLowSweep ? 30 : 36);
-      this.cameras.main.shake(evt.heavy ? 145 : evt.isLowSweep ? 55 : 70, evt.heavy ? 0.008 : evt.isLowSweep ? 0.0028 : 0.0035);
-    }
+    if (impact) this.playMeleeImpact(impact);
+  }
+
+  private playMeleeImpact(hit: Impact): void {
+    showImpact(this, hit);
+    soundEngine.playImpact(hit.kind);
+    this.hitstopMs = Math.max(this.hitstopMs, impactProfiles[hit.kind].stop);
+    this.queueNetEvent({ t: 'impact', hit });
   }
 
   protected handleParryCounter(player: Player, isJustGuard = true): void {
@@ -3949,10 +3960,22 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.dyingEnemies.push(enemy);
     }
 
-    this.tweens.add({
-      targets: [enemy.sprite, enemy.shadow],
-      alpha: 0,
-      duration: 460,
+    // Dead enemies leave the simulation immediately. Carry their last impulse
+    // through a short visual arc without moving their drops or hitboxes.
+    const { x, groundY, z, vx, vz, sprite, shadow } = enemy;
+    const endX = Phaser.Math.Clamp(x + vx * 0.32, this.arenaMinX + 18, this.arenaMaxX - 18);
+    const height = Math.min(58, Math.abs(vx) * 0.14 + Math.max(0, vz) * 0.09);
+    this.tweens.addCounter({
+      from: 0, to: 1, duration: 440, delay: 64,
+      onUpdate: tween => {
+        const t = tween.getValue() ?? 0;
+        const px = Phaser.Math.Linear(x, endX, 1 - (1 - t) ** 2);
+        const lift = z * (1 - t) + 4 * height * t * (1 - t);
+        if (t > 0.09) sprite.clearTint();
+        sprite.setPosition(px, groundY - lift).setAngle(Math.sign(vx) * 26 * Math.sin(t * Math.PI));
+        sprite.setAlpha(1 - t * t);
+        shadow.setX(px).setAlpha(0.5 * (1 - t));
+      },
     });
 
     this.tweens.add({
@@ -4893,6 +4916,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (input.muteTogglePressed) this.toggleMute();
     if (!this.stageEnded && (input.helpTogglePressed || (this.helpOpen && input.cancelPressed))) {
       this.toggleHelp();
+      this.bufferedPresses = null;
     }
     // Solo pauses on Help overlay; Still-Cut transformation cutscene pauses simulation cleanly!
     if ((this.helpOpen && !this.stageEnded && coopManager.isSolo()) || this.stillCutActive) {
@@ -5001,6 +5025,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     this.ringMenu.update(this.player.x, this.player.groundY - this.player.z, realDtSec);
 
+    // A short tap during hitstop must still queue the next combo step on resume.
+    if (ringWasOpen || this.ringMenu.isOpen() || this.stageEnded || !this.player.alive) {
+      this.bufferedPresses = null;
+    } else if (this.hitstopMs > 0) {
+      this.bufferedPresses ??= createEmptyInputSnapshot();
+      mergeCombatPresses(this.bufferedPresses, input);
+    }
     if (this.hitstopMs > 0) {
       this.hitstopMs = Math.max(0, this.hitstopMs - realDtMs);
       this.updateCameraAndVisuals(realDtSec);
@@ -5008,6 +5039,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
         this.maybeBroadcastSnapshot(realDtMs);
       }
       return;
+    }
+
+    if (this.bufferedPresses) {
+      mergeCombatPresses(this.bufferedPresses, input);
+      mergeCombatPresses(input, this.bufferedPresses);
+      this.bufferedPresses = null;
     }
 
     // CRITICAL CO-OP RULE: Ring Menu NEVER slows/pauses the game in Co-op! Solo retains classic 0.2x slow-mo.
@@ -5271,14 +5308,17 @@ export abstract class BaseStageScene extends Phaser.Scene {
             proj.hitSet.add(e);
             const dir = proj.vx >= 0 ? 1 : -1;
             const dmg = Math.round(proj.damage * (e.isUndead ? proj.undeadBonus : 1.0));
+            const hpBefore = e.hp;
+            const guarded = e.isFrontalGuarding(dir);
             const died = e.takeDamage(dmg, dir, proj.kind === 'holy_orb' ? 185 : 120, 0);
-            soundEngine.playHit(proj.kind === 'holy_orb');
+            if (e.hp === hpBefore) continue;
+            soundEngine.playImpact(guarded ? 'block' : died ? 'finish' : proj.kind === 'holy_orb' ? 'heavy' : 'light');
             this.registerComboHit();
             this.spawnHitSparks(e.x, e.groundY - 40, proj.kind === 'holy_orb' ? 0xe0b3ff : 0xa8ecff, 7);
             this.spawnFloatingText(
               e.x,
               e.groundY - 76,
-              `${dmg}${e.isUndead && proj.undeadBonus > 1.2 ? '!' : ''}`,
+              guarded ? `GUARD ${hpBefore - e.hp}` : `${dmg}${e.isUndead && proj.undeadBonus > 1.2 ? '!' : ''}`,
               proj.kind === 'holy_orb' ? '#e6c2ff' : '#a8ecff',
               '16px'
             );
@@ -5852,17 +5892,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       pkt.attackHeld = input.attackHeld;
       pkt.guardHeld = input.guardHeld;
       pkt.upJustPressed = pkt.upJustPressed || input.upJustPressed;
-      pkt.attackPressed = pkt.attackPressed || input.attackPressed;
-      pkt.jumpPressed = pkt.jumpPressed || input.jumpPressed;
-      pkt.guardPressed = pkt.guardPressed || input.guardPressed;
-      pkt.specialPressed = pkt.specialPressed || input.specialPressed;
-      if (input.specialCommandDir !== 0) pkt.specialCommandDir = input.specialCommandDir;
-      if (input.stunStrikeDir !== 0) pkt.stunStrikeDir = input.stunStrikeDir;
-      pkt.risingLauncherPressed = pkt.risingLauncherPressed || input.risingLauncherPressed;
-      pkt.megaCrashPressed = pkt.megaCrashPressed || input.megaCrashPressed;
-      if (input.dashTriggerDir !== 0) pkt.dashTriggerDir = input.dashTriggerDir;
-      if (input.slideTriggerDir !== 0) pkt.slideTriggerDir = input.slideTriggerDir;
-      pkt.slideShortcutPressed = pkt.slideShortcutPressed || input.slideShortcutPressed;
+      mergeCombatPresses(pkt, input);
       pkt.ringNextPressed = pkt.ringNextPressed || input.ringNextPressed;
     }
     this.pendingGuestInput = pkt;

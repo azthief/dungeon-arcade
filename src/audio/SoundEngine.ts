@@ -1,3 +1,4 @@
+import type { ImpactKind } from '../graphics/Impact';
 import type { AudioManifestSection, SfxId } from '../assets/AssetManifest';
 import { resolvePublicAssetUrl } from '../assets/AssetManifest';
 
@@ -719,28 +720,70 @@ class SoundEngine {
   }
 
   public playHit(heavy = false): void {
-    if (heavy && this.tryPlayExternalSfx('hit_heavy')) return;
-    if (!heavy && this.tryPlayExternalSfx('hit')) return;
-    this.unlock();
-    if (!this.ctx || !this.sfxGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    // Punchy low thud
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = heavy ? 'sawtooth' : 'triangle';
-    osc.frequency.setValueAtTime(heavy ? 180 : 240, now);
-    osc.frequency.exponentialRampToValueAtTime(42, now + (heavy ? 0.16 : 0.1));
-    gain.gain.setValueAtTime(heavy ? 0.42 : 0.3, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.17 : 0.11));
-    osc.connect(gain);
-    gain.connect(this.sfxGain);
-    osc.start(now);
-    osc.stop(now + 0.18);
-    // Crisp impact burst
-    this.playDrumSnare(now, heavy ? 0.32 : 0.2, this.sfxGain);
+    this.playImpact(heavy ? 'heavy' : 'light');
   }
 
+  private impactNoise?: AudioBuffer;
+  private lastImpact = -1;
+
+  public playImpact(kind: ImpactKind): void {
+    this.unlock();
+    const ctx = this.ctx;
+    const out = this.sfxGain;
+    if (!ctx || !out || this.muted) return;
+    const now = ctx.currentTime;
+    const big = kind === 'heavy' || kind === 'finish';
+    if (!big && now - this.lastImpact < 0.032) return;
+    this.lastImpact = now;
+    if (kind === 'block') {
+      this.playGuard();
+      return;
+    }
+    const pitch = (0.97 + Math.random() * 0.06) * (kind === 'combo' ? 1.13 : 1);
+    if (this.tryPlayExternalSfx(big ? 'hit_heavy' : 'hit', pitch)) return;
+
+    // Fast attack, falling body resonance and a slightly delayed low-end thump.
+    const body = ctx.createOscillator();
+    const amp = ctx.createGain();
+    const duration = big ? 0.205 : 0.112;
+    body.type = 'triangle';
+    body.frequency.setValueAtTime((big ? 295 : 390) * pitch, now);
+    body.frequency.exponentialRampToValueAtTime((big ? 94 : 146) * pitch, now + 0.024);
+    body.frequency.exponentialRampToValueAtTime(big ? 42 : 68, now + duration);
+    amp.gain.setValueAtTime(0, now);
+    amp.gain.linearRampToValueAtTime(big ? 0.64 : 0.43, now + 0.002);
+    amp.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    body.connect(amp).connect(out);
+    body.start(now);
+    body.stop(now + duration);
+    if (big) this.playDrumKick(now + 0.027, kind === 'finish' ? 0.51 : 0.37, out);
+
+    // Reuse the noise sample across hits. Shape its bright crack down into a short crunch.
+    if (!this.impactNoise) {
+      this.impactNoise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.3), ctx.sampleRate);
+      const data = this.impactNoise.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = 2 * Math.random() - 1;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.impactNoise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(7600 * pitch, now);
+    filter.frequency.exponentialRampToValueAtTime(520, now + duration * 0.64);
+    const crack = ctx.createGain();
+    crack.gain.setValueAtTime(big ? 0.58 : 0.38, now);
+    crack.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    noise.connect(filter).connect(crack).connect(out);
+    noise.start(now, Math.random() * 0.072, duration);
+    if (kind === 'finish') this.playAnvilClang(now + 0.012, 0.068, out);
+  }
+
+  private lastGuardMs = -Infinity;
+
   public playGuard(parry = false): void {
+    const nowMs = performance.now();
+    if (!parry && nowMs - this.lastGuardMs < 30) return;
+    this.lastGuardMs = nowMs;
     if (parry && this.tryPlayExternalSfx('parry')) return;
     if (!parry && this.tryPlayExternalSfx('guard')) return;
     this.unlock();

@@ -1072,6 +1072,14 @@ export class Fighter {
       angle = out.angle;
     }
 
+    // Lean away from contact during the first few hurt frames. Keep the feet anchored.
+    if (!this.isSingleFrameSprite && this.knockdownPhase === 'none' && this.hitFlashTimer > 0 && this.hurtTimer > 0) {
+      const impulse = Phaser.Math.Clamp(this.vx / 145, -1, 1) * this.hitFlashTimer / this.hitFlashTotalMs;
+      angle += impulse * 16;
+      scaleY *= 1 - Math.abs(impulse) * 0.08;
+      scaleX *= 1 + Math.abs(impulse) * 0.06;
+    }
+
     this.sprite.setPosition(Math.round(this.x + offsetX), Math.round(this.groundY - this.z + offsetY));
     this.sprite.setFlipX(flipX);
     this.sprite.setScale(scaleX, scaleY);

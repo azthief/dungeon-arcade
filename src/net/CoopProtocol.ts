@@ -208,6 +208,7 @@ export interface NetStrikeState {
 }
 
 export type NetVfxEvent =
+  | { t: 'impact'; hit: import('../graphics/Impact').Impact }
   | { t: 'float'; x: number; y: number; text: string; color: string; size?: string }
   | { t: 'sparks'; x: number; y: number; color: number; count: number }
   | { t: 'ring'; x: number; y: number; radius: number; color: number; dur: number }
