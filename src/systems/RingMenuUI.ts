@@ -4,10 +4,6 @@ import { getWeaponDisplayName, WEAPON_MAP } from '../data/weapons';
 import { soundEngine } from '../audio/SoundEngine';
 import { getIconRenderScale } from '../assets/AssetManifest';
 
-export type RingActivateResult =
-  | { kind: 'item'; itemId: RingItemId; slot: RingSlotState }
-  | { kind: 'weapon'; weaponId: WeaponId; slot: RingSlotState };
-
 export class RingMenuUI {
   private scene: Phaser.Scene;
   private container: Phaser.GameObjects.Container;
@@ -29,6 +25,7 @@ export class RingMenuUI {
   private open = false;
   private openedBy: 'tab' | 'q' | 'e' | null = null;
   private openGuardFrames = 0;
+  private daggerTenths = 0;
   private animAngle = 0;
   private targetAngle = 0;
   private expandProgress = 0;
@@ -204,23 +201,6 @@ export class RingMenuUI {
     this.refreshTexts();
   }
 
-  public activateSelected(): RingActivateResult | null {
-    const slot = this.slots[this.selectedIndex];
-    if (!slot) return null;
-
-    if (slot.kind === 'weapon' && slot.weaponId) {
-      return { kind: 'weapon', weaponId: slot.weaponId, slot };
-    }
-
-    if (slot.count <= 0) {
-      soundEngine.playGuard(false);
-      return null;
-    }
-    slot.count--;
-    this.refreshTexts();
-    return { kind: 'item', itemId: slot.id as RingItemId, slot };
-  }
-
   public addItem(id: RingItemId, amount: number): void {
     const slot = this.itemSlots.find((s) => s.id === id);
     if (!slot) return;
@@ -277,6 +257,9 @@ export class RingMenuUI {
         this.descText.setText(
           cur.equipped ? `${cur.shortDescKo} (현재 장착)` : `${cur.shortDescKo} [J/Enter 장착]`
         );
+      } else if (cur.id === 'dagger' && this.daggerTenths > 0) {
+        this.titleText.setText(`${cur.nameKo} (${cur.count}/${cur.maxCount})`).setColor('#ffc78c');
+        this.descText.setText(`재사용까지 ${(this.daggerTenths / 10).toFixed(1)}초`);
       } else {
         this.titleText.setText(`${cur.nameKo} (${cur.count}/${cur.maxCount})`).setColor('#ffe39e');
         this.descText.setText(cur.count > 0 ? `${cur.shortDescKo} [J/Enter 사용]` : '잔여 수량 없음');
@@ -284,8 +267,13 @@ export class RingMenuUI {
     }
   }
 
-  public update(anchorX: number, anchorY: number, realDeltaSec: number): void {
+  public update(anchorX: number, anchorY: number, realDeltaSec: number, daggerCooldownMs = 0): void {
     if (!this.open) return;
+    const tenths = Math.ceil(daggerCooldownMs / 100);
+    if (tenths !== this.daggerTenths) {
+      this.daggerTenths = tenths;
+      this.refreshTexts();
+    }
 
     if (this.openGuardFrames > 0) {
       this.openGuardFrames--;

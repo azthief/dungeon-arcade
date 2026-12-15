@@ -217,7 +217,7 @@ export class SecretRoomScene extends BaseStageScene {
     }
 
     // Spawn 2 escort enemies from doorDef + the iconic Secret Chamber Mid-Boss!
-    const escorts = this.doorDef.enemies.slice(0, 2);
+    const escorts = this.stageDef.id === 'stage2b' ? [] : this.doorDef.enemies.slice(0, 2);
     this.pendingSpawns = escorts.length;
 
     escorts.forEach((sp, idx) => {
@@ -233,7 +233,7 @@ export class SecretRoomScene extends BaseStageScene {
     });
 
     // Spawn Secret Mid-Boss with Boss HP HUD!
-    const midBoss = new SecretMidBoss(this, this.stageDef.id, 710, 405, {
+    const midBoss = this.createGuardians(710, 405, {
       onPhase2Awaken: (b) => {
         this.cameras.main.shake(280, 0.011);
         this.showBanner(b.phase2BannerKo, '#ff8aa0', 1800);
@@ -278,7 +278,7 @@ export class SecretRoomScene extends BaseStageScene {
     });
     this.boss = midBoss;
     midBoss.syncArtwork();
-    this.drawRingBurstVfx(710, 385, 110, midBoss.hudBorderColor, 480);
+    if (!this.secondBoss) this.drawRingBurstVfx(710, 385, 110, midBoss.hudBorderColor, 480);
   }
 
   private getProjectileCtor() {
@@ -303,7 +303,7 @@ export class SecretRoomScene extends BaseStageScene {
     this.secretDoorCooldownMs = 420;
   }
 
-  protected override onBossDefeated(): void {
+  protected override finishBossEncounter(): void {
     // Secret Room Mid-Boss defeated! Award bonus score & gold and keep room alive until chest looted!
     if (!this.boss) return;
     const mid = this.boss;
@@ -458,7 +458,7 @@ export class SecretRoomScene extends BaseStageScene {
 
   protected override updateWaves(): void {
     if (this.stageEnded || this.roomCleared) return;
-    if (this.boss && (!this.boss.alive || this.boss.hp <= 0)) {
+    if (this.encounterBosses.some(b => !b.alive || b.hp <= 0)) {
       this.onBossDefeated();
     }
     const anyAlive = this.enemies.some((e) => e.alive);

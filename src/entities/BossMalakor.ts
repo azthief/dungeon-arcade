@@ -32,8 +32,6 @@ export class BossMalakor extends BossBase {
   private patternIndex = 0;
   private hitTriggered = false;
   private chargeDir: 1 | -1 = -1;
-  private telegraphGfx: Phaser.GameObjects.Graphics;
-  private auraGfx: Phaser.GameObjects.Graphics;
   private callbacks: BossCallbacks;
   private auraTime = 0;
 
@@ -43,8 +41,6 @@ export class BossMalakor extends BossBase {
     this.isUndead = true;
     this.facing = -1;
     this.callbacks = callbacks;
-    this.telegraphGfx = scene.add.graphics().setDepth(310);
-    this.auraGfx = scene.add.graphics().setDepth(309);
     this.playAnim('idle');
     soundEngine.playBossRoar();
   }
@@ -78,7 +74,6 @@ export class BossMalakor extends BossBase {
       this.phase = 2;
       this.state = 'phase2_roar';
       this.stateTimer = 1150;
-      this.telegraphGfx.clear();
       this.vx = 0;
       this.vy = 0;
       this.playAnim('magic', false);
@@ -92,8 +87,6 @@ export class BossMalakor extends BossBase {
       this.vy = 0;
       this.sprite.clearTint();
       this.playAnim('hurt', false);
-      this.telegraphGfx.clear();
-      this.auraGfx.clear();
       return true;
     }
     return false;
@@ -107,19 +100,6 @@ export class BossMalakor extends BossBase {
     if (this.attackCooldown > 0) {
       this.attackCooldown -= dtMs;
     }
-
-    // Draw Phase 2 Crimson Aura beneath Malakor
-    this.auraGfx.clear();
-    if (this.phase === 2) {
-      const pulse = 0.45 + 0.35 * Math.sin(this.auraTime * 8);
-      this.auraGfx.setDepth(this.groundY - 1);
-      this.auraGfx.fillStyle(0xb80f2c, 0.25 * pulse);
-      this.auraGfx.fillEllipse(this.x, this.groundY, 130, 44);
-      this.auraGfx.lineStyle(2, 0xff3b52, 0.7 * pulse);
-      this.auraGfx.strokeEllipse(this.x, this.groundY, 120 + Math.sin(this.auraTime * 10) * 8, 38);
-    }
-
-    this.telegraphGfx.clear();
 
     if (this.stunTimer > 0 && this.state !== 'intro' && this.state !== 'phase2_roar') {
       this.vx *= Math.pow(0.08, dtSec);
@@ -170,7 +150,6 @@ export class BossMalakor extends BossBase {
         this.vx = 0;
         this.vy = 0;
         this.stateTimer -= dtMs;
-        this.drawGroundTelegraphBox(this.x + this.facing * 78, this.groundY, 132, 46);
         if (this.stateTimer <= 0) {
           this.state = 'cleave_hit';
           this.stateTimer = 290;
@@ -200,10 +179,6 @@ export class BossMalakor extends BossBase {
         this.vx = 0;
         this.vy = 0;
         this.stateTimer -= dtMs;
-        this.drawGroundTelegraphBox(this.x + this.facing * 95, this.groundY, 190, 52);
-        if (this.phase === 2) {
-          this.drawGroundTelegraphBox(this.x - this.facing * 95, this.groundY, 160, 48);
-        }
         if (this.stateTimer <= 0) {
           this.state = 'slam_impact';
           this.stateTimer = 360;
@@ -258,7 +233,6 @@ export class BossMalakor extends BossBase {
         this.vx = 0;
         this.vy = 0;
         this.stateTimer -= dtMs;
-        this.drawGroundTelegraphBox(this.x + this.chargeDir * 220, this.groundY, 440, 42);
         this.sprite.setTint(Math.floor(this.stateTimer / 65) % 2 === 0 ? 0xff4455 : 0xffffff);
         if (this.stateTimer <= 0) {
           this.sprite.clearTint();
@@ -348,16 +322,19 @@ export class BossMalakor extends BossBase {
     if (chosen === 'cleave') {
       this.state = 'cleave_windup';
       this.stateTimer = this.phase === 2 ? 380 : 500;
-      this.playAnim('attack1');
+      this.playAnim('guard');
+      this.setMotionAction('windup', this.stateTimer);
     } else if (chosen === 'slam') {
       this.state = 'slam_windup';
       this.stateTimer = this.phase === 2 ? 520 : 680;
-      this.playAnim('attack3');
+      this.playAnim('magic');
+      this.setMotionAction('windup', this.stateTimer);
     } else if (chosen === 'charge') {
       this.chargeDir = this.facing;
       this.state = 'charge_windup';
       this.stateTimer = this.phase === 2 ? 520 : 660;
       this.playAnim('guard');
+      this.setMotionAction('windup', this.stateTimer);
     } else {
       this.state = 'lightning_cast';
       this.stateTimer = 980;
@@ -372,20 +349,5 @@ export class BossMalakor extends BossBase {
     this.vx = 0;
     this.vy = 0;
     this.sprite.clearTint();
-  }
-
-  private drawGroundTelegraphBox(cx: number, cy: number, width: number, height: number): void {
-    const pulse = 0.45 + 0.35 * Math.sin(this.auraTime * 22);
-    this.telegraphGfx.setDepth(cy - 2);
-    this.telegraphGfx.fillStyle(0xff203e, 0.26 * pulse);
-    this.telegraphGfx.fillRect(cx - width / 2, cy - height / 2, width, height);
-    this.telegraphGfx.lineStyle(2, 0xff5468, 0.85 * pulse);
-    this.telegraphGfx.strokeRect(cx - width / 2, cy - height / 2, width, height);
-  }
-
-  public override destroy(): void {
-    this.telegraphGfx.destroy();
-    this.auraGfx.destroy();
-    super.destroy();
   }
 }

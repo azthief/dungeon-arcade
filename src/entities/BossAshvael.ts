@@ -58,7 +58,6 @@ export class BossAshvael extends BossBase {
   private afterimageTimer = 0;
   private telegraphGfx: Phaser.GameObjects.Graphics;
   private beamGfx: Phaser.GameObjects.Graphics;
-  private auraGfx: Phaser.GameObjects.Graphics;
   private callbacks: BossCallbacks;
   private auraTime = 0;
   private demonFlashMs = 0;
@@ -76,7 +75,6 @@ export class BossAshvael extends BossBase {
     }
     this.telegraphGfx = scene.add.graphics().setDepth(310);
     this.beamGfx = scene.add.graphics().setDepth(4950);
-    this.auraGfx = scene.add.graphics().setDepth(309);
     this.playAnim('idle');
     soundEngine.playBossRoar();
   }
@@ -171,7 +169,6 @@ export class BossAshvael extends BossBase {
       this.playAnim('hurt', false);
       this.telegraphGfx.clear();
       this.beamGfx.clear();
-      this.auraGfx.clear();
       return true;
     }
     return false;
@@ -212,29 +209,6 @@ export class BossAshvael extends BossBase {
 
     if (this.attackCooldown > 0) {
       this.attackCooldown -= dtMs;
-    }
-
-    // Dynamic Sovereign Eclipse Aura beneath Ashvael (intensifies across Phase 1 -> 2 -> 3)
-    this.auraGfx.clear();
-    if (this.state !== 'teleport_vanish' && this.state !== 'teleport_telegraph') {
-      const pulse = 0.55 + 0.35 * Math.sin(this.auraTime * (this.phase === 3 ? 13 : this.phase === 2 ? 8 : 5));
-      this.auraGfx.setDepth(this.groundY - 1);
-      if (this.phase === 3) {
-        this.auraGfx.fillStyle(0xff1e4b, 0.36 * pulse);
-        this.auraGfx.fillEllipse(this.x, this.groundY, 178, 62);
-        this.auraGfx.lineStyle(3, 0xffd466, 0.9 * pulse);
-        this.auraGfx.strokeEllipse(this.x, this.groundY, 162 + Math.sin(this.auraTime * 14) * 12, 52);
-        this.auraGfx.lineStyle(2, 0xc77dff, 0.8 * pulse);
-        this.auraGfx.strokeEllipse(this.x, this.groundY, 128, 38);
-      } else if (this.phase === 2) {
-        this.auraGfx.fillStyle(0x9b24c8, 0.26 * pulse);
-        this.auraGfx.fillEllipse(this.x, this.groundY, 152, 50);
-        this.auraGfx.lineStyle(2, 0xff4275, 0.78 * pulse);
-        this.auraGfx.strokeEllipse(this.x, this.groundY, 140, 44);
-      } else {
-        this.auraGfx.fillStyle(0x70164a, 0.18 * pulse);
-        this.auraGfx.fillEllipse(this.x, this.groundY, 130, 42);
-      }
     }
 
     this.telegraphGfx.clear();
@@ -300,7 +274,6 @@ export class BossAshvael extends BossBase {
         this.vy = 0;
         this.facing = dx >= 0 ? 1 : -1;
         this.stateTimer -= dtMs;
-        this.drawGroundTelegraphBox(this.x + this.facing * 88, this.groundY, 178, 56, 0xff2454);
         if (this.stateTimer <= 0) {
           this.state = 'combo_hit1';
           this.stateTimer = 280;
@@ -368,7 +341,6 @@ export class BossAshvael extends BossBase {
         this.facing = dx >= 0 ? 1 : -1;
         this.stateTimer -= dtMs;
         this.sprite.setTint(Math.floor(this.stateTimer / 70) % 2 === 0 ? 0xff4275 : 0xffffff);
-        this.drawGroundTelegraphBox(this.x + this.facing * 150, this.groundY, 280, 92, 0xc8246e);
         if (this.stateTimer <= 0) {
           this.sprite.clearTint();
           this.state = 'wave3_fire';
@@ -603,7 +575,6 @@ export class BossAshvael extends BossBase {
         this.dashDir = player.x >= this.x ? 1 : -1;
         this.facing = this.dashDir;
         this.stateTimer -= dtMs;
-        this.drawGroundTelegraphBox(this.x + this.dashDir * 240, this.groundY, 480, 46, 0xff1e4b);
         this.sprite.setTint(Math.floor(this.stateTimer / 55) % 2 === 0 ? 0xff3662 : 0xffffff);
         if (this.stateTimer <= 0) {
           this.sprite.clearTint();
@@ -651,6 +622,7 @@ export class BossAshvael extends BossBase {
             );
             this.state = 'chain_dash_windup';
             this.stateTimer = 430;
+            this.setMotionAction('windup', this.stateTimer);
           } else {
             this.callbacks.onCameraShake(160, 0.01);
             this.enterRecover(460);
@@ -783,7 +755,8 @@ export class BossAshvael extends BossBase {
     if (chosen === 'combo') {
       this.state = 'combo_windup';
       this.stateTimer = this.phase === 3 ? 400 : 520;
-      this.playAnim('attack1');
+      this.playAnim('guard');
+      this.setMotionAction('windup', this.stateTimer);
     } else if (chosen === 'wave3') {
       this.state = 'wave3_windup';
       this.stateTimer = this.phase === 3 ? 440 : 560;
@@ -815,6 +788,7 @@ export class BossAshvael extends BossBase {
       this.state = 'chain_dash_windup';
       this.stateTimer = this.round === 2 ? 380 : 480;
       this.playAnim('guard', false);
+      this.setMotionAction('windup', this.stateTimer);
     } else {
       this.state = 'nova_windup';
       this.stateTimer = 860;
@@ -831,19 +805,9 @@ export class BossAshvael extends BossBase {
     this.sprite.clearTint().setAlpha(1);
   }
 
-  private drawGroundTelegraphBox(cx: number, cy: number, width: number, height: number, color: number): void {
-    const pulse = 0.48 + 0.35 * Math.sin(this.auraTime * 26);
-    this.telegraphGfx.setDepth(cy - 2);
-    this.telegraphGfx.fillStyle(color, 0.28 * pulse);
-    this.telegraphGfx.fillRect(cx - width / 2, cy - height / 2, width, height);
-    this.telegraphGfx.lineStyle(2.5, 0xffd466, 0.9 * pulse);
-    this.telegraphGfx.strokeRect(cx - width / 2, cy - height / 2, width, height);
-  }
-
   public override destroy(): void {
     this.telegraphGfx.destroy();
     this.beamGfx.destroy();
-    this.auraGfx.destroy();
     super.destroy();
   }
 }

@@ -158,7 +158,8 @@ export class QuickslotBarUI {
   public sync(
     items: Array<{ id: RingItemId; count: number }>,
     equippedWeaponId: WeaponId,
-    ownedWeaponCount: number
+    ownedWeaponCount: number,
+    daggerCooldownMs = 0
   ): void {
     for (const node of this.nodes) {
       if (node.isWeapon) {
@@ -173,6 +174,12 @@ export class QuickslotBarUI {
       } else if (node.itemId) {
         const entry = items.find((it) => it.id === node.itemId);
         const count = entry?.count ?? 0;
+        if (node.itemId === 'dagger' && daggerCooldownMs > 0) {
+          node.countTxt.setText((Math.ceil(daggerCooldownMs / 100) / 10).toFixed(1) + '초').setColor('#ffc78c');
+          node.icon.setAlpha(0.32);
+          node.bg.setFillStyle(0x24182c, 0.98).setStrokeStyle(1.5, 0xd98756);
+          continue;
+        }
         node.countTxt.setText(`×${count}`);
         node.countTxt.setColor(count > 0 ? '#ffe8a8' : '#6c5662');
         node.icon.setAlpha(count > 0 ? 1 : 0.3);

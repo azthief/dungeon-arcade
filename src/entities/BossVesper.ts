@@ -47,7 +47,6 @@ export class BossVesper extends BossBase {
   private flashMs = 0;
 
   private breathGfx: Phaser.GameObjects.Graphics;
-  private telegraphGfx: Phaser.GameObjects.Graphics;
   private callbacks: BossCallbacks;
 
   constructor(scene: Phaser.Scene, x: number, groundY: number, callbacks: BossCallbacks) {
@@ -60,7 +59,6 @@ export class BossVesper extends BossBase {
 
     // Render full giant animated skeletal dragon directly!
     this.sprite.setVisible(false);
-    this.telegraphGfx = scene.add.graphics().setDepth(310);
     this.breathGfx = scene.add.graphics().setDepth(4930);
     soundEngine.playBossRoar();
   }
@@ -90,7 +88,6 @@ export class BossVesper extends BossBase {
       this.phase = 2;
       this.state = 'phase2_roar';
       this.stateTimer = 1200;
-      this.telegraphGfx.clear();
       this.breathGfx.clear();
       this.vx = 0;
       this.vy = 0;
@@ -102,7 +99,6 @@ export class BossVesper extends BossBase {
 
     if (this.hp <= 0) {
       this.alive = false;
-      this.telegraphGfx.clear();
       this.breathGfx.clear();
       this.stunGfx.clear();
       return true;
@@ -122,7 +118,6 @@ export class BossVesper extends BossBase {
       this.vx *= Math.pow(0.06, dtSec);
       this.vy = 0;
       this.z = Math.max(0, this.z - 220 * dtSec);
-      this.telegraphGfx.clear();
       this.breathGfx.clear();
       this.updateBasePhysics(dtSec, minX, maxX);
       this.renderBossStunVisuals(dtSec);
@@ -194,16 +189,7 @@ export class BossVesper extends BossBase {
         this.vx = 0;
         this.vy = 0;
         this.z += (14 - this.z) * Math.min(1, dtSec * 6);
-        const prog = Phaser.Math.Clamp(1 - this.stateTimer / 760, 0, 1);
-        const pulse = 0.55 + 0.45 * Math.sin(this.animTime * 28);
-        this.telegraphGfx.clear();
-        const bx = this.x + this.facing * 240;
-        this.telegraphGfx.fillStyle(0x46d8ff, 0.16 + 0.28 * prog);
-        this.telegraphGfx.fillRect(bx - 210, this.groundY - 34, 420, 68);
-        this.telegraphGfx.lineStyle(2.5, 0x9cf8ff, 0.9 * pulse);
-        this.telegraphGfx.strokeRect(bx - 210, this.groundY - 34, 420, 68);
         if (this.stateTimer <= 0) {
-          this.telegraphGfx.clear();
           this.state = 'breath_fire';
           this.stateTimer = this.phase === 2 ? 1150 : 920;
           soundEngine.playLightning();
@@ -266,16 +252,7 @@ export class BossVesper extends BossBase {
         this.groundY += (this.swoopLaneY - this.groundY) * Math.min(1, dtSec * 6.5);
         this.facing = this.swoopDir;
 
-        // Full-bridge runway telegraph!
-        const pulse = 0.55 + 0.45 * Math.sin(this.animTime * 26);
-        this.telegraphGfx.clear();
-        this.telegraphGfx.fillStyle(0x46d8ff, 0.24 * pulse);
-        this.telegraphGfx.fillRect(minX + 20, this.swoopLaneY - 32, maxX - minX - 40, 64);
-        this.telegraphGfx.lineStyle(2.5, 0xffe46b, 0.92 * pulse);
-        this.telegraphGfx.strokeRect(minX + 20, this.swoopLaneY - 32, maxX - minX - 40, 64);
-
         if (this.stateTimer <= 0) {
-          this.telegraphGfx.clear();
           this.state = 'swoop_rush';
           this.stateTimer = 1150;
           this.hitTriggered = false;
@@ -347,13 +324,7 @@ export class BossVesper extends BossBase {
         this.vx = 0;
         this.vy = 0;
         this.z = Math.max(0, this.z - 280 * dtSec);
-        this.telegraphGfx.clear();
-        this.telegraphGfx.fillStyle(0x56d8ff, 0.25);
-        this.telegraphGfx.fillEllipse(this.x, this.groundY, 210, 88);
-        this.telegraphGfx.lineStyle(2.5, 0xffe46b, 0.9);
-        this.telegraphGfx.strokeEllipse(this.x, this.groundY, 210, 88);
         if (this.stateTimer <= 0) {
-          this.telegraphGfx.clear();
           this.state = 'tail_slam';
           this.stateTimer = 360;
           this.hitTriggered = false;
@@ -420,7 +391,6 @@ export class BossVesper extends BossBase {
   private chooseNextPattern(player: Player, minX: number, maxX: number): void {
     this.facing = player.x >= this.x ? 1 : -1;
     this.hitTriggered = false;
-    this.telegraphGfx.clear();
     this.breathGfx.clear();
 
     const pat = this.patternIndex % 5;
@@ -460,7 +430,6 @@ export class BossVesper extends BossBase {
   }
 
   public override destroy(): void {
-    this.telegraphGfx.destroy();
     this.breathGfx.destroy();
     super.destroy();
   }

@@ -334,10 +334,6 @@ export class BossOssian extends BossBase {
       case 'barrage_windup': {
         this.vx = 0;
         this.vy = 0;
-        const progress = Phaser.Math.Clamp(1 - this.stateTimer / 520, 0, 1);
-        this.telegraphGfx.clear();
-        this.telegraphGfx.lineStyle(2.5, 0x56f0ff, 0.85);
-        this.telegraphGfx.strokeEllipse(this.x, this.groundY, 120 * (1.2 - progress * 0.2), 46);
         if (this.stateTimer <= 0) {
           this.state = 'barrage_fire';
           this.stateTimer = 360;
@@ -349,7 +345,6 @@ export class BossOssian extends BossBase {
       case 'barrage_fire': {
         if (!this.hitTriggered) {
           this.hitTriggered = true;
-          this.telegraphGfx.clear();
           soundEngine.playMagic();
           const count = this.phase === 2 ? 5 : 3;
           const speed = this.phase === 2 ? 320 : 275;

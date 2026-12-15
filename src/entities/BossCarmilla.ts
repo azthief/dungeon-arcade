@@ -22,7 +22,7 @@ type CarmillaState =
  * Patterns:
  * 1. Crimson Phantom Dash Slash (high-speed dash leaving red clone afterimages; chains 2x in Phase 2!)
  * 2. Blood Crescent Wave (wide crimson sword beam; 3-way spread in Phase 2)
- * 3. Blood Moon Dive Slam (leaps skyward -> pulsing floor lock -> slams down with shockwave)
+ * 3. Blood Moon Dive Slam (tracks the player while ascending, then drops with a shockwave)
  * 4. Crimson Siphon Zone (telegraphed blood-drain ritual circles; hitting player heals Carmilla!)
  */
 export class BossCarmilla extends BossBase {
@@ -44,8 +44,6 @@ export class BossCarmilla extends BossBase {
   private afterimageTimer = 0;
   private diveTargetX = 0;
   private diveTargetY = 400;
-  private telegraphGfx: Phaser.GameObjects.Graphics;
-  private auraGfx: Phaser.GameObjects.Graphics;
   private spiderFlashMs = 0;
   private callbacks: BossCallbacks;
   private auraTime = 0;
@@ -56,8 +54,6 @@ export class BossCarmilla extends BossBase {
     this.isUndead = true;
     this.facing = -1;
     this.callbacks = callbacks;
-    this.telegraphGfx = scene.add.graphics().setDepth(310);
-    this.auraGfx = scene.add.graphics().setDepth(309);
     this.playAnim('idle');
     soundEngine.playBossRoar();
   }
@@ -100,7 +96,6 @@ export class BossCarmilla extends BossBase {
       this.phase = 2;
       this.state = 'phase2_roar';
       this.stateTimer = 1250;
-      this.telegraphGfx.clear();
       this.vx = 0;
       this.vy = 0;
       this.z = 0;
@@ -122,8 +117,6 @@ export class BossCarmilla extends BossBase {
       this.vz = 0;
       this.sprite.clearTint();
       this.playAnim('hurt', false);
-      this.telegraphGfx.clear();
-      this.auraGfx.clear();
       return true;
     }
     return false;
@@ -138,17 +131,6 @@ export class BossCarmilla extends BossBase {
     if (this.attackCooldown > 0) {
       this.attackCooldown -= dtMs;
     }
-
-    // Swirling crimson-gold blood moon aura beneath Carmilla
-    this.auraGfx.clear();
-    const pulse = 0.5 + 0.35 * Math.sin(this.auraTime * 8.5);
-    this.auraGfx.setDepth(this.groundY - 1);
-    this.auraGfx.fillStyle(0xb80d38, (this.phase === 2 ? 0.3 : 0.16) * pulse);
-    this.auraGfx.fillEllipse(this.x, this.groundY, 128, 44);
-    this.auraGfx.lineStyle(2, this.phase === 2 ? 0xffd066 : 0xff3b68, (this.phase === 2 ? 0.85 : 0.5) * pulse);
-    this.auraGfx.strokeEllipse(this.x, this.groundY, 118 + Math.sin(this.auraTime * 11) * 9, 38);
-
-    this.telegraphGfx.clear();
 
     if (
       this.stunTimer > 0 &&
@@ -206,7 +188,6 @@ export class BossCarmilla extends BossBase {
         this.vy = 0;
         this.facing = this.dashDir;
         this.stateTimer -= dtMs;
-        this.drawTelegraphRect(this.x + this.dashDir * 230, this.groundY, 460, 44, 0xff2454);
         this.sprite.setTint(Math.floor(this.stateTimer / 60) % 2 === 0 ? 0xff426e : 0xffffff);
         if (this.stateTimer <= 0) {
           this.sprite.clearTint();
@@ -255,6 +236,7 @@ export class BossCarmilla extends BossBase {
             this.state = 'dash_windup';
             this.stateTimer = 340;
             this.playAnim('guard');
+            this.setMotionAction('windup', this.stateTimer);
           } else {
             this.enterRecover(this.phase === 2 ? 420 : 620);
           }
@@ -268,7 +250,6 @@ export class BossCarmilla extends BossBase {
         this.vy = 0;
         this.facing = dx >= 0 ? 1 : -1;
         this.stateTimer -= dtMs;
-        this.drawTelegraphRect(this.x + this.facing * 180, this.groundY, 340, 52, 0xffd066);
         if (this.stateTimer <= 0) {
           this.state = 'wave_fire';
           this.stateTimer = 310;
@@ -322,14 +303,6 @@ export class BossCarmilla extends BossBase {
         this.groundY += (this.diveTargetY - this.groundY) * Math.min(1, dtSec * 4.5);
         this.z = Math.min(175, this.z + 420 * dtSec);
         this.vz = 0;
-
-        // Pulsing floor target telegraph
-        const p = 0.5 + 0.5 * Math.sin(this.auraTime * 28);
-        this.telegraphGfx.setDepth(this.diveTargetY - 2);
-        this.telegraphGfx.fillStyle(0xff1e4d, 0.25 * p);
-        this.telegraphGfx.fillEllipse(this.diveTargetX, this.diveTargetY, 170, 68);
-        this.telegraphGfx.lineStyle(3, 0xffd066, 0.92 * p);
-        this.telegraphGfx.strokeEllipse(this.diveTargetX, this.diveTargetY, 160, 64);
 
         if (this.stateTimer <= 0) {
           this.state = 'dive_drop';
@@ -465,10 +438,12 @@ export class BossCarmilla extends BossBase {
       this.state = 'dash_windup';
       this.stateTimer = this.phase === 2 ? 440 : 560;
       this.playAnim('guard');
+      this.setMotionAction('windup', this.stateTimer);
     } else if (chosen === 'wave') {
       this.state = 'wave_windup';
       this.stateTimer = this.phase === 2 ? 420 : 540;
-      this.playAnim('attack1');
+      this.playAnim('magic');
+      this.setMotionAction('windup', this.stateTimer);
     } else if (chosen === 'dive') {
       this.diveTargetX = player.x;
       this.diveTargetY = player.groundY;
@@ -492,20 +467,5 @@ export class BossCarmilla extends BossBase {
     this.z = 0;
     this.vz = 0;
     this.sprite.clearTint();
-  }
-
-  private drawTelegraphRect(cx: number, cy: number, width: number, height: number, color: number): void {
-    const pulse = 0.45 + 0.35 * Math.sin(this.auraTime * 22);
-    this.telegraphGfx.setDepth(cy - 2);
-    this.telegraphGfx.fillStyle(color, 0.24 * pulse);
-    this.telegraphGfx.fillRect(cx - width / 2, cy - height / 2, width, height);
-    this.telegraphGfx.lineStyle(2, color, 0.88 * pulse);
-    this.telegraphGfx.strokeRect(cx - width / 2, cy - height / 2, width, height);
-  }
-
-  public override destroy(): void {
-    this.telegraphGfx.destroy();
-    this.auraGfx.destroy();
-    super.destroy();
   }
 }

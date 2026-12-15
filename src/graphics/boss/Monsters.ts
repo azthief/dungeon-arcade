@@ -45,7 +45,11 @@ export function ossian(d: Ink, p: Extract<BossPose, { kind: 'ossian' }>): void {
           [x - 12, y - 3, x - 7, y - 16, x - 1, y - 10, x + 7, y - 17, x + 12, y - 4, x, y - 8],
           d.metal(y - 17, 12, gold)
         );
-        if (state.startsWith('barrage')) d.glow(x, y, 22, color);
+        if (state.startsWith('barrage')) {
+          const pulse = 0.5 + 0.5 * Math.sin(t * 18 + i);
+          d.glow(x, y, 20 + 7 * pulse, color, 0.85);
+          d.oval(x + 2, y, 2 + 2 * pulse, 5, '#f6ffff', null);
+        }
       });
     }
     d.oval(0, 0, 51, 46, d.metal(-48, 88, hide), ink, 3);
@@ -91,8 +95,11 @@ export function ossian(d: Ink, p: Extract<BossPose, { kind: 'ossian' }>): void {
 export function arachne(d: Ink, p: Extract<BossPose, { kind: 'arachne' }>): void {
   const { t, state } = p;
   const dive = state.startsWith('dive');
-  const y = -40 + Math.sin(t * 5) * 3;
+  const brace = state === 'dash_windup';
+  const spit = state === 'wave_windup';
+  const y = (brace ? -28 : spit ? -52 : -40) + Math.sin(t * 5) * 3;
   d.at(0, y, dive ? -0.14 : 0, () => {
+    d.glow(0, -16, 75, '#e51543', 0.34);
     const legs = (front: boolean) =>
       d.pair((side) => {
         for (let i = front ? 2 : 0; i < (front ? 4 : 2); i++) {
@@ -100,10 +107,10 @@ export function arachne(d: Ink, p: Extract<BossPose, { kind: 'arachne' }>): void
           const lift = p.moving ? Math.max(0, Math.sin(a)) * 13 : 0;
           const kx = 53 + i * 11 + 4 * Math.sin(a),
             ky = -63 + i * 17 + 3 * Math.cos(a);
-          const fx = 45 + i * 20 + (p.moving ? Math.cos(a) * 10 : 0),
+          const fx = 45 + i * 20 + (brace ? 14 : p.moving ? Math.cos(a) * 10 : 0),
             fy = -y - lift - (3 - i) * 4;
           d.limb(9, 0, kx, ky, 9 - i, 5, blood);
-          d.at(kx, ky, dive ? 0.32 : 0, () => {
+          d.at(kx, ky, dive ? 0.32 : spit && front ? -0.44 : 0, () => {
             const h = fy - ky,
               w = fx - kx;
             d.path(`M-7 1Q${w * 0.9} 18 ${w} ${h} Q${w + 11} ${h * 0.22} 3 -8Z`, d.metal(-6, h, obsidian));
@@ -143,6 +150,12 @@ export function arachne(d: Ink, p: Extract<BossPose, { kind: 'arachne' }>): void
         }
       });
       d.jewel(0, -11, 6, '#ff1d2f');
+      if (brace || dive) d.glow(13, 0, 28 + 6 * Math.sin(t * 22), '#ff4121', 0.9);
+      if (spit) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 18);
+        d.glow(12, 24, 27 + 7 * pulse, '#8eff39', 0.95);
+        d.oval(12, 24, 6 + 2 * pulse, 7 + 3 * pulse, '#e8ffac', '#90fb38');
+      }
     });
   });
 }
@@ -156,7 +169,9 @@ export function vesper(d: Ink, p: BossPose): void {
     rush = state === 'swoop_rush';
   const breath = state.startsWith('breath'),
     roar = breath || state === 'phase2_roar';
-  const flap = rest ? 0.8 : rush ? -0.55 : Math.sin(t * (state === 'wing_buffet' ? 18 : 7.5));
+  const rise = state === 'swoop_rise';
+  const tailLift = state === 'tail_windup';
+  const flap = rest ? 0.8 : rush ? -0.55 : rise ? 1 : Math.sin(t * (state === 'wing_buffet' ? 18 : 7.5));
   const y = rest ? -39 : -58 + Math.sin(t * 5) * 3;
   d.at(0, y, 0, () => {
     d.at(6, -20, -0.29, () => wing(d, 1.08, flap, glow, frost, true));
@@ -164,13 +179,21 @@ export function vesper(d: Ink, p: BossPose): void {
       dy = 3;
     for (let i = 0; i < 10; i++) {
       const tx = x - 12;
-      const ty = state === 'tail_slam' ? i * 4 : 12 + Math.sin(i * 0.47 - t * 4) * i * 2.4 - i * i * 0.54;
+      const ty = tailLift
+        ? -i * i * 1.36 + 4 * Math.sin(t * 16)
+        : state === 'tail_slam'
+          ? i * 4
+          : 12 + Math.sin(i * 0.47 - t * 4) * i * 2.4 - i * i * 0.54;
       d.limb(x, dy, tx, ty, 12 - i, 10 - i, frost);
       d.poly([x + 7, dy - 6, x - 8, dy - 22 + i, x - 4, dy - 3], i % 2 ? glow : frost[1], ink, 1.4);
       x = tx;
       dy = ty;
     }
     d.jewel(x - 2, dy, 7, glow);
+    if (tailLift) {
+      d.glow(x, dy, 30 + 7 * Math.sin(t * 19), glow, 1);
+      d.stroke('M-107 -70L-126 -81L-122 -74L-151 -110', '#e9fbff', 2);
+    }
     d.at(-15, -19, rest ? -0.5 : 0.02, () => wing(d, rest ? 1 : 1.4, flap, glow, frost, true), -1, 1);
     d.oval(-5, 0, 50, 30, d.metal(-28, 58, obsidian));
     d.glow(-5, -5, 48, glow);
@@ -186,11 +209,11 @@ export function vesper(d: Ink, p: BossPose): void {
       d.limb(side * 22, 8, ex, ey, 8, 5, frost);
       talons(d, ex, ey + 2, 0.95);
     }
-    const hx = rush ? 72 : 56,
+    const hx = rush || rise ? 72 : 56,
       hy = rest ? 1 : breath ? -20 : -29 + Math.cos(t * 4.5) * 4;
     d.limb(21, -5, 30, -29, 16, 14, frost);
     d.limb(30, -29, hx, hy, 13, 11, frost);
-    d.at(hx, hy, breath ? 0.08 : rush ? -0.27 : 0, () => {
+    d.at(hx, hy, rise ? 0.62 : breath ? 0.08 : rush ? -0.27 : 0, () => {
       for (let i = 0; i < 3; i++) d.horn(-10, -9 + i * 6, -1.43 - i * 0.36, 1.1 - i * 0.22, frost);
       d.at(1, 8, roar ? 0.6 : 0.11 + 0.08 * Math.sin(t * 5), () => {
         d.path('M-10 -7Q4 2 38 -1L32 8L8 13L-13 6Z', d.metal(-4, 17, frost));
@@ -208,6 +231,17 @@ export function vesper(d: Ink, p: BossPose): void {
         d.poly([11 + i * 9, 6, 15 + i * 9, i === 2 ? 19 : 13, 18 + i * 9, 6], bone[0], ink, 1.1);
       d.glow(2, -6, 14, glow);
       if (roar) d.glow(24, 15, 32, glow, 0.94);
+      if (state === 'breath_windup') {
+        // Condensing sparks are confined to the open jaws.
+        d.at(38, 16, t * 5, () => {
+          for (let i = 0; i < 6; i++) {
+            const r = 8 + 19 * ((i * 0.42 + t * 3) % 1);
+            d.at(0, 0, i * Math.PI / 3, () => d.poly([3, 0, r, -1, r - 3, 2], frost[0], null));
+          }
+        });
+        d.glow(38, 16, 23, glow, 0.94);
+        d.oval(38, 16, 6, 6, frost[0], null);
+      }
     });
     if (state === 'storm_call' || state === 'wing_buffet') {
       d.stroke('M-94 -47L-47 -63L-56 -41L-23 -57L-27 -26L8 -9L40 -31L39 -73L69 -59L93 -101', glow, 2);

@@ -1,6 +1,6 @@
 import type { RegularEnemyType, StageId, WaveDefinition, WaveSpawn } from '../types/game';
 
-export type Formation = 'advance' | 'pincer' | 'pack' | 'crossfire' | 'ambush';
+export type Formation = 'advance' | 'pincer' | 'pack' | 'crossfire' | 'ambush' | 'authored';
 
 const formations: Record<StageId, Formation[]> = {
   stage1:  ['advance', 'pincer', 'ambush', 'crossfire'],
@@ -15,6 +15,7 @@ const isRanged = (sp: WaveSpawn) => sp.type === 'cultist' || sp.type === 'magma_
 const isFast = (sp: WaveSpawn) => ['hellhound', 'ghoul', 'blood_bat'].includes(sp.type);
 
 export function chooseFormation(stage: StageId, wave: WaveDefinition, previous?: Formation, roll = Math.random()): Formation {
+  if (wave.authoredFormation) return 'authored';
   // Give first-time players a readable front line before introducing rear attacks.
   if (stage === 'stage1' && wave.id === 1) return 'advance';
   const choices = formations[stage].filter(f => f !== previous &&
@@ -57,6 +58,14 @@ function makePlan(wave: WaveDefinition, formation: Formation, flipLanes: boolean
     let lane = sp.groundY;
     let at: number;
     switch (formation) {
+      case 'authored': {
+        // These coordinates describe a set piece around the trigger. A whole
+        // line can enter together. Even the first unit gets the full warning.
+        const target = wave.triggerX + sp.offsetX;
+        inset = left ? target - wave.lockMinX : wave.lockMaxX - target;
+        at = (reserve ? 0 : warningMs) + (sp.delayMs ?? 0);
+        break;
+      }
       case 'advance':
         // Staggered shield line, then the authored rear escort.
         left = reserve && left;

@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
 import { BaseStageScene } from './BaseStageScene';
-import { SecretMidBoss } from '../entities/SecretMidBoss';
 import type { BossCallbacks } from '../entities/BossBase';
 import type { StageSceneInitData, WaveDefinition } from '../types/game';
 import { STAGE_DEFS } from '../data/stages';
@@ -70,7 +69,7 @@ export class ArenaScene extends BaseStageScene {
   }
 
   protected override createStageBoss(x: number, y: number, callbacks: BossCallbacks) {
-    const guard = new SecretMidBoss(this, this.stageDef.id, x, y, callbacks);
+    const guard = this.createGuardians(x, y, callbacks);
     this.bossMeter.name.setText('수문장    ◆    ' + guard.displayNameKo);
     this.showBanner(guard.introBannerKo, '#ffbc87', 1900);
     return guard;
@@ -116,7 +115,7 @@ export class ArenaScene extends BaseStageScene {
     if (this.remainingMs === 0) this.settle('timeout');
   }
 
-  protected override onBossDefeated(): void {
+  protected override finishBossEncounter(): void {
     if (this.outcome || !this.boss) return;
     this.bossDefeated = true;
     this.kills++;

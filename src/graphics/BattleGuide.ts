@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { CHARMS } from '../data/charms';
+import { DAGGER_COOLDOWN_MS } from '../data/items';
 import { getClassSkill } from '../data/skills';
 import type { Player } from '../entities/Player';
 import { drawHudPlate, UI_FONT } from '../systems/BattleHud';
@@ -67,7 +69,7 @@ export function battleGuide(
   row(left, 12, 'U  /  V  /  ↓→ J', cls.specialNameKo + '   ·   직업 특수기');
   row(left, 38, 'J + K', cls.megaCrashNameKo + '   ·   피격 중 탈출   HP −' + player.getMegaCrashHpCost());
   category(left, 73, '장비와 탐색');
-  row(left, 105, '1 / 2 / 3 / 4', '단검  /  성수  /  물약  /  마법 두루마리');
+  row(left, 105, '1 / 2 / 3 / 4', `단검 (${DAGGER_COOLDOWN_MS / 1000}초)  /  성수  /  물약  /  마법 두루마리`);
   row(left, 131, '5', '주무기 교체');
   row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   ← → 선택   J 사용   Esc 닫기');
   if (arena) line(left, 183, '세 무리를 돌파하고 수문장을 쓰러뜨리세요.');
@@ -76,7 +78,8 @@ export function battleGuide(
   category(right, -175, '일식과 묘기');
   row(right, -144, 'R   ·   1칸', '섬광 돌파   ·   적을 관통하며 짧게 회피');
   row(right, -118, 'L + R   ·   3칸', '특수기 재충전   ·   6초 동안 공격력 +30%');
-  line(right, -92, '근접 공격 ¼칸   ·   강공격 ½칸   ·   저스트 가드 1칸');
+  const charge = player.bonuses.lightCharge === 'heavy' ? '½' : '¼';
+  line(right, -92, `근접 공격 ${charge}칸   ·   강공격 ½칸   ·   저스트 가드 1칸`);
   line(right, -66, '절명타로 마지막 타격의 피해를 45% 높이고 1칸 충전');
   line(right, -40, '던진 적이 다른 적과 부딪히면 둘 다 피해를 받습니다.');
   line(right, -14, '무피격, 6연타, 묘기를 모두 달성하면 S 등급과 50 G', '#ffdc8b');
@@ -99,6 +102,27 @@ export function battleGuide(
       const skill = getClassSkill(cls.id, id);
       line(right, 156 + idx * 26, '상점 비급    ' + skill.nameKo + '     ·     ' + skill.commandKo, '#d7c0eb');
     }
+  }
+
+  if (player.charms.length) {
+    label(-415, 225, '부적', 14, '#ffdc85', 52, true);
+    const note = label(-416, 183, '', 14, '#ffdc85', 394, true)
+      .setBackgroundColor('#24172f')
+      .setPadding(8, 6)
+      .setVisible(false);
+    player.charms.forEach((id, i) => {
+      const charm = CHARMS[id];
+      const icon = scene.add
+        .image(-354 + i * 38, 225, charm.iconKey)
+        .setDisplaySize(30, 30)
+        .setInteractive({ useHandCursor: true });
+      layout.add(icon);
+      icon.on('pointerover', () => {
+        note.setText(charm.nameKo + '   ·   ' + charm.descKo);
+        note.setScale(Math.min(1, 394 / note.width)).setVisible(true);
+      });
+      icon.on('pointerout', () => note.setVisible(false));
+    });
   }
 
   const resume = scene.add

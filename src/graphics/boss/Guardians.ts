@@ -173,14 +173,16 @@ export function mimic(d: Ink, p: MidBossPose): void {
 }
 
 export function gargoyle(d: Ink, p: MidBossPose): void {
-  const guard = p.state === 'stone_guard',
+  const cracking = p.state === 'stone_break';
+  const guard = p.state === 'stone_guard' || cracking,
     dive = p.state === 'sky_dive';
   const t = guard ? 0 : p.t,
     beat = guard ? 0.64 : Math.sin(t * 8);
-  const stone = guard ? steel : ['#c2b5de', '#796a97', '#453455', '#1d172f'];
-  const glow = guard ? '#70efff' : '#ff274d';
+  const stone = guard ? steel : p.azure ? ['#c8f7ff','#588cbb','#314775','#121f3e']
+    : ['#edbfcf', '#9b627f', '#503355', '#24152e'];
+  const glow = cracking ? '#fff2b0' : p.azure ? '#43eaff' : '#ff395d';
   const y = -59 + Math.sin(t * 6) * 3;
-  if (guard) d.oval(0, -55, 67, 64, '#4dcaff15', '#b4edff', 2);
+
   d.pair((s) => {
     d.at(13, y - 14, 0, () => wing(d, guard ? 0.68 : 0.94, beat, glow, stone, true));
     const knee = 33 + 4 * Math.sin(t * 5 + s);
@@ -198,6 +200,10 @@ export function gargoyle(d: Ink, p: MidBossPose): void {
       d.horn(22, -27, -0.1, 0.6, stone);
     });
     d.jewel(1, -8, 11, glow);
+    if (p.azure) {
+      d.poly([-15,-24,0,-32,15,-24,0,-27], '#bcf7ff', ink, 1);
+      d.horn(-6,-45,-0.45,0.94,stone);
+    }
     d.at(8, -37, guard ? 0.16 : 0, () => {
       d.pair(() => {
         d.horn(11, -10, -0.28, 0.79, stone);
@@ -228,4 +234,13 @@ export function gargoyle(d: Ink, p: MidBossPose): void {
       });
     });
   });
+  if (cracking) {
+    d.glow(0, y-7, 42 + Math.sin(p.t * 41) * 9, p.azure ? '#16f0ff' : '#ff4055');
+    d.stroke('M-5 -115L-2 -108L-9 -98L-4 -92M-6 -71L-17 -83L-25 -80L-41 -93M2 -58L19 -45L14 -36L24 -28',glow,2);
+    d.pair(() => {
+      const dx = Math.sin(p.t * 24)*5;
+      d.poly([45+dx,-56,53+dx,-67,54+dx,-58],stone[0],ink,1);
+      d.poly([39-dx,-36,43-dx,-27,34-dx,-29],glow,ink,1);
+    });
+  }
 }

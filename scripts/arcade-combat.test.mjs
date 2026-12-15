@@ -9,6 +9,10 @@ const {
   module: { trialWaves, trialScore, recordTrial, TRIAL_MS, TRIAL_FORMATIONS },
 } = await runnerImport('./src/systems/ArenaTrial.ts');
 
+const {
+  module: { charmBonuses },
+} = await runnerImport('./src/data/charms.ts');
+
 test('grab chooses the requested side, then the closest reachable target in the lane', () => {
   const back = { x: 95, groundY: 410, z: 0, alive: true, knockdownTimer: 0 };
   const front = { ...back, x: 145 };
@@ -89,6 +93,37 @@ test('a timed finish requires a fresh input before expiry and resets when interr
   w.reset();
   w.press();
   assert.equal(w.armed, false);
+});
+
+test('the fox charm grants exactly 100 extra milliseconds, including when restored twice', () => {
+  const w = new FinishWindow();
+  const { finishBonusMs } = charmBonuses(['stage1', 'stage1']);
+  w.open(finishBonusMs);
+  w.tick(FINISH_WINDOW_MS + 99);
+  w.press();
+  assert.equal(w.armed, true);
+  w.open(finishBonusMs);
+  w.tick(FINISH_WINDOW_MS + 100);
+  w.press();
+  assert.equal(w.armed, false);
+});
+
+test('route charms stack with later areas and reset on a new run', () => {
+  const crypt = charmBonuses(['stage2a', 'stage3', 'stage4']);
+  assert.equal(crypt.potionRatio, 0.65);
+  assert.equal(crypt.specialCooldown, 1);
+  assert.equal(crypt.throwDamage, 1.35);
+  assert.equal(crypt.lightCharge, 'heavy');
+  const abbey = charmBonuses(['stage2b']);
+  assert.equal(abbey.potionRatio, 0.45);
+  assert.equal(abbey.specialCooldown, 0.8);
+  assert.deepEqual(charmBonuses([]), {
+    finishBonusMs: 0,
+    potionRatio: 0.45,
+    specialCooldown: 1,
+    throwDamage: 1,
+    lightCharge: 'light',
+  });
 });
 
 test('team goals use consecutive hits, remember damage and pay one award per wave', () => {

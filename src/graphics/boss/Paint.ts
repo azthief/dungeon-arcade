@@ -8,7 +8,7 @@ import { ignis } from './Forge';
 
 export function paintBoss(d: Ink, p: BossPose): void {
   if ('tongue' in p && p.phase === 2) {
-    // Keep the rage tell attached to the body during jumps, above the floor ring.
+    // Keep the rage tell attached to the body during jumps.
     const shade = p.kind === 'gargoyle' && p.state === 'stone_guard' ? '#80ccff' : '#ff2942';
     d.glow(0, -53, 84, shade, 0.48);
     for (let i = 0; i < 12; i++) {

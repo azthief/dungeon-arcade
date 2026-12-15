@@ -7,8 +7,6 @@ export interface FistPose {
   hp: number;
   state: string;
   flash: boolean;
-  targetX: number;
-  targetY: number;
   windup: number;
 }
 
@@ -20,11 +18,11 @@ export type BossPose = {
   phase: number;
   flash: boolean;
 } & (
-  | { kind: SecretMidBossArchetype; tongue: number; moving: boolean }
+  | { kind: SecretMidBossArchetype; tongue: number; moving: boolean; azure?: boolean }
   | { kind: 'ossian'; lookX: number; lookY: number; barrier: number }
   | { kind: 'arachne'; moving: boolean }
   | { kind: 'vesper' | 'archdemon' | 'corona' | 'malakor' }
-  | { kind: 'ignis'; open: boolean; hands: FistPose[]; leftEdge: number }
+  | { kind: 'ignis'; open: boolean; hands: FistPose[] }
 );
 
 export type MidBossPose = Extract<BossPose, { kind: SecretMidBossArchetype }>;

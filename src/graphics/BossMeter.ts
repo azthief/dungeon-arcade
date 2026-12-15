@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { BossBase } from '../entities/BossBase';
+import { SecretMidBoss } from '../entities/SecretMidBoss';
 import { drawHudPlate, UI_FONT } from '../systems/BattleHud';
 
 export interface BossCaption {
@@ -9,6 +10,12 @@ export interface BossCaption {
 }
 
 export function bossCaption(boss: BossBase, name: string): BossCaption {
+  if (boss instanceof SecretMidBoss && boss.archetype === 'gargoyle') {
+    const state = boss.getCurrentPatternName();
+    const phaseLabel = state === 'stone_guard' ? '석화  −75%' : state === 'stone_break' ? '균열!' :
+      boss.phase === 2 ? '광폭화' : '활성';
+    return { name: boss.displayNameKo, phaseLabel, color: boss.hudBarColorPhase1 };
+  }
   const phaseLabel =
     boss.phase === 3 ? (boss.phase3LabelKo ?? 'PHASE 3') : boss.phase === 2 ? boss.phase2LabelKo : 'PHASE 1';
   const color =
@@ -27,13 +34,18 @@ export class BossMeter {
   private percent: Phaser.GameObjects.Text;
   private trail: Phaser.GameObjects.Rectangle;
   private bar: Phaser.GameObjects.Rectangle;
-  constructor(scene: Phaser.Scene, title: string) {
+  private labelWidth: number;
+
+  constructor(scene: Phaser.Scene, title: string, side: -1 | 0 | 1 = 0) {
+    const half = side ? 193 : 300;
+    const inner = half - 16;
+    this.labelWidth = inner * 2 - 68;
     const frame = scene.add.graphics();
-    drawHudPlate(frame, -300, -22, 600, 44);
-    frame.fillStyle(0x140a16).fillRect(-286, 1, 572, 14);
-    frame.lineStyle(1, 0x75404a).strokeRect(-286, 1, 572, 14);
-    for (const side of [-1, 1]) {
-      const x = side * 299;
+    drawHudPlate(frame, -half, -22, half * 2, 44);
+    frame.fillStyle(0x140a16).fillRect(-inner - 2, 1, inner * 2 + 4, 14);
+    frame.lineStyle(1, 0x75404a).strokeRect(-inner - 2, 1, inner * 2 + 4, 14);
+    for (const end of [-1, 1]) {
+      const x = end * (half - 1);
       const diamond = (radius: number, color: number) => {
         frame.fillStyle(color).fillPoints(
           [
@@ -61,20 +73,20 @@ export class BossMeter {
           color,
         })
         .setOrigin(align, 0.5);
-    this.name = label(-285, 0, '#ffe3c2').setText(title);
-    this.phase = label(228, 1, '#ffcb83');
-    this.percent = label(284, 1, '#fff3db');
-    this.trail = scene.add.rectangle(-284, 8, 568, 10, 0xffeede).setOrigin(0, 0.5);
-    this.bar = scene.add.rectangle(-284, 8, 568, 10, 0xcf2548).setOrigin(0, 0.5);
+    this.name = label(-inner, 0, '#ffe3c2').setText(title);
+    this.phase = label(inner - 56, 1, '#ffcb83');
+    this.percent = label(inner, 1, '#fff3db');
+    this.trail = scene.add.rectangle(-inner, 8, inner * 2, 10, 0xffeede).setOrigin(0, 0.5);
+    this.bar = scene.add.rectangle(-inner, 8, inner * 2, 10, 0xcf2548).setOrigin(0, 0.5);
     const trim = scene.add.graphics();
-    trim.fillStyle(0xffffff, 0.28).fillRect(-284, 3, 568, 2);
-    trim.fillStyle(0x140419, 0.37).fillRect(-284, 11, 568, 2);
+    trim.fillStyle(0xffffff, 0.28).fillRect(-inner, 3, inner * 2, 2);
+    trim.fillStyle(0x140419, 0.37).fillRect(-inner, 11, inner * 2, 2);
     for (let i = 1; i < 10; i++) {
-      const x = Math.round(-284 + i * 56.8);
+      const x = Math.round(-inner + i * inner / 5);
       trim.fillStyle(0x170922, 0.56).fillRect(x, 3, i === 5 ? 3 : 1, 10);
     }
     this.root = scene.add
-      .container(scene.scale.width / 2, scene.scale.height - 54, [
+      .container(scene.scale.width / 2 + side * (half + 14), scene.scale.height - 54, [
         frame,
         this.name,
         this.phase,
@@ -96,7 +108,7 @@ export class BossMeter {
     this.phase
       .setText(caption?.phaseLabel ?? 'PHASE ' + phase)
       .setColor(phase === 3 ? '#ff7691' : phase === 2 ? '#ffd066' : '#ffc081');
-    this.name.setScale(Math.min(1, (500 - this.phase.width) / Math.max(1, this.name.width)));
+    this.name.setScale(Math.min(1, (this.labelWidth - this.phase.width) / Math.max(1, this.name.width)));
     this.percent.setText(Math.ceil(fill * 100) + '%');
   }
 }

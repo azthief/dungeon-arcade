@@ -111,7 +111,8 @@ export function ignis(d: Ink, p: Extract<BossPose, { kind: 'ignis' }>): void {
 export function fist(d: Ink, h: FistPose, surge: boolean): void {
   const broken = h.state === 'broken',
     weak = h.state === 'embedded';
-  const trim = broken ? steel : weak ? gold : surge ? hot : iron;
+  const charging = h.state === 'windup' || h.state === 'sweep_windup';
+  const trim = broken ? steel : weak ? gold : surge || charging ? hot : iron;
   d.at(0, 0, 0, () => {
     if (broken) d.c.globalAlpha = 0.64;
     d.path('M-35 -21L-20 -30H27L46 -20L43 12L30 23H-27L-42 12Z', d.metal(-31, 56, iron), weak ? '#ffe062' : ink, 3);
@@ -125,6 +126,14 @@ export function fist(d: Ink, h: FistPose, surge: boolean): void {
     d.path('M-29 -24L-16 -35L13 -30L24 -15L16 0L1 -5L-5 -16L-24 -12Z', d.metal(-34, 33, trim));
     d.stroke('M-20 -23L-8 -27L6 -24L16 -14', broken ? ink : weak ? '#fff897' : fire, 3);
     if (broken) d.stroke('M-24 -20L-8 -5L-19 1L-7 18L1 1L12 8L20 -10', ink, 3);
+    if (charging) {
+      // Heat travels across the striking edge, then the seams turn white.
+      const sweep = h.state === 'sweep_windup';
+      const heat = h.windup;
+      d.glow(sweep ? -34 : -7, sweep ? 0 : 18, 26 + 14 * heat, fire, 0.46 + 0.48 * heat);
+      const seam = sweep ? 'M-36 -15L-42 -12V22L-37 26' : 'M-40 22L-35 26L-28 22L-21 28L-14 24L-7 26L0 22L7 26L14 22';
+      d.stroke(seam, heat > 0.77 ? '#fffde5' : '#ffba31', 1.5 + 2.4 * heat);
+    }
     if (h.flash || weak) d.glow(0, 0, 52, h.flash ? '#ffffff' : '#ffe328', 0.8);
   });
   if (!broken) {

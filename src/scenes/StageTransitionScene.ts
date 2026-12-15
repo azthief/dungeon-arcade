@@ -1,9 +1,8 @@
 import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
-import { createInitialRingSlots } from '../data/items';
 import { getWeaponDisplayName, WEAPON_MAP } from '../data/weapons';
 import { getClassSkill } from '../data/skills';
-import { CarryoverState, ClassId, RingItemId, SkillId, StageId, WeaponId } from '../types/game';
+import { CarryoverState, RingItemId, StageId } from '../types/game';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame } from '../graphics/PortraitUI';
 import { InputManager } from '../systems/InputManager';
@@ -23,151 +22,29 @@ import {
   TransitionSyncPayload,
 } from '../net/CoopProtocol';
 
-type ShopOfferId =
-  | 'skill_stun_strike'
-  | 'skill_rising_launcher'
-  | 'weapon_crimson_flame'
-  | 'weapon_silver_storm'
-  | 'weapon_eclipse_relic'
-  | 'potion'
-  | 'holy_water'
-  | 'dagger'
-  | 'magic_scroll'
-  | 'heal_50'
-  | 'max_hp_boost';
-
-type ShopTab = 'combat' | 'supply';
-
-interface ShopOffer {
-  id: ShopOfferId;
-  tab: ShopTab;
-  titleKo: string;
-  descKo: string;
-  price: number;
-  iconKey: string;
-  tint: number;
-  skillId?: SkillId;
-  weaponId?: WeaponId;
-}
-
-function buildCombatOffersForClass(classId: ClassId): ShopOffer[] {
-  const stunSk = getClassSkill(classId, 'stun_strike');
-  const launchSk = getClassSkill(classId, 'rising_launcher');
-  return [
-    {
-      id: 'skill_stun_strike',
-      tab: 'combat',
-      titleKo: `비급: ${stunSk.nameKo}`,
-      descKo: stunSk.shopDescKo,
-      price: stunSk.price,
-      iconKey: stunSk.iconKey,
-      tint: stunSk.primaryColor,
-      skillId: 'stun_strike',
-    },
-    {
-      id: 'skill_rising_launcher',
-      tab: 'combat',
-      titleKo: `비급: ${launchSk.nameKo}`,
-      descKo: launchSk.shopDescKo,
-      price: launchSk.price,
-      iconKey: launchSk.iconKey,
-      tint: launchSk.primaryColor,
-      skillId: 'rising_launcher',
-    },
-    {
-      id: 'weapon_crimson_flame',
-      tab: 'combat',
-      titleKo: '주무기: 성화의 불꽃 무기',
-      descKo: WEAPON_MAP.crimson_flame.shopDescKo,
-      price: WEAPON_MAP.crimson_flame.price,
-      iconKey: WEAPON_MAP.crimson_flame.iconKey,
-      tint: WEAPON_MAP.crimson_flame.rarityColor,
-      weaponId: 'crimson_flame',
-    },
-    {
-      id: 'weapon_silver_storm',
-      tab: 'combat',
-      titleKo: '주무기: 은빛 뇌전 룬 무기',
-      descKo: WEAPON_MAP.silver_storm.shopDescKo,
-      price: WEAPON_MAP.silver_storm.price,
-      iconKey: WEAPON_MAP.silver_storm.iconKey,
-      tint: WEAPON_MAP.silver_storm.rarityColor,
-      weaponId: 'silver_storm',
-    },
-    {
-      id: 'weapon_eclipse_relic',
-      tab: 'combat',
-      titleKo: '주무기: 붉은 일식의 성유물',
-      descKo: WEAPON_MAP.eclipse_relic.shopDescKo,
-      price: WEAPON_MAP.eclipse_relic.price,
-      iconKey: WEAPON_MAP.eclipse_relic.iconKey,
-      tint: WEAPON_MAP.eclipse_relic.rarityColor,
-      weaponId: 'eclipse_relic',
-    },
-  ];
-}
-
-const SUPPLY_OFFERS: ShopOffer[] = [
-  {
-    id: 'potion',
-    tab: 'supply',
-    titleKo: '치유 물약 +1',
-    descKo: '즉시 HP 45% 회복 (링 메뉴)',
-    price: 150,
-    iconKey: 'icon_potion',
-    tint: 0xff5a6e,
-  },
-  {
-    id: 'holy_water',
-    tab: 'supply',
-    titleKo: '성수병 +2',
-    descKo: '푸른 성화 장판 투척 (언데드 특효)',
-    price: 160,
-    iconKey: 'icon_holy_water',
-    tint: 0x5cc8ff,
-  },
-  {
-    id: 'dagger',
-    tab: 'supply',
-    titleKo: '투척 단검 +4',
-    descKo: '고속 직선 투척 (원거리 견제)',
-    price: 120,
-    iconKey: 'icon_dagger',
-    tint: 0xd9e6f2,
-  },
-  {
-    id: 'magic_scroll',
-    tab: 'supply',
-    titleKo: '마법 스크롤 +1',
-    descKo: '직업 고유 대마법 충전 (링 메뉴)',
-    price: 300,
-    iconKey: 'icon_scroll',
-    tint: 0xd9a3ff,
-  },
-  {
-    id: 'heal_50',
-    tab: 'supply',
-    titleKo: '구운 고기 (+50 HP)',
-    descKo: '즉시 체력 50 회복 (출정 준비)',
-    price: 100,
-    iconKey: 'pickup_meat',
-    tint: 0x78ffaa,
-  },
-  {
-    id: 'max_hp_boost',
-    tab: 'supply',
-    titleKo: '성유 체력 보강 (+15 MAX HP)',
-    descKo: '최대 HP +15 영구 증가 & HP 완전회복 (최대 2회)',
-    price: 250,
-    iconKey: 'pickup_gold',
-    tint: 0xffe066,
-  },
-];
+import { UI_FONT } from '../systems/BattleHud';
+import { merchantArt } from '../graphics/MerchantStall';
+import {
+  MERCHANT_STAGES,
+  MERCHANTS,
+  merchantStage,
+  nextStall,
+  prepareShopState,
+  offerDetails,
+  purchaseOffer,
+  quoteOffer,
+  shopCatalog,
+  type MerchantStage,
+  type ShopOffer,
+  type ShopTab,
+} from '../data/merchant';
 
 export class StageTransitionScene extends Phaser.Scene {
   private carryover!: CarryoverState;
   private nextDestination: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5' = 'stage2_branch';
-  private fromStageId: StageId = 'stage1';
+  private catalog!: Record<ShopTab, ShopOffer[]>;
+  private browsing = false;
+  private fromStageId: MerchantStage = 'stage1';
   private inputMgr!: InputManager;
   private mode: 'shop' | 'branch' = 'shop';
   private activeTab: ShopTab = 'combat';
@@ -182,10 +59,7 @@ export class StageTransitionScene extends Phaser.Scene {
   private myReady = false;
   private myVote: Stage2BranchId | undefined = undefined;
   private coopUnsubs: Array<() => void> = [];
-  private hostMemberStates = new Map<
-    number,
-    { ready: boolean; vote?: Stage2BranchId; carryover: CarryoverState }
-  >();
+  private hostMemberStates = new Map<number, { ready: boolean; vote?: Stage2BranchId; carryover: CarryoverState }>();
   private syncedMembers: TransitionMemberStatus[] = [];
   private syncedDecision?: BranchVoteResult;
   private coopReadyBannerText?: Phaser.GameObjects.Text;
@@ -202,6 +76,7 @@ export class StageTransitionScene extends Phaser.Scene {
   private hpStatusText!: Phaser.GameObjects.Text;
   private invStatusText!: Phaser.GameObjects.Text;
   private gearStatusText!: Phaser.GameObjects.Text;
+  private shopGreeting!: Phaser.GameObjects.Text;
   private toastText!: Phaser.GameObjects.Text;
   private toastTimerMs = 0;
 
@@ -220,6 +95,7 @@ export class StageTransitionScene extends Phaser.Scene {
     descTxt: Phaser.GameObjects.Text;
     countTxt: Phaser.GameObjects.Text;
     priceTxt: Phaser.GameObjects.Text;
+    cursor: Phaser.GameObjects.Text;
   }> = [];
   private proceedBtn!: Phaser.GameObjects.Rectangle;
   private proceedLabel!: Phaser.GameObjects.Text;
@@ -240,57 +116,27 @@ export class StageTransitionScene extends Phaser.Scene {
     carryover?: CarryoverState;
     nextDestination?: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5';
     fromStageId?: StageId;
+    preview?: MerchantStage;
   }): void {
-    this.nextDestination = data?.nextDestination ?? 'stage2_branch';
-    this.fromStageId = data?.fromStageId ?? 'stage1';
+    this.browsing = !coopManager.isCoop() && !data?.fromStageId && !data?.nextDestination;
+    this.fromStageId = merchantStage(this.browsing ? data?.preview : data?.fromStageId);
+    this.nextDestination = data?.nextDestination ?? MERCHANTS[this.fromStageId].destination;
     const myCoopCarry = coopManager.isCoop() ? coopManager.partyCarryovers[coopManager.mySlot] : undefined;
     const incoming = myCoopCarry ?? data?.carryover;
-    const fallbackClassId = coopManager.isCoop()
-      ? coopManager.getMyMember()?.classId ?? 'paladin'
-      : 'paladin';
-    const fallbackClass = CLASS_MAP[fallbackClassId] ?? CLASS_MAP.paladin;
-    if (incoming) {
-      const owned: WeaponId[] = incoming.ownedWeapons?.length
-        ? Array.from(new Set<WeaponId>(['iron_default', ...incoming.ownedWeapons]))
-        : ['iron_default'];
-      const equipped: WeaponId =
-        incoming.equippedWeaponId && owned.includes(incoming.equippedWeaponId)
-          ? incoming.equippedWeaponId
-          : 'iron_default';
-      this.carryover = {
-        ...incoming,
-        ringSlots: incoming.ringSlots.map((s) => ({ ...s })),
-        hpUpgradesPurchased: incoming.hpUpgradesPurchased ?? 0,
-        unlockedSkills: [...new Set(incoming.unlockedSkills ?? [])],
-        ownedWeapons: owned,
-        equippedWeaponId: equipped,
-      };
-    } else {
-      this.carryover = {
-        classId: fallbackClass.id,
-        hp: fallbackClass.stats.hp,
-        maxHp: fallbackClass.stats.hp,
-        score: 0,
-        gold: 850,
-        kills: 0,
-        maxCombo: 0,
-        elapsedSeconds: 0,
-        ringSlots: createInitialRingSlots(fallbackClass).map((s) => ({ id: s.id as RingItemId, count: s.count })),
-        hpUpgradesPurchased: 0,
-        unlockedSkills: [],
-        ownedWeapons: ['iron_default'],
-        equippedWeaponId: 'iron_default',
-      };
-    }
+    const fallbackClassId = coopManager.isCoop() ? (coopManager.getMyMember()?.classId ?? 'paladin') : 'paladin';
+    this.carryover = prepareShopState(incoming, fallbackClassId);
   }
 
   private getCurrentOffers(): ShopOffer[] {
-    return this.activeTab === 'combat' ? buildCombatOffersForClass(this.carryover.classId) : SUPPLY_OFFERS;
+    return this.catalog[this.activeTab];
   }
 
   public create(): void {
     const { width, height } = this.scale;
     this.inputMgr = new InputManager(this);
+    this.catalog = shopCatalog(this.fromStageId, this.carryover.classId);
+    this.stage3Card = this.routeACard = this.routeBCard = undefined;
+    this.routeAVoteBadge = this.routeBVoteBadge = this.voteDecisionBanner = undefined;
     this.mode = 'shop';
     this.activeTab = 'combat';
     this.shopFocusIdx = 0;
@@ -341,11 +187,14 @@ export class StageTransitionScene extends Phaser.Scene {
       this.add.rectangle(width / 2, height / 2, width, height, 0x0b0510, 0.72);
     }
     this.add.sprite(108, 175, 'fx_torch').play('torch_burn').setScale(1.0);
-    this.add.sprite(width - 108, 175, 'fx_torch').play('torch_burn').setScale(1.0);
+    this.add
+      .sprite(width - 108, 175, 'fx_torch')
+      .play('torch_burn')
+      .setScale(1.0);
 
     // Top persistent Hero Status Bar
     const cls = CLASS_MAP[this.carryover.classId];
-    this.add.rectangle(width / 2, 42, 868, 60, 0x150a1a, 0.94).setStrokeStyle(1.5, 0xc9933b);
+    this.add.rectangle(width / 2, 40, 926, 60, 0x150a1a, 0.94).setStrokeStyle(1.5, 0xc9933b);
 
     createGothicPortraitFrame(this, {
       x: 76,
@@ -386,8 +235,8 @@ export class StageTransitionScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.goldStatusText = this.add
-      .text(width - 62, 42, '', {
-        fontSize: '15.5px',
+      .text(width - 45, 42, '', {
+        fontSize: '18px',
         fontStyle: 'bold',
         color: '#ffe066',
       })
@@ -395,9 +244,13 @@ export class StageTransitionScene extends Phaser.Scene {
 
     // Floating feedback toast
     this.toastText = this.add
-      .text(width / 2, coopManager.isCoop() ? 98 : 84, '', {
+      .text(208, 474, '', {
         fontSize: '13px',
         fontStyle: 'bold',
+        fontFamily: UI_FONT,
+        resolution: 2,
+        backgroundColor: '#1a1021',
+        padding: { x: 10, y: 4 },
         color: '#8affb0',
         stroke: '#12060c',
         strokeThickness: 4,
@@ -437,216 +290,141 @@ export class StageTransitionScene extends Phaser.Scene {
 
   private buildShopView(width: number, height: number): void {
     this.shopContainer = this.add.container(0, 0);
+    const shop = MERCHANTS[this.fromStageId];
+    const coop = coopManager.isCoop();
+    const text = (x: number, y: number, value: string, size: number, color: string, align = 0.5) =>
+      this.add
+        .text(x, y, value, { fontFamily: UI_FONT, resolution: 2, fontSize: size + 'px', color, fontStyle: 'bold' })
+        .setOrigin(align, 0.5);
+    const key = 'merchant_' + this.fromStageId;
+    if (!this.textures.exists(key)) this.textures.addCanvas(key, merchantArt(this.fromStageId));
+    const booth = this.add.image(208, 294, key).setDisplaySize(400, 432);
+    const title = text(208, 101, shop.sign, 19, '#ffdfa1');
+    const name = text(208, 446, shop.name, 18, '#ffd57b');
+    this.shopGreeting = text(208, 474, shop.greeting, 13, '#edd5cc');
+    this.shopContainer.add([booth, title, name, this.shopGreeting]);
+    // Pulsing lamplight and reflected glints on the goods.
+    for (const [i, [x, y]] of [
+      [60, 167],
+      [356, 167],
+      [246, 358],
+      [107, 369],
+    ].entries()) {
+      const sparkle = text(x, y, '✦', i < 2 ? 23 : 15, '#fffad8').setBlendMode(Phaser.BlendModes.ADD);
+      this.shopContainer.add(sparkle);
+      this.tweens.add({
+        targets: sparkle,
+        scale: { from: 0.35, to: 1.1 },
+        alpha: { from: 0.2, to: 0.95 },
+        duration: 780 + i * 146,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+    if (this.browsing) {
+      for (const dir of [-1, 1]) {
+        const x = 208 + dir * 150;
+        const button = this.add
+          .rectangle(x, 447, 41, 26, 0x4f2832, 1)
+          .setStrokeStyle(1, 0xbc803d)
+          .setInteractive({ useHandCursor: true })
+          .on('pointerdown', () => this.browseMerchant(dir));
+        this.shopContainer.add([button, text(x, 447, dir < 0 ? '◀ 3' : '4 ▶', 13, '#ffe895')]);
+      }
+      this.shopContainer.add(
+        text(
+          208,
+          519,
+          '3 / 4   다른 상점 둘러보기     ·     ' + (MERCHANT_STAGES.indexOf(this.fromStageId) + 1) + ' / 5',
+          12,
+          '#ffe0a6'
+        )
+      );
+    }
+    const cx = 681;
+    const board = this.add.rectangle(cx, 290, 520, 410, 0x140d1a, 0.98).setStrokeStyle(3, 0x855134);
+    const inner = this.add.rectangle(cx, 290, 513, 403, 0x241422, 1).setStrokeStyle(1, 0xe4ad57);
+    this.shopContainer.add([board, inner]);
+    const tab = (x: number, id: ShopTab) =>
+      this.add
+        .rectangle(x, 110, 247, 31, 0x211121)
+        .setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => this.switchTab(id));
+    this.combatTabBtn = tab(555, 'combat');
+    this.supplyTabBtn = tab(807, 'supply');
+    this.combatTabLabel = text(555, 110, '1 · Q    특산품 · 비급 · 무기', 14, '#ffe999');
+    this.supplyTabLabel = text(807, 110, '2 · E    보급품과 체력 강화', 14, '#ffe999');
+    this.shopContainer.add([this.combatTabBtn, this.combatTabLabel, this.supplyTabBtn, this.supplyTabLabel]);
 
-    const title = this.add
-      .text(width / 2, 102, '행상인의 야영지 — MERCHANT & ARMORY', {
-        fontSize: '19px',
-        fontStyle: 'bold',
-        color: '#ffe49e',
-        stroke: '#290912',
-        strokeThickness: 5,
-      })
-      .setOrigin(0.5);
-
-    // Category Tabs above the 2x3 offer grid
-    this.combatTabBtn = this.add
-      .rectangle(410, 134, 326, 28, 0x35142b, 0.96)
-      .setStrokeStyle(2, 0xffd559)
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.switchTab('combat'));
-    this.combatTabLabel = this.add
-      .text(410, 134, '[1/Q] ⚔️ 필살기 비급 & 주무기 (5)', {
-        fontSize: '12px',
-        fontStyle: 'bold',
-        color: '#ffe699',
-      })
-      .setOrigin(0.5);
-
-    this.supplyTabBtn = this.add
-      .rectangle(750, 134, 326, 28, 0x1a0e22, 0.94)
-      .setStrokeStyle(1.5, 0x5c3c54)
-      .setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => this.switchTab('supply'));
-    this.supplyTabLabel = this.add
-      .text(750, 134, '[2/E] 🧪 보급품 & 체력 강화 (6)', {
-        fontSize: '12px',
-        fontStyle: 'bold',
-        color: '#cbb8c8',
-      })
-      .setOrigin(0.5);
-
-    // Left Merchant NPC Panel
-    const npcPanel = this.add.rectangle(134, 294, 178, 258, 0x170c1e, 0.92).setStrokeStyle(1.5, 0x8a5b3b);
-    const merchant = this.add.image(134, 256, 'npc_merchant').setScale(1.36);
-    const npcName = this.add
-      .text(134, 336, '방랑 행상인 로렌', {
-        fontSize: '13px',
-        fontStyle: 'bold',
-        color: '#ffd98a',
-      })
-      .setOrigin(0.5);
-    const npcQuote = this.add
-      .text(134, 376, '고대의 비급과 성유물 무기,\n그리고 보급품까지 모두\n준비해 두었네!', {
-        fontSize: '10.5px',
-        color: '#c7b2c0',
-        align: 'center',
-      })
-      .setOrigin(0.5);
-
-    this.shopContainer.add([
-      title,
-      this.combatTabBtn,
-      this.combatTabLabel,
-      this.supplyTabBtn,
-      this.supplyTabLabel,
-      npcPanel,
-      merchant,
-      npcName,
-      npcQuote,
-    ]);
-
-    // 6 reusable Offer Cards in 2x3 Grid
     this.cardNodes = [];
-    const cardW = 326;
-    const cardH = 74;
-    const gapX = 14;
-    const gapY = 11;
-    const gridLeftX = 240 + cardW / 2;
-    const gridTopY = 198;
-
+    const focus = (idx: number) => {
+      if (this.shopFocusIdx === idx || this.mode !== 'shop') return;
+      this.shopFocusIdx = idx;
+      soundEngine.playMenuTick();
+      this.refreshShopVisuals();
+    };
     for (let idx = 0; idx < 6; idx++) {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const cx = gridLeftX + col * (cardW + gapX);
-      const cy = gridTopY + row * (cardH + gapY);
-
+      const cy = 154 + idx * 51;
       const container = this.add.container(0, 0);
       const card = this.add
-        .rectangle(cx, cy, cardW, cardH, 0x180d21, 0.94)
-        .setStrokeStyle(2, 0x5c3c54)
+        .rectangle(cx, cy, 498, 48, 0x180d21)
         .setInteractive({ useHandCursor: true })
-        .on('pointerover', () => {
-          if (idx < this.getCurrentOffers().length && this.shopFocusIdx !== idx) {
-            this.shopFocusIdx = idx;
-            soundEngine.playMenuTick();
-            this.refreshShopVisuals();
-          }
-        })
+        .on('pointerover', () => focus(idx))
         .on('pointerdown', () => {
-          if (idx < this.getCurrentOffers().length) {
-            this.shopFocusIdx = idx;
-            this.refreshShopVisuals();
-            this.buyOffer(idx);
-          }
+          focus(idx);
+          this.buyOffer(idx);
         });
-
-      const iconBg = this.add.circle(cx - cardW / 2 + 32, cy, 20, 0x261430, 0.95).setStrokeStyle(1.5, 0xffe066);
-      const icon = this.add.image(cx - cardW / 2 + 32, cy, 'icon_potion').setScale(0.95);
-
-      const titleTxt = this.add.text(cx - cardW / 2 + 60, cy - 26, '', {
-        fontSize: '12.5px',
-        fontStyle: 'bold',
-        color: '#fff1d6',
-      });
-      const descTxt = this.add.text(cx - cardW / 2 + 60, cy - 7, '', {
-        fontSize: '9.8px',
-        color: '#c7b5c4',
-        wordWrap: { width: 196 },
-      });
-      const countTxt = this.add.text(cx - cardW / 2 + 60, cy + 17, '', {
-        fontSize: '10px',
-        fontStyle: 'bold',
-        color: '#9ce6ff',
-      });
-      const priceTxt = this.add
-        .text(cx + cardW / 2 - 12, cy, '', {
-          fontSize: '13.5px',
-          fontStyle: 'bold',
-          color: '#ffe066',
-        })
-        .setOrigin(1, 0.5);
-
-      container.add([card, iconBg, icon, titleTxt, descTxt, countTxt, priceTxt]);
+      const iconBg = this.add.circle(463, cy, 19, 0x150c19, 0.96);
+      const icon = this.add.image(463, cy, 'icon_potion');
+      const titleTxt = text(494, cy - 9, '', 15, '#ffefce', 0);
+      const descTxt = text(494, cy + 10, '', 12, '#dac7d2', 0);
+      const countTxt = text(810, cy - 9, '', 12, '#f8ce82', 1);
+      const priceTxt = text(914, cy, '', 16, '#ffe066', 1);
+      const cursor = text(439, cy, '▶', 11, '#ffe66b');
+      container.add([card, iconBg, icon, titleTxt, descTxt, countTxt, priceTxt, cursor]);
       this.shopContainer.add(container);
-      this.cardNodes.push({ container, card, iconBg, icon, titleTxt, descTxt, countTxt, priceTxt });
+      this.cardNodes.push({ container, card, iconBg, icon, titleTxt, descTxt, countTxt, priceTxt, cursor });
     }
 
-    // Proceed to Branch Selection Button (+ Co-op READY toggle side-by-side when in Co-op!)
-    const isCoop = coopManager.isCoop();
-    const proceedX = isCoop ? width / 2 - 140 : width / 2;
-    const proceedW = isCoop ? 340 : 410;
+    const proceedX = coop ? cx - 110 : cx;
     this.proceedBtn = this.add
-      .rectangle(proceedX, height - 62, proceedW, 44, 0x3b1526, 0.96)
-      .setStrokeStyle(2.5, 0xf2c14e)
+      .rectangle(proceedX, 463, coop ? 278 : 498, 43, 0x3b1526)
       .setInteractive({ useHandCursor: true })
-      .on('pointerover', () => {
-        const proceedIdx = this.getCurrentOffers().length;
-        if (this.shopFocusIdx !== proceedIdx) {
-          this.shopFocusIdx = proceedIdx;
-          soundEngine.playMenuTick();
-          this.refreshShopVisuals();
-        }
-      })
+      .on('pointerover', () => focus(this.getCurrentOffers().length))
       .on('pointerdown', () => this.setMode('branch'));
-
-    this.proceedLabel = this.add
-      .text(
-        proceedX,
-        height - 62,
-        isCoop
-          ? this.nextDestination === 'stage2_branch'
-            ? '▶  STAGE 2 분기 투표 & 준비  ➔'
-            : '▶  다음 스테이지 출정 준비  ➔'
-          : this.nextDestination === 'stage5'
-            ? '▶  FINAL STAGE 5 「심연의 알현실」 최종 결전 출정  ➔'
-            : this.nextDestination === 'stage4'
-              ? '▶  STAGE 4 「폭풍의 첨탑 다리」 출정으로 진행  ➔'
-              : this.nextDestination === 'stage3'
-                ? '▶  STAGE 3 「피의 용광로」 출정으로 진행  ➔'
-                : '▶  STAGE 2 분기 루트 선택으로 진행  ➔',
-        {
-          fontSize: isCoop ? '13.5px' : '15px',
-          fontStyle: 'bold',
-          color: '#ffe699',
-        }
-      )
-      .setOrigin(0.5);
-
-    if (isCoop) {
+    const destination = {
+      stage2_branch: coop ? '2장 경로 투표' : '2장 갈림길 선택',
+      stage3: '3장 피의 용광로',
+      stage4: '4장 폭풍의 첨탑 다리',
+      stage5: '최종장 심연의 알현실',
+    }[this.nextDestination];
+    this.proceedLabel = text(proceedX, 463, '다음 여정    ·    ' + destination + '    ▶', 15, '#ffe699');
+    this.shopContainer.add([this.proceedBtn, this.proceedLabel]);
+    if (coop) {
       this.shopReadyBtn = this.add
-        .rectangle(width / 2 + 195, height - 62, 260, 44, 0x163226, 0.96)
-        .setStrokeStyle(2.5, 0x6effa8)
+        .rectangle(823, 463, 213, 43, 0x163226)
         .setInteractive({ useHandCursor: true })
         .on('pointerdown', () => this.toggleCoopReady());
-      this.shopReadyLabel = this.add
-        .text(width / 2 + 195, height - 62, '[R] READY 토글 (0/2)', {
-          fontSize: '13.5px',
-          fontStyle: 'bold',
-          color: '#9cffbe',
-        })
-        .setOrigin(0.5);
+      this.shopReadyLabel = text(823, 463, '', 13, '#9cffbe');
       this.shopContainer.add([this.shopReadyBtn, this.shopReadyLabel]);
     }
-
-    const hint = this.add
-      .text(
-        width / 2,
-        height - 22,
-        this.nextDestination === 'stage5'
-          ? '방향키: 선택  |  1/2 또는 Q/E: 탭 전환 (무기·비급 / 보급품)  |  Enter/J/클릭: 구매·장착  |  Tab/Esc: 최종 결전 출정'
-          : this.nextDestination === 'stage4'
-            ? '방향키: 선택  |  1/2 또는 Q/E: 탭 전환 (무기·비급 / 보급품)  |  Enter/J/클릭: 구매·장착  |  Tab/Esc: Stage 4 출정'
-            : this.nextDestination === 'stage3'
-              ? '방향키: 선택  |  1/2 또는 Q/E: 탭 전환 (무기·비급 / 보급품)  |  Enter/J/클릭: 구매·장착  |  Tab/Esc: Stage 3 출정'
-              : '방향키: 선택  |  1/2 또는 Q/E: 탭 전환 (무기·비급 / 보급품)  |  Enter/J/클릭: 구매·장착  |  Tab/Esc: 분기 선택',
-        {
-          fontSize: '10px',
-          color: '#cbb8c4',
-        }
+    this.shopContainer.add(
+      text(
+        this.browsing ? cx : width / 2,
+        height - 21,
+        '↑↓ 선택    ← → 분류    Enter / J / 클릭 구매·장착    Tab / Esc 다음 여정',
+        13,
+        '#e5d4d1'
       )
-      .setOrigin(0.5);
+    );
+  }
 
-    this.shopContainer.add([this.proceedBtn, this.proceedLabel, hint]);
+  private browseMerchant(direction: number): void {
+    if (!this.browsing || this.transitioning || this.mode !== 'shop' || coopManager.isCoop()) return;
+    this.transitioning = true;
+    soundEngine.playMenuTick();
+    this.scene.restart(nextStall(this.fromStageId, direction, this.carryover));
   }
 
   private switchTab(next: ShopTab): void {
@@ -1186,6 +964,8 @@ export class StageTransitionScene extends Phaser.Scene {
 
   private setMode(next: 'shop' | 'branch'): void {
     this.mode = next;
+    this.toastText.setVisible(false);
+    this.shopGreeting.setVisible(true);
     this.shopContainer.setVisible(next === 'shop');
     this.branchContainer.setVisible(next === 'branch');
     soundEngine.playMenuOpen();
@@ -1197,146 +977,31 @@ export class StageTransitionScene extends Phaser.Scene {
     return this.carryover.ringSlots.find((s) => s.id === id)?.count ?? 0;
   }
 
-  private getSlotMax(id: RingItemId): number {
-    const cls = CLASS_MAP[this.carryover.classId];
-    return createInitialRingSlots(cls).find((s) => s.id === id)?.maxCount ?? 5;
-  }
-
-  private addRingSlotCount(id: RingItemId, delta: number): boolean {
-    const max = this.getSlotMax(id);
-    let slot = this.carryover.ringSlots.find((s) => s.id === id);
-    if (!slot) {
-      slot = { id, count: 0 };
-      this.carryover.ringSlots.push(slot);
-    }
-    if (slot.count >= max) return false;
-    slot.count = Math.min(max, slot.count + delta);
-    return true;
-  }
-
   private showToast(msg: string, color: string): void {
+    this.shopGreeting.setVisible(false);
+    if (this.mode === 'shop') this.toastText.setPosition(208, 474);
+    else this.toastText.setPosition(this.scale.width / 2, coopManager.isCoop() ? 98 : 84);
     this.toastText.setText(msg).setColor(color).setVisible(true).setAlpha(1);
+    this.toastText.setScale(Math.min(1, 352 / this.toastText.width));
     this.toastTimerMs = 1700;
   }
 
   private buyOffer(idx: number): void {
     const offer = this.getCurrentOffers()[idx];
-    if (!offer) return;
-
-    const skills = this.carryover.unlockedSkills ?? [];
-    const weapons = this.carryover.ownedWeapons ?? ['iron_default'];
-
-    // Handle Skill Tomes
-    if (offer.skillId) {
-      if (skills.includes(offer.skillId)) {
-        soundEngine.playGuard(false);
-        this.showToast('이미 습득한 필살기 비급입니다! (OWNED)', '#ffd066');
-        return;
-      }
-      if (this.carryover.gold < offer.price) {
-        soundEngine.playGuard(false);
-        this.showToast(`골드가 부족합니다! (필요: ${offer.price} G)`, '#ff6b7a');
-        return;
-      }
-      this.carryover.gold -= offer.price;
-      this.carryover.unlockedSkills = [...skills, offer.skillId];
-      soundEngine.playCoinBuy();
-      soundEngine.playMagic();
-      this.showToast(`${offer.titleKo} 습득 완료! (-${offer.price} G)`, '#7effa8');
-      this.refreshStatusTexts();
-      this.refreshShopVisuals();
-      this.syncMyTransitionState();
-      return;
-    }
-
-    // Handle Primary Weapons
-    if (offer.weaponId) {
-      const wId = offer.weaponId;
-      const wName = getWeaponDisplayName(wId, this.carryover.classId);
-      if (weapons.includes(wId)) {
-        if (this.carryover.equippedWeaponId !== wId) {
-          this.carryover.equippedWeaponId = wId;
-          soundEngine.playWeaponEquip();
-          this.showToast(`주무기 장착 변경: ${wName}`, WEAPON_MAP[wId].rarityHex);
-          this.refreshStatusTexts();
-          this.refreshShopVisuals();
-          this.syncMyTransitionState();
-        } else {
-          this.showToast(`이미 장착 중인 무기입니다 (${wName})`, '#ffd066');
-        }
-        return;
-      }
-      if (this.carryover.gold < offer.price) {
-        soundEngine.playGuard(false);
-        this.showToast(`골드가 부족합니다! (필요: ${offer.price} G)`, '#ff6b7a');
-        return;
-      }
-      this.carryover.gold -= offer.price;
-      this.carryover.ownedWeapons = [...weapons, wId];
-      this.carryover.equippedWeaponId = wId;
-      soundEngine.playCoinBuy();
-      soundEngine.playWeaponEquip();
-      this.showToast(`${wName} 구매 & 장착 완료! (-${offer.price} G)`, WEAPON_MAP[wId].rarityHex);
-      this.refreshStatusTexts();
-      this.refreshShopVisuals();
-      this.syncMyTransitionState();
-      return;
-    }
-
-    if (this.carryover.gold < offer.price) {
+    if (!offer || this.mode !== 'shop' || this.transitioning) return;
+    const result = purchaseOffer(this.carryover, offer);
+    if (!result.ok) {
       soundEngine.playGuard(false);
-      this.showToast(`골드가 부족합니다! (필요: ${offer.price} G)`, '#ff6b7a');
+      this.showToast(result.message, '#ffca72');
       return;
     }
-
-    if (offer.id === 'potion') {
-      if (!this.addRingSlotCount('potion', 1)) {
-        soundEngine.playGuard(false);
-        this.showToast('치유 물약이 이미 최대 소지 수량입니다!', '#ffd066');
-        return;
-      }
-    } else if (offer.id === 'holy_water') {
-      if (!this.addRingSlotCount('holy_water', 2)) {
-        soundEngine.playGuard(false);
-        this.showToast('성수병이 이미 최대 소지 수량입니다!', '#ffd066');
-        return;
-      }
-    } else if (offer.id === 'dagger') {
-      if (!this.addRingSlotCount('dagger', 4)) {
-        soundEngine.playGuard(false);
-        this.showToast('투척 단검이 이미 최대 소지 수량입니다!', '#ffd066');
-        return;
-      }
-    } else if (offer.id === 'magic_scroll') {
-      if (!this.addRingSlotCount('magic_scroll', 1)) {
-        soundEngine.playGuard(false);
-        this.showToast('마법 스크롤이 이미 최대 소지 수량입니다!', '#ffd066');
-        return;
-      }
-    } else if (offer.id === 'heal_50') {
-      if (this.carryover.hp >= this.carryover.maxHp) {
-        soundEngine.playGuard(false);
-        this.showToast('이미 체력이 가득 차 있습니다!', '#ffd066');
-        return;
-      }
-      this.carryover.hp = Math.min(this.carryover.maxHp, this.carryover.hp + 50);
-      soundEngine.playHeal();
-    } else if (offer.id === 'max_hp_boost') {
-      const bought = this.carryover.hpUpgradesPurchased ?? 0;
-      if (bought >= 2) {
-        soundEngine.playGuard(false);
-        this.showToast('체력 보강은 최대 2회까지만 구매할 수 있습니다!', '#ffd066');
-        return;
-      }
-      this.carryover.hpUpgradesPurchased = bought + 1;
-      this.carryover.maxHp += 15;
-      this.carryover.hp = this.carryover.maxHp;
-      soundEngine.playHeal();
-    }
-
-    this.carryover.gold -= offer.price;
-    soundEngine.playCoinBuy();
-    this.showToast(`${offer.titleKo} 구매 완료! (-${offer.price} G)`, '#7effa8');
+    const spent = result.state.gold < this.carryover.gold;
+    this.carryover = result.state;
+    if (spent) soundEngine.playCoinBuy();
+    if (offer.kind === 'weapon') soundEngine.playWeaponEquip();
+    if (offer.kind === 'skill' || offer.kind === 'charm') soundEngine.playMagic();
+    if (offer.kind === 'meal' || offer.kind === 'boost') soundEngine.playHeal();
+    this.showToast(result.message, '#8affa8');
     this.refreshStatusTexts();
     this.refreshShopVisuals();
     this.syncMyTransitionState();
@@ -1368,122 +1033,46 @@ export class StageTransitionScene extends Phaser.Scene {
 
   private refreshShopVisuals(): void {
     const offers = this.getCurrentOffers();
-    const boughtBoost = this.carryover.hpUpgradesPurchased ?? 0;
-    const skills = this.carryover.unlockedSkills ?? [];
-    const weapons = this.carryover.ownedWeapons ?? ['iron_default'];
-    const eqWeapon = this.carryover.equippedWeaponId ?? 'iron_default';
-
-    // Tab highlights
-    const combatActive = this.activeTab === 'combat';
-    this.combatTabBtn
-      .setFillStyle(combatActive ? 0x3b152c : 0x180c20, 0.96)
-      .setStrokeStyle(combatActive ? 2.5 : 1.5, combatActive ? 0xffd559 : 0x5c3c54);
-    this.combatTabLabel.setColor(combatActive ? '#ffe699' : '#9e8b9c');
-
-    this.supplyTabBtn
-      .setFillStyle(!combatActive ? 0x3b152c : 0x180c20, 0.96)
-      .setStrokeStyle(!combatActive ? 2.5 : 1.5, !combatActive ? 0xffd559 : 0x5c3c54);
-    this.supplyTabLabel.setColor(!combatActive ? '#ffe699' : '#9e8b9c');
+    const combat = this.activeTab === 'combat';
+    const tab = (button: Phaser.GameObjects.Rectangle, label: Phaser.GameObjects.Text, active: boolean) => {
+      button.setFillStyle(active ? 0x7a3038 : 0x201827).setStrokeStyle(active ? 2 : 1, active ? 0xf7c56c : 0x644758);
+      label.setColor(active ? '#fff1bb' : '#cbbac7');
+    };
+    tab(this.combatTabBtn, this.combatTabLabel, combat);
+    tab(this.supplyTabBtn, this.supplyTabLabel, !combat);
 
     this.cardNodes.forEach((node, i) => {
       const offer = offers[i];
-      if (!offer) {
-        node.container.setVisible(false);
-        return;
-      }
-      node.container.setVisible(true);
-
+      node.container.setVisible(!!offer);
+      if (!offer) return;
+      const quote = quoteOffer(this.carryover, offer);
       const focused = this.shopFocusIdx === i;
-      const canAfford = this.carryover.gold >= offer.price;
-      let ownedOrMax = false;
-      let statusLabel = '';
-      let priceLabel = `${offer.price} G`;
-      let priceColor = canAfford ? '#ffe066' : '#ff6b7a';
-      let statusColor = '#9ce6ff';
-
-      const displayTitle = offer.weaponId
-        ? `무기: ${getWeaponDisplayName(offer.weaponId, this.carryover.classId)}`
-        : offer.titleKo;
-
-      applyIconToImage(this, node.icon, offer.iconKey, 31, 0.95);
-      node.iconBg.setStrokeStyle(1.5, offer.tint);
-      const skillColorHex = offer.skillId
-        ? getClassSkill(this.carryover.classId, offer.skillId).primaryHex
-        : undefined;
-      node.titleTxt
-        .setText(displayTitle)
-        .setColor(offer.weaponId ? WEAPON_MAP[offer.weaponId].rarityHex : skillColorHex ?? '#fff1d6');
-      node.descTxt.setText(offer.descKo);
-
-      if (offer.skillId) {
-        ownedOrMax = skills.includes(offer.skillId);
-        const clsName = CLASS_MAP[this.carryover.classId].nameKo;
-        statusLabel = ownedOrMax ? '습득 완료 · 영구 언락' : `${clsName} 전용 비급 (구매 시 영구 해금)`;
-        statusColor = ownedOrMax ? '#7effa8' : skillColorHex ?? '#ffe082';
-        if (ownedOrMax) {
-          priceLabel = 'OWNED';
-          priceColor = '#7effa8';
-        }
-      } else if (offer.weaponId) {
-        const isOwned = weapons.includes(offer.weaponId);
-        const isEquipped = eqWeapon === offer.weaponId;
-        ownedOrMax = isOwned;
-        statusLabel = isEquipped
-          ? '★ 현재 장착 중 (링 메뉴 교체 가능)'
-          : isOwned
-            ? '보유 중 (클릭/Enter로 즉시 장착)'
-            : `등급: ${WEAPON_MAP[offer.weaponId].rarityLabel}`;
-        statusColor = isEquipped ? '#7effa8' : isOwned ? '#9ce6ff' : WEAPON_MAP[offer.weaponId].rarityHex;
-        if (isOwned) {
-          priceLabel = isEquipped ? 'EQUIP' : 'OWNED';
-          priceColor = '#7effa8';
-        }
-      } else if (
-        offer.id === 'potion' ||
-        offer.id === 'holy_water' ||
-        offer.id === 'dagger' ||
-        offer.id === 'magic_scroll'
-      ) {
-        const cur = this.getSlotCount(offer.id);
-        const max = this.getSlotMax(offer.id);
-        ownedOrMax = cur >= max;
-        statusLabel = `보유: ${cur}/${max}${ownedOrMax ? ' (MAX)' : ''}`;
-        statusColor = ownedOrMax ? '#8e7c8c' : '#9ce6ff';
-        if (ownedOrMax) {
-          priceLabel = 'MAX';
-          priceColor = '#7d6c7a';
-        }
-      } else if (offer.id === 'heal_50') {
-        ownedOrMax = this.carryover.hp >= this.carryover.maxHp;
-        statusLabel = ownedOrMax ? 'HP 가득 참' : `현재 HP: ${this.carryover.hp}/${this.carryover.maxHp}`;
-        statusColor = ownedOrMax ? '#8e7c8c' : '#9ce6ff';
-        if (ownedOrMax) {
-          priceLabel = 'MAX';
-          priceColor = '#7d6c7a';
-        }
-      } else {
-        ownedOrMax = boughtBoost >= 2;
-        statusLabel = `강화 횟수: ${boughtBoost}/2${ownedOrMax ? ' (MAX)' : ''}`;
-        statusColor = ownedOrMax ? '#8e7c8c' : '#9ce6ff';
-        if (ownedOrMax) {
-          priceLabel = 'MAX';
-          priceColor = '#7d6c7a';
-        }
+      const affordable = this.carryover.gold >= quote.price;
+      const price = quote.label ?? quote.price.toLocaleString() + ' G';
+      const color = quote.blocked ? '#baa6b6' : quote.label ? '#8ef9bc' : affordable ? '#ffda73' : '#ff8585';
+      const badge = offer.badge ?? (offer.kind === 'skill' ? '직업 비급' : offer.kind === 'weapon' ? '주무기' : '');
+      applyIconToImage(this, node.icon, offer.iconKey, 34, 1);
+      if (node.icon.displayWidth > 35 || node.icon.displayHeight > 35) {
+        node.icon.setScale(35 / Math.max(node.icon.width, node.icon.height));
       }
-
-      node.countTxt.setText(statusLabel).setColor(statusColor);
-      node.priceTxt.setText(priceLabel).setColor(priceColor);
+      node.iconBg.setStrokeStyle(1.4, focused ? 0xffcf6a : 0x815542);
+      node.titleTxt.setText(offer.titleKo).setColor(focused ? '#fff5cd' : '#f1ded3');
+      node.descTxt.setText(offerDetails(this.carryover, offer, quote)).setColor(focused ? '#ffdfbc' : '#c5b6c9');
+      node.descTxt.setScale(Math.min(1, 335 / Math.max(node.descTxt.width, 1)));
+      node.countTxt
+        .setText(quote.partial ? '소량 구매' : quote.label ? '' : badge)
+        .setColor(offer.badge ? '#ffbe6f' : '#a4cedb');
+      node.priceTxt.setText(price).setColor(color);
       node.card
-        .setFillStyle(focused ? 0x31152f : 0x180d21, 0.95)
-        .setStrokeStyle(focused ? 3 : 1.5, focused ? 0xffd559 : 0x5c3c54);
+        .setFillStyle(focused ? 0x562737 : i % 2 ? 0x271928 : 0x1e1523)
+        .setStrokeStyle(focused ? 2 : 1, focused ? 0xffd762 : 0x543444);
+      node.cursor.setVisible(focused);
     });
-
-    const proceedIdx = offers.length;
-    const proceedFocused = this.shopFocusIdx === proceedIdx;
+    const proceedFocused = this.shopFocusIdx === offers.length;
     this.proceedBtn
-      .setFillStyle(proceedFocused ? 0x541b32 : 0x301020, 0.96)
-      .setStrokeStyle(proceedFocused ? 3.5 : 2, proceedFocused ? 0xffe066 : 0xa66e46);
-    this.proceedLabel.setColor(proceedFocused ? '#fff2a8' : '#e6c8a8');
+      .setFillStyle(proceedFocused ? 0x813343 : 0x4a202e)
+      .setStrokeStyle(proceedFocused ? 3 : 1.5, proceedFocused ? 0xffe066 : 0xb57543);
+    this.proceedLabel.setColor(proceedFocused ? '#fff2a8' : '#ffd594');
   }
 
   private refreshBranchVisuals(): void {
@@ -1799,6 +1388,13 @@ export class StageTransitionScene extends Phaser.Scene {
     return {
       sceneKey: this.scene.key,
       mode: this.mode,
+      merchantStage: this.fromStageId,
+      merchant: MERCHANTS[this.fromStageId].name,
+      browsing: this.browsing,
+      tab: this.activeTab,
+      selected: this.shopFocusIdx,
+      charms: this.carryover.charms ?? [],
+      offers: this.getCurrentOffers().map((o) => ({ id: o.id, price: quoteOffer(this.carryover, o).price })),
       coopMode: coopManager.mode,
       mySlot: coopManager.mySlot,
       nextDestination: this.nextDestination,
@@ -1832,6 +1428,7 @@ export class StageTransitionScene extends Phaser.Scene {
       this.toastTimerMs -= dtMs;
       if (this.toastTimerMs <= 0) {
         this.toastText.setVisible(false);
+        this.shopGreeting.setVisible(true);
       }
     }
 
@@ -1855,39 +1452,21 @@ export class StageTransitionScene extends Phaser.Scene {
         this.switchTab('supply');
       }
 
-      const offers = this.getCurrentOffers();
-      const proceedIdx = offers.length;
+      if (this.browsing && (snap.quickSlotPressed === 3 || snap.quickSlotPressed === 4)) {
+        this.browseMerchant(snap.quickSlotPressed === 3 ? -1 : 1);
+        return;
+      }
 
+      const proceedIdx = this.getCurrentOffers().length;
       if (this.navCooldownMs <= 0) {
-        if (snap.moveX !== 0 && this.shopFocusIdx < proceedIdx) {
-          const sibling = this.shopFocusIdx % 2 === 0 ? this.shopFocusIdx + 1 : this.shopFocusIdx - 1;
-          if (sibling < proceedIdx) {
-            this.shopFocusIdx = sibling;
-            soundEngine.playMenuTick();
-            this.refreshShopVisuals();
-            this.navCooldownMs = 165;
-          }
-        } else if (snap.moveY > 0) {
-          if (this.shopFocusIdx === proceedIdx) {
-            this.shopFocusIdx = 0;
-          } else if (this.shopFocusIdx + 2 < proceedIdx) {
-            this.shopFocusIdx += 2;
-          } else {
-            this.shopFocusIdx = proceedIdx;
-          }
+        if (snap.moveY !== 0) {
+          const count = proceedIdx + 1;
+          this.shopFocusIdx = (this.shopFocusIdx + Math.sign(snap.moveY) + count) % count;
           soundEngine.playMenuTick();
           this.refreshShopVisuals();
           this.navCooldownMs = 165;
-        } else if (snap.moveY < 0) {
-          if (this.shopFocusIdx === proceedIdx) {
-            this.shopFocusIdx = Math.max(0, proceedIdx - 1);
-          } else if (this.shopFocusIdx >= 2) {
-            this.shopFocusIdx -= 2;
-          } else {
-            this.shopFocusIdx = proceedIdx;
-          }
-          soundEngine.playMenuTick();
-          this.refreshShopVisuals();
+        } else if (snap.moveX !== 0) {
+          this.switchTab(snap.moveX < 0 ? 'combat' : 'supply');
           this.navCooldownMs = 165;
         }
       }
@@ -1903,7 +1482,11 @@ export class StageTransitionScene extends Phaser.Scene {
       }
     } else {
       if (this.navCooldownMs <= 0) {
-        if (this.nextDestination === 'stage3' || this.nextDestination === 'stage4' || this.nextDestination === 'stage5') {
+        if (
+          this.nextDestination === 'stage3' ||
+          this.nextDestination === 'stage4' ||
+          this.nextDestination === 'stage5'
+        ) {
           if (snap.moveY > 0 && this.branchFocusIdx !== 2) {
             this.branchFocusIdx = 2;
             soundEngine.playMenuTick();

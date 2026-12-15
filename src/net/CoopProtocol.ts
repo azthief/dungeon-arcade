@@ -108,6 +108,7 @@ export interface NetPlayerState {
   eclipseMs: number;
   canFinish: boolean;
   canThrow: boolean;
+  daggerCooldownMs: number;
   holyEmpowered: boolean;
   bloodRageRatio: number;
   whirlwinding: boolean;
@@ -284,6 +285,7 @@ export interface WorldSnapshot {
   enemies: NetEnemyState[];
   spawnWarnings?: import('../systems/WaveDirector').SpawnWarning[];
   boss: NetBossState | null;
+  secondBoss?: NetBossState;
   projectiles: NetProjectileState[];
   firePools: NetZoneState[];
   sanctuaryZones: NetZoneState[];

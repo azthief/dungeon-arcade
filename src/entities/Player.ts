@@ -1,3 +1,4 @@
+import { charmBonuses, type CharmId } from '../data/charms';
 import { FinishWindow } from '../systems/ArcadeCombat';
 import Phaser from 'phaser';
 import { ClassDefinition, SkillId, WeaponId } from '../types/game';
@@ -96,6 +97,19 @@ export class Player extends Fighter {
   public readonly classDef: ClassDefinition;
   public readonly eclipse = new EclipseGauge();
   public readonly finishWindow = new FinishWindow();
+  public daggerCooldownMs = 0;
+  public charms: CharmId[] = [];
+  public bonuses = charmBonuses([]);
+
+  public equipCharms(ids: readonly CharmId[] = []): void {
+    this.charms = [...new Set(ids)];
+    this.bonuses = charmBonuses(this.charms);
+  }
+
+  public get specialCooldownMs(): number {
+    return this.classDef.specialCooldownMs * this.bonuses.specialCooldown;
+  }
+
   public throwCooldown = 0;
   private throwingMs = 0;
   public guarding = false;
@@ -405,7 +419,7 @@ export class Player extends Fighter {
 
   public getSpecialReadyRatio(): number {
     if (this.specialCooldownTimer <= 0) return 1;
-    return Phaser.Math.Clamp(1 - this.specialCooldownTimer / this.classDef.specialCooldownMs, 0, 1);
+    return Phaser.Math.Clamp(1 - this.specialCooldownTimer / this.specialCooldownMs, 0, 1);
   }
 
   public getMegaCrashHpCost(): number {
@@ -620,6 +634,7 @@ export class Player extends Fighter {
     const wasAirborne = this.z > 0;
     this.passiveAuraTime += dtSec;
     this.eclipse.tick(dtMs);
+    this.daggerCooldownMs = Math.max(0, this.daggerCooldownMs - dtMs);
     this.throwCooldown = Math.max(0, this.throwCooldown - dtMs);
     this.finishWindow.tick(dtMs);
 
@@ -1020,7 +1035,7 @@ export class Player extends Fighter {
       if (input.specialCommandDir !== 0) {
         this.facing = input.specialCommandDir;
       }
-      this.specialCooldownTimer = this.classDef.specialCooldownMs;
+      this.specialCooldownTimer = this.specialCooldownMs;
       this.attackTimer = 0;
       this.comboStep = 0;
       this.finishWindow.reset();

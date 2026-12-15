@@ -1,7 +1,8 @@
 import { inStrikeRange, planApproach, type AttackVariant, type SquadMember } from '../systems/EnemyTactics';
 import { drawStrikeCue } from '../graphics/StrikeCue';
 import Phaser from 'phaser';
-import { RegularEnemyType, RingItemId } from '../types/game';
+import { stageEnemy, nextStageAttack, type StageEnemy } from '../systems/StageEnemies';
+import { RegularEnemyType, RingItemId, StageId } from '../types/game';
 import { Fighter } from './Fighter';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
@@ -27,6 +28,8 @@ export class Enemy extends Fighter {
 
   private speed: number;
   private attackDamage: number;
+  private role?: StageEnemy;
+  private roleStep = 0;
   private preferredRangeX: number;
   private attackCooldown = 0;
   private state: 'chase' | 'windup' | 'attack' | 'recover' | 'guard' | 'special_move' = 'chase';
@@ -174,10 +177,24 @@ export class Enemy extends Fighter {
     this.syncHpBar();
   }
 
-  public enterFormation(targetX: number): void {
+  public enterFormation(targetX: number, stage?: StageId): void {
+    this.role = stageEnemy(stage, this.enemyType);
+    if (this.role) {
+      this.motionTrailTint = this.role.color;
+      // Catacomb ghouls can sidestep into their first attack.
+      if (this.enemyType === 'ghoul') this.specialCooldown = 950;
+    }
     this.facing = this.x < targetX ? 1 : -1;
     this.attackCooldown = Math.max(650, this.attackCooldown);
     this.syncVisuals();
+  }
+
+  public get formationColor(): number | undefined {
+    return this.role?.color;
+  }
+
+  private nextStageMove(distance: number) {
+    return this.role && nextStageAttack(this.role, this.roleStep++, distance);
   }
 
   public isPhased(): boolean {
@@ -524,19 +541,15 @@ export class Enemy extends Fighter {
         this.vz = 0;
         this.playAnim('guard');
         this.motionAction = 'windup';
-        if (this.attackVariant === 'sonic') {
-          this.telegraphGfx.lineStyle(2.5, 0xff4278, 0.85);
-          this.telegraphGfx.strokeEllipse(this.x, this.groundY, 150, 68);
+      } else if (
+        this.enemyType === 'hellhound' ||
+        (this.enemyType === 'crimson_knight' && this.attackVariant === 'heavy_slam')
+      ) {
+        // Brace in the guard pose until the lunge or heavy swing actually starts.
+        if (this.currentAnimSuffix !== 'guard') {
+          this.playAnim('guard');
+          this.setMotionAction('windup', Math.max(120, this.stateTimer));
         }
-      } else if (this.enemyType === 'hellhound') {
-        // Coiled crouch telegraph
-        this.playAnim('guard');
-        this.motionAction = 'windup';
-      } else if (this.enemyType === 'crimson_knight' && this.attackVariant === 'heavy_slam') {
-        this.telegraphGfx.fillStyle(0xff5224, 0.22);
-        this.telegraphGfx.fillRect(this.x + this.facing * 20 - (this.facing < 0 ? 130 : 0), this.groundY - 22, 130, 44);
-        this.telegraphGfx.lineStyle(2, 0xffd066, 0.88);
-        this.telegraphGfx.strokeRect(this.x + this.facing * 20 - (this.facing < 0 ? 130 : 0), this.groundY - 22, 130, 44);
       }
       const flashTint =
         this.enemyType === 'ghoul'
@@ -657,7 +670,7 @@ export class Enemy extends Fighter {
           this.vz = 0;
           const p = Phaser.Math.Clamp(1 - this.stateTimer / 340, 0, 1);
           this.telegraphGfx.lineStyle(3.5, 0xff4278, 0.9 * (1 - p));
-          this.telegraphGfx.strokeEllipse(this.x, this.groundY, 50 + p * 125, 22 + p * 54);
+          this.telegraphGfx.strokeEllipse(this.x, this.groundY - this.z - 20, 50 + p * 125, 22 + p * 54);
           if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
             this.attackFired = true;
             soundEngine.playTrapTrigger();
@@ -699,9 +712,11 @@ export class Enemy extends Fighter {
           if (!this.attackFired && this.stateTimer <= 170) {
             this.attackFired = true;
             if (this.callbacks.onEnemyFireMagmaWeb) {
-              // Fires twin angled magma webs to restrict player lanes!
-              this.callbacks.onEnemyFireMagmaWeb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, -42);
-              this.callbacks.onEnemyFireMagmaWeb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, 42);
+              // Foundry spiders alternate a wide fan with a narrow split.
+              const move = this.nextStageMove(absX);
+              const spread = move === 'wide_web' ? 68 : move === 'narrow_web' ? 24 : 42;
+              this.callbacks.onEnemyFireMagmaWeb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, -spread);
+              this.callbacks.onEnemyFireMagmaWeb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, spread);
             } else {
               this.callbacks.onEnemyFireOrb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage);
             }
@@ -743,9 +758,13 @@ export class Enemy extends Fighter {
             if (this.attackVariant === 'curse' && this.callbacks.onEnemyCastCurse) {
               this.callbacks.onEnemyCastCurse(player.x, player.groundY, Math.round(this.attackDamage * 1.15));
             } else {
-              // Cultist fires dual-angled shadow orbs!
-              this.callbacks.onEnemyFireOrb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, -36);
-              this.callbacks.onEnemyFireOrb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, 36);
+              // Throne acolytes fire a single, straight soul orb between curses.
+              if (this.role) {
+                this.callbacks.onEnemyFireOrb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, 0, 'soul_orb');
+              } else {
+                this.callbacks.onEnemyFireOrb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, -36);
+                this.callbacks.onEnemyFireOrb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, 36);
+              }
             }
           } else if (this.enemyType === 'crimson_knight' && this.attackVariant === 'heavy_slam') {
             soundEngine.playBossSlam();
@@ -849,7 +868,9 @@ export class Enemy extends Fighter {
           this.vy = Math.abs(targetDy) > 10 ? Math.sign(targetDy) * this.speed * 0.72 : 0;
 
           if (absX <= this.preferredRangeX + 45 && absX >= 110 && absY <= 26 && canShoot) {
-            this.attackVariant = Math.random() < 0.42 ? 'curse' : 'ranged';
+            const cast = this.nextStageMove(absX);
+            const curse = cast ? cast === 'curse' : Math.random() < 0.42;
+            this.attackVariant = curse ? 'curse' : 'ranged';
             this.state = 'windup';
             this.stateTimer = 420;
             this.playAnim('magic');
@@ -896,7 +917,9 @@ export class Enemy extends Fighter {
         this.vy = Math.abs(moveDy) > 10 ? Math.sign(moveDy) * this.speed * 0.65 : 0;
 
         if (absX <= 149 && absY <= 42 && canMelee) {
-          this.attackVariant = absX < 95 && Math.random() < 0.55 ? 'sonic' : 'melee';
+          const swoop = this.nextStageMove(absX);
+          const screech = swoop ? swoop === 'sonic' : absX < 95 && Math.random() < 0.55;
+          this.attackVariant = screech ? 'sonic' : 'melee';
           this.state = 'windup';
           this.stateTimer = 390;
           this.playAnim('guard');
@@ -967,16 +990,18 @@ export class Enemy extends Fighter {
 
           if (canMelee && absX <= attackRangeCheck && absY <= 28 && (!plan.flank || absX < 54)) {
             this.attackVariant = 'melee';
-            if ((this.enemyType === 'crimson_knight' || this.enemyType === 'mirror_knight') && Math.random() < 0.45) {
+            const move = this.nextStageMove(absX);
+            const knight = this.enemyType === 'crimson_knight' || this.enemyType === 'mirror_knight';
+            const guard = move ? move === 'guard' :
+              (knight || this.enemyType === 'skeleton') && Math.random() < (knight ? 0.45 : 0.25);
+            if (guard) {
               this.state = 'guard';
-              this.stateTimer = 540;
-              this.playAnim('guard');
-            } else if (this.enemyType === 'skeleton' && Math.random() < 0.25) {
-              this.state = 'guard';
-              this.stateTimer = 420;
+              this.stateTimer = knight ? 540 : 420;
               this.playAnim('guard');
             } else {
-              if (this.enemyType === 'crimson_knight') {
+              if (move === 'melee' || move === 'combo2' || move === 'heavy_slam') {
+                this.attackVariant = move;
+              } else if (this.enemyType === 'crimson_knight') {
                 this.attackVariant = Math.random() < 0.48 ? 'heavy_slam' : 'melee';
               } else if (this.enemyType === 'skeleton' || this.enemyType === 'ghoul' || this.enemyType === 'wraith') {
                 this.attackVariant = Math.random() < 0.52 ? 'combo2' : 'melee';

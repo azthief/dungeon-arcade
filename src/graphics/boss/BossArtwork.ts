@@ -111,9 +111,7 @@ export class BossArtwork {
       .setAlpha(alpha);
     const ground = this.ground.clear().setPosition(x, actor.groundY).setAlpha(alpha);
     if (hidden) return;
-    if ('tongue' in p && p.phase === 2) {
-      ground.lineStyle(2.5, 0xff426e, 0.55 + 0.26 * Math.sin(p.t * 7)).strokeEllipse(0, 0, 122, 42);
-    } else if (p.kind === 'arachne' && p.state.startsWith('dive_')) {
+    if (p.kind === 'arachne' && p.state.startsWith('dive_')) {
       ground.lineStyle(3, 0xaa1734, 0.85).lineBetween(0, -actor.groundY, 0, -actor.z - 70);
       ground.lineStyle(1, 0xffd2ae, 0.78).lineBetween(1, -actor.groundY, 1, -actor.z - 70);
     } else if (p.kind === 'ignis') {
@@ -124,8 +122,7 @@ export class BossArtwork {
     this.body.draw(frame, p.flash && !giant, (d) => paintBoss(d, p));
   }
 
-  // Keep warning marks on the floor, behind fighters, with both moving
-  // hands on the foreground layer at their independent collision positions.
+  // Natural shadows follow the hands. The tell is on the moving knuckles.
   private drawHand(
     p: Extract<BossPose, { kind: 'ignis' }>,
     h: FistPose,
@@ -136,15 +133,6 @@ export class BossArtwork {
   ): void {
     const g = this.ground!;
     const cy = h.y - h.height - 26;
-    if (h.state === 'windup') {
-      const scale = 1.25 - h.windup * 0.25;
-      g.fillStyle(0xff4218, 0.22 + 0.34 * h.windup).fillEllipse(h.targetX, h.targetY, 128, 62);
-      g.lineStyle(3, 0xffd066, 0.92).strokeEllipse(h.targetX, h.targetY, 128 * scale, 62 * scale);
-    } else if (h.state === 'sweep_windup') {
-      const width = -140 - p.leftEdge;
-      g.fillStyle(0xff4818, 0.22 + 0.08 * Math.sin(p.t * 9)).fillRect(p.leftEdge, h.targetY - 26, width, 52);
-      g.lineStyle(2.5, 0xffd066, 0.9).strokeRect(p.leftEdge, h.targetY - 26, width, 52);
-    }
     g.fillStyle(0x09041a, 0.48).fillEllipse(h.x, h.y + 3, 85, 23);
     if (h.state !== 'broken') {
       const startY = i ? -120 : -165;
@@ -168,7 +156,8 @@ export class BossArtwork {
       .setDepth(490)
       .setPosition(Math.round(x + h.x), Math.round(y + cy))
       .setAlpha(alpha);
-    hand.draw([h.state, h.hp, h.flash, p.phase].join('/'), h.flash, (d) => fist(d, h, p.phase === 2));
+    const heat = Math.floor(20 * h.windup);
+    hand.draw([h.state, h.hp, h.flash, p.phase, heat].join('/'), h.flash, (d) => fist(d, h, p.phase === 2));
   }
 
   destroy(): void {

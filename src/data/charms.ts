@@ -1,0 +1,65 @@
+import type { StageId } from '../types/game';
+
+export type CharmId = Exclude<StageId, 'stage5'>;
+export interface Charm {
+  nameKo: string;
+  descKo: string;
+  price: number;
+  iconKey: string;
+  gem: string;
+  symbol: string;
+}
+
+// One keepsake per merchant. Owned charms work together for the rest of this run.
+export const CHARMS: Record<CharmId, Charm> = {
+  stage1: {
+    nameKo: '여우꼬리 매듭',
+    descKo: '절명타 입력 시간이 0.1초 늘어납니다.',
+    price: 170,
+    iconKey: 'charm_stage1',
+    gem: '#ff9042',
+    symbol: 'M10 3L6 0L2 3Q1 -4 7 -9Q0 -10 -5 -5Q-12 2 -5 7Q5 13 10 3Z',
+  },
+  stage2a: {
+    nameKo: '까마귀 심장',
+    descKo: '물약 한 병으로 최대 HP의 65%를 회복합니다.',
+    price: 225,
+    iconKey: 'charm_stage2a',
+    gem: '#32efcf',
+    symbol: 'M0 10L-9 0C-13 -8 -5 -12 0 -6C5 -12 13 -8 9 0Z',
+  },
+  stage2b: {
+    nameKo: '달빛 책갈피',
+    descKo: '직업 특수기의 재사용 시간이 20% 줄어듭니다.',
+    price: 260,
+    iconKey: 'charm_stage2b',
+    gem: '#df90ff',
+    symbol: 'M5 -10A10 10 0 1 0 10 5Q-5 5 5 -10Z',
+  },
+  stage3: {
+    nameKo: '화로의 장갑',
+    descKo: '던지기와 충돌 피해가 35% 증가합니다.',
+    price: 280,
+    iconKey: 'charm_stage3',
+    gem: '#ff5245',
+    symbol: 'M-5 9Q-11 4 -7 -5L-4 0L1 -12L5 -2L8 -5Q12 5 5 9L1 3L0 -1Z',
+  },
+  stage4: {
+    nameKo: '새벽별 목걸이',
+    descKo: '약한 근접 공격으로 일식을 반 칸씩 충전합니다.',
+    price: 420,
+    iconKey: 'charm_stage4',
+    gem: '#64bdff',
+    symbol: 'M0 -12L3 -3L11 0L3 3L0 12L-3 3L-11 0L-3 -3Z',
+  },
+};
+
+export function charmBonuses(ids: readonly CharmId[]) {
+  return {
+    finishBonusMs: ids.includes('stage1') ? 100 : 0,
+    potionRatio: ids.includes('stage2a') ? 0.65 : 0.45,
+    specialCooldown: ids.includes('stage2b') ? 0.8 : 1,
+    throwDamage: ids.includes('stage3') ? 1.35 : 1,
+    lightCharge: ids.includes('stage4') ? ('heavy' as const) : ('light' as const),
+  };
+}

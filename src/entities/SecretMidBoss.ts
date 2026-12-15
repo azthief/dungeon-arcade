@@ -61,9 +61,9 @@ const MID_BOSS_BY_STAGE: Record<StageId, MidBossProfile> = {
     archetype: 'gargoyle',
     nameKo: '진홍의 가고일 처형자',
     nameEn: 'CRIMSON GARGOYLE EXECUTIONER',
-    bannerKo: 'MID-BOSS — 석상이 깨어났다! 진홍의 가고일 출현!',
-    maxHp: 355,
-    score: 2900,
+    bannerKo: '쌍둥이 가고일  ◆  석상에 금이 가면 물러나세요!',
+    maxHp: 225,
+    score: 1800,
     undead: false,
     flying: true,
     primaryColor: 0x524656,
@@ -132,6 +132,7 @@ type MidBossAction =
   | 'chest_hop'
   // Gargoyle (Stage 2B)
   | 'stone_guard'
+  | 'stone_break'
   | 'sky_dive_rise'
   | 'sky_dive'
   | 'blood_cross'
@@ -189,17 +190,18 @@ export class SecretMidBoss extends BossBase {
   private telegraphGfx: Phaser.GameObjects.Graphics;
   private callbacks: BossCallbacks;
 
-  constructor(scene: Phaser.Scene, stageId: StageId, x: number, groundY: number, callbacks: BossCallbacks) {
+  constructor(scene: Phaser.Scene, stageId: StageId, x: number, groundY: number, callbacks: BossCallbacks,
+    public readonly azure = false) {
     const prof = MID_BOSS_BY_STAGE[stageId] ?? MID_BOSS_BY_STAGE.stage1;
     super(scene, 'enemy_malakor', x, groundY, prof.maxHp, 1.85);
     this.profile = prof;
     this.archetype = prof.archetype;
-    this.displayNameKo = prof.nameKo;
-    this.displayNameEn = prof.nameEn;
+    this.displayNameKo = azure ? '창공의 가고일 감시자' : prof.nameKo;
+    this.displayNameEn = azure ? 'AZURE GARGOYLE SENTINEL' : prof.nameEn;
     this.introBannerKo = prof.bannerKo;
-    this.phase2BannerKo = `${prof.nameKo} — 광폭화!`;
-    this.hudBarColorPhase1 = prof.primaryColor === 0x5c3626 ? 0x38b8d9 : prof.accentColor;
-    this.hudBarColorPhase2 = 0xff2b4e;
+    this.phase2BannerKo = `${this.displayNameKo} — 광폭화!`;
+    this.hudBarColorPhase1 = azure ? 0x3ebae7 : prof.primaryColor === 0x5c3626 ? 0x38b8d9 : prof.accentColor;
+    this.hudBarColorPhase2 = azure ? 0x897bff : 0xff2b4e;
     this.hudBorderColor = prof.borderColor;
     this.scoreValue = prof.score;
     this.isUndead = prof.undead;
@@ -208,7 +210,13 @@ export class SecretMidBoss extends BossBase {
 
     this.sprite.setVisible(false);
     this.telegraphGfx = scene.add.graphics().setDepth(310);
-    soundEngine.playBossRoar();
+    if (this.archetype === 'gargoyle') {
+      this.state = 'stone_guard';
+      // Let the first statue finish its opening attack before the second breaks free.
+      this.stateTimer = azure ? 6150 : 2850;
+      this.patternIndex = 1;
+    }
+    if (!azure) soundEngine.playBossRoar();
   }
 
   public getCurrentPatternName(): string {
@@ -223,11 +231,16 @@ export class SecretMidBoss extends BossBase {
     return !this.alive || this.state === 'intro' || this.state === 'abyss_blink_fade' || this.state === 'sky_dive_rise' || this.state === 'storm_swoop_rise';
   }
 
+  public override applyStun(durationMs: number): boolean {
+    if (this.state === 'stone_guard' || this.state === 'stone_break') return false;
+    return super.applyStun(durationMs);
+  }
+
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number): boolean {
     if (this.isInvulnerable()) return false;
     const prevHp = this.hp;
     // Gargoyle's Stone Guard petrification reduces incoming damage by 75%!
-    const dmg = this.state === 'stone_guard' ? Math.max(2, Math.round(amount * 0.25)) : amount;
+    const dmg = this.state === 'stone_guard' ? Math.max(1, Math.round(amount * 0.25)) : amount;
     if (this.state === 'stone_guard') {
       soundEngine.playGuard(false);
     }
@@ -308,9 +321,11 @@ export class SecretMidBoss extends BossBase {
       case 'stalk': {
         this.facing = dx >= 0 ? 1 : -1;
         const mult = this.phase === 2 ? 1.22 : 1.0;
-        const pref = this.archetype === 'mimic' ? 185 : this.archetype === 'minotaur' ? 115 : 155;
+        const pref = this.archetype === 'mimic' ? 185 : this.archetype === 'minotaur' ? 115
+          : this.archetype === 'gargoyle' ? (this.azure ? 198 : 108) : 155;
         this.vx = Math.abs(dx) > pref ? Math.sign(dx) * this.profile.speedX * mult : 0;
-        this.vy = Math.abs(dy) > 14 ? Math.sign(dy) * this.profile.speedX * 0.72 * mult : 0;
+        const laneOffset = this.archetype === 'gargoyle' ? (this.azure ? 30 : -30) : 0;
+        this.vy = Math.abs(dy + laneOffset) > 14 ? Math.sign(dy + laneOffset) * this.profile.speedX * 0.72 * mult : 0;
         this.attackCooldown -= dtMs;
         if (this.attackCooldown <= 0) {
           this.chooseNextUniquePattern(player, minX, maxX);
@@ -323,12 +338,6 @@ export class SecretMidBoss extends BossBase {
         this.vx = 0;
         this.vy = 0;
         this.facing = this.chargeDir;
-        const rx = this.chargeDir > 0 ? this.x : minX;
-        const rw = this.chargeDir > 0 ? maxX - this.x : this.x - minX;
-        this.telegraphGfx.fillStyle(0xffb84d, 0.22 * pulse);
-        this.telegraphGfx.fillRect(rx, this.groundY - 26, Math.max(120, rw), 52);
-        this.telegraphGfx.lineStyle(2.5, 0xffe46b, 0.9 * pulse);
-        this.telegraphGfx.strokeRect(rx, this.groundY - 26, Math.max(120, rw), 52);
         if (this.stateTimer <= 0) {
           this.state = 'bull_charge';
           this.stateTimer = 1100;
@@ -366,8 +375,6 @@ export class SecretMidBoss extends BossBase {
         // Spinning 360° Greataxe Whirlwind slowly tracking the player!
         this.vx = Math.sign(dx) * (this.phase === 2 ? 125 : 95);
         this.vy = Math.abs(dy) > 10 ? Math.sign(dy) * 75 : 0;
-        this.telegraphGfx.lineStyle(3, 0xffb84d, 0.78);
-        this.telegraphGfx.strokeEllipse(this.x, this.groundY, 168, 68);
         this.subTimerMs -= dtMs;
         if (this.subTimerMs <= 0) {
           this.subTimerMs = 310;
@@ -384,8 +391,6 @@ export class SecretMidBoss extends BossBase {
       case 'earth_cleave_windup': {
         this.vx = 0;
         this.vy = 0;
-        this.telegraphGfx.fillStyle(0xff7a24, 0.25 * pulse);
-        this.telegraphGfx.fillEllipse(this.x + this.facing * 52, this.groundY, 146, 56);
         if (this.stateTimer <= 0) {
           this.state = 'earth_cleave';
           this.stateTimer = 340;
@@ -415,11 +420,6 @@ export class SecretMidBoss extends BossBase {
         this.vx = 0;
         this.vy = 0;
         this.facing = dx >= 0 ? 1 : -1;
-        const rx = this.facing > 0 ? this.x + 24 : this.x - 270;
-        this.telegraphGfx.fillStyle(0xe62e6e, 0.22 * pulse);
-        this.telegraphGfx.fillRect(rx, this.groundY - 22, 246, 44);
-        this.telegraphGfx.lineStyle(2, 0xff8fb0, 0.9 * pulse);
-        this.telegraphGfx.strokeRect(rx, this.groundY - 22, 246, 44);
         if (this.stateTimer <= 0) {
           this.state = 'tongue_lash';
           this.stateTimer = 420;
@@ -489,20 +489,25 @@ export class SecretMidBoss extends BossBase {
 
       // ==================== STAGE 2B: CRIMSON GARGOYLE ====================
       case 'stone_guard': {
-        // Petrifies into stone armor (75% dmg reduction), then erupts 360° stone shockwave!
-        this.vx = 0;
-        this.vy = 0;
+        this.vx = this.vy = 0;
         this.z = Math.max(0, this.z - 220 * dtSec);
-        this.telegraphGfx.lineStyle(3, 0xb8c4d4, 0.85 * pulse);
-        this.telegraphGfx.strokeEllipse(this.x, this.groundY, 178, 72);
+        if (this.stateTimer <= 0) {
+          // The statue cracks before its attack. Armor is already gone during this opening.
+          this.state = 'stone_break';
+          this.stateTimer = 620;
+          this.facing = dx >= 0 ? 1 : -1;
+          soundEngine.playTrapTelegraph();
+          this.callbacks.onFloatingText?.(this.x, this.groundY - 128, '균열!', this.azure ? '#8feeff' : '#ff8aa0');
+        }
+        break;
+      }
+      case 'stone_break': {
         if (this.stateTimer <= 0) {
           soundEngine.playBossSlam();
-          this.callbacks.onCameraShake(240, 0.011);
-          this.callbacks.onFloatingText?.(this.x, this.groundY - 115, '석화 해제 충격파!', '#ff8aa0');
-          if (player.alive && Math.abs(player.x - this.x) <= 104 && Math.abs(player.groundY - this.groundY) <= 48 && player.z < 52) {
-            this.callbacks.onBossMeleeHit(20, 280, 210);
-          }
-          this.enterRecover(580);
+          this.callbacks.onCameraShake(170, 0.008);
+          this.callbacks.onBossMeleeHit(16, 240, 180);
+          // Counterattack as the stone shell opens. Each twin starts with a different move.
+          this.chooseNextUniquePattern(player, minX, maxX);
         }
         break;
       }
@@ -512,10 +517,6 @@ export class SecretMidBoss extends BossBase {
         this.vy = 0;
         this.targetX = Phaser.Math.Clamp(player.x, minX + 70, maxX - 70);
         this.targetY = Phaser.Math.Clamp(player.groundY, 350, 462);
-        this.telegraphGfx.fillStyle(0xff2e63, 0.25 * pulse);
-        this.telegraphGfx.fillEllipse(this.targetX, this.targetY, 152, 62);
-        this.telegraphGfx.lineStyle(2.5, 0xffe066, 0.9 * pulse);
-        this.telegraphGfx.strokeEllipse(this.targetX, this.targetY, 152, 62);
         if (this.stateTimer <= 0) {
           this.state = 'sky_dive';
           this.stateTimer = 420;
@@ -532,9 +533,7 @@ export class SecretMidBoss extends BossBase {
           this.hitTriggered = true;
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(220, 0.011);
-          if (player.alive && Math.abs(player.x - this.x) <= 88 && Math.abs(player.groundY - this.groundY) <= 44 && player.z < 48) {
-            this.callbacks.onBossMeleeHit(21, 260, 200);
-          }
+          this.callbacks.onBossMeleeHit(19, 260, 200);
         }
         if (this.stateTimer <= 0) this.enterRecover(620);
         break;
@@ -645,10 +644,6 @@ export class SecretMidBoss extends BossBase {
         this.x += (edgeX - this.x) * Math.min(1, dtSec * 6.5);
         this.groundY += (this.targetY - this.groundY) * Math.min(1, dtSec * 6.5);
         this.facing = this.chargeDir;
-        this.telegraphGfx.fillStyle(0x46d8ff, 0.24 * pulse);
-        this.telegraphGfx.fillRect(minX + 20, this.targetY - 28, maxX - minX - 40, 56);
-        this.telegraphGfx.lineStyle(2.5, 0xffe46b, 0.9 * pulse);
-        this.telegraphGfx.strokeRect(minX + 20, this.targetY - 28, maxX - minX - 40, 56);
         if (this.stateTimer <= 0) {
           this.state = 'storm_swoop';
           this.stateTimer = 980;
@@ -693,10 +688,6 @@ export class SecretMidBoss extends BossBase {
       case 'lion_roar_windup': {
         this.vx = 0;
         this.vy = 0;
-        this.telegraphGfx.fillStyle(0xff2b55, 0.25 * pulse);
-        this.telegraphGfx.fillEllipse(this.x, this.groundY, 210, 88);
-        this.telegraphGfx.lineStyle(2.5, 0xffe066, 0.9 * pulse);
-        this.telegraphGfx.strokeEllipse(this.x, this.groundY, 210, 88);
         if (this.stateTimer <= 0) {
           this.state = 'lion_roar';
           this.stateTimer = 340;
@@ -781,7 +772,7 @@ export class SecretMidBoss extends BossBase {
       this.state !== 'sky_dive' &&
       this.state !== 'storm_swoop_rise' &&
       this.state !== 'storm_swoop' &&
-      this.state !== 'stone_guard';
+      this.state !== 'stone_guard' && this.state !== 'stone_break';
     if (useFlyingHover) {
       const savedZ = this.z;
       this.vz = 0;
@@ -843,16 +834,17 @@ export class SecretMidBoss extends BossBase {
     } else if (this.archetype === 'gargoyle') {
       if (pat === 0) {
         this.state = 'stone_guard';
-        this.stateTimer = 1150;
+        this.stateTimer = 3000;
         soundEngine.playGuard(true);
         this.callbacks.onFloatingText?.(this.x, this.groundY - 118, '석화 방어 태세!', '#c8d6e5');
-      } else if (pat === 1) {
+      } else if (pat === (this.azure ? 2 : 1)) {
         this.state = 'sky_dive_rise';
         this.stateTimer = 680;
         soundEngine.playJump();
       } else {
         this.state = 'blood_cross';
-        this.stateTimer = 680;
+        this.subTimerMs = 310;
+        this.stateTimer = 860;
       }
     } else if (this.archetype === 'cerberus') {
       if (pat === 0) {
@@ -905,7 +897,7 @@ export class SecretMidBoss extends BossBase {
   public override getArtPose(): BossPose {
     return {
       kind: this.archetype, t: this.animTime, state: this.state, phase: this.phase,
-      flash: this.flashMs > 0, tongue: this.tongueExtend,
+      flash: this.flashMs > 0, tongue: this.tongueExtend, azure: this.azure || undefined,
       moving: Math.abs(this.vx) + Math.abs(this.vy) > 5,
     };
   }

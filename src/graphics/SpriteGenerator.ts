@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { ClassId, EnemyType } from '../types/game';
+import { generateCharmIcons } from './CharmIcons';
 import { PixelCanvas } from './PixelRenderer';
 import { lootTextures, treasureSheet } from './StageTreasure';
 
@@ -1415,6 +1416,7 @@ export function generateAllSprites(scene: Phaser.Scene): void {
 
   // 4. Props, Pickups, Projectiles, Ring Icons, Merchant NPC & Backgrounds
   generatePropsAndPickups(scene);
+  generateCharmIcons(scene);
   generateProjectilesAndFX(scene);
   generateMerchantSprite(scene);
   generateCathedralBackgrounds(scene);

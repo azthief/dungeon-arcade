@@ -210,6 +210,7 @@ export class GuestWorldRenderer {
   private players = new Map<number, GuestPlayerPuppet>();
   private enemies = new Map<number, GuestEnemyPuppet>();
   private boss: GuestBossPuppet | null = null;
+  private secondBoss: GuestBossPuppet | null = null;
   private projectiles = new Map<number, GuestProjPuppet>();
   private pickups = new Map<number, GuestPickupPuppet>();
   private firePools = new Map<number, Phaser.GameObjects.Graphics>();
@@ -226,7 +227,8 @@ export class GuestWorldRenderer {
   public applySnapshot(snap: WorldSnapshot, mySlot: number): void {
     this.syncPlayers(snap.players, mySlot);
     this.syncEnemies(snap.enemies);
-    this.syncBoss(snap.boss);
+    this.boss = this.syncBoss(this.boss, snap.boss);
+    this.secondBoss = this.syncBoss(this.secondBoss, snap.secondBoss ?? null);
     this.syncProjectiles(snap.projectiles);
     this.syncPickups(snap.pickups);
     this.syncZones(snap.firePools, this.firePools, false);
@@ -638,8 +640,8 @@ export class GuestWorldRenderer {
       e.hpFill.setPosition(bx - e.barFillW / 2, by).setDepth(e.groundY + 32);
     }
 
-    if (this.boss) {
-      const b = this.boss;
+    for (const b of [this.boss, this.secondBoss]) {
+      if (!b) continue;
       const prevZ = b.z;
       if (Math.hypot(b.targetX - b.x, b.targetGroundY - b.groundY) > 220) {
         b.x = b.targetX;
@@ -990,29 +992,28 @@ export class GuestWorldRenderer {
     }
   }
 
-  private syncBoss(bs: NetBossState | null): void {
-    if (!bs || !bs.alive) {
-      if (this.boss) {
-        this.boss.artwork.destroy();
-        this.boss.sprite.destroy();
-        this.boss.shadow.destroy();
-        this.boss = null;
-      }
-      return;
+  private destroyBoss(puppet: GuestBossPuppet | null): void {
+    if (!puppet) return;
+    puppet.artwork.destroy();
+    puppet.sprite.destroy();
+    puppet.shadow.destroy();
+  }
+
+  private syncBoss(puppet: GuestBossPuppet | null, bs: NetBossState | null): GuestBossPuppet | null {
+    if (!bs?.alive) {
+      this.destroyBoss(puppet);
+      return null;
     }
     const resolvedBoss = resolveFighterSprite(this.scene, `enemy_${bs.type}`);
-    if (!this.boss || this.boss.type !== bs.type) {
-      if (this.boss) {
-        this.boss.artwork.destroy();
-        this.boss.sprite.destroy();
-        this.boss.shadow.destroy();
-      }
+    const switchedTwin = bs.art?.kind === 'gargoyle' && puppet?.art?.kind === 'gargoyle' && bs.art.azure !== puppet.art.azure;
+    if (!puppet || puppet.type !== bs.type || switchedTwin) {
+      this.destroyBoss(puppet);
       const shadow = this.scene.add.image(bs.x, bs.groundY, 'fx_shadow').setScale(1.55).setAlpha(0.78);
       const sprite = this.scene.add
         .sprite(bs.x, bs.groundY - bs.z, resolvedBoss.textureKey, 0)
         .setOrigin(resolvedBoss.originX, resolvedBoss.originY)
         .setScale(resolvedBoss.scale);
-      this.boss = {
+      puppet = {
         type: bs.type,
         artwork: new BossArtwork(this.scene),
         sprite,
@@ -1039,36 +1040,37 @@ export class GuestWorldRenderer {
       };
     }
 
-    this.boss.art = bs.art;
-    this.boss.sprite.setVisible(usesBossSprite(bs.art));
-    this.boss.shadow.setVisible(bs.art?.kind !== 'ignis');
-    this.boss.targetX = bs.x;
-    this.boss.targetGroundY = bs.groundY;
-    this.boss.targetZ = bs.z;
-    this.boss.facing = bs.facing;
-    this.boss.animSuffix = bs.animState ?? this.extractAnimSuffix(bs.animKey);
-    const nextBossMotion = this.resolveMotionAction(this.boss.animSuffix, bs.motion);
+    puppet.art = bs.art;
+    puppet.sprite.setVisible(usesBossSprite(bs.art));
+    puppet.shadow.setVisible(bs.art?.kind !== 'ignis');
+    puppet.targetX = bs.x;
+    puppet.targetGroundY = bs.groundY;
+    puppet.targetZ = bs.z;
+    puppet.facing = bs.facing;
+    puppet.animSuffix = bs.animState ?? this.extractAnimSuffix(bs.animKey);
+    const nextBossMotion = this.resolveMotionAction(puppet.animSuffix, bs.motion);
     if (
-      nextBossMotion !== this.boss.motionAction ||
-      (bs.motionProg !== undefined && bs.motionProg < this.boss.motionProg - 0.15)
+      nextBossMotion !== puppet.motionAction ||
+      (bs.motionProg !== undefined && bs.motionProg < puppet.motionProg - 0.15)
     ) {
-      this.boss.motionProg = bs.motionProg ?? 0;
+      puppet.motionProg = bs.motionProg ?? 0;
     } else if (bs.motionProg !== undefined) {
-      this.boss.motionProg = bs.motionProg;
+      puppet.motionProg = bs.motionProg;
     }
-    this.boss.motionAction = nextBossMotion;
-    if (!this.boss.isSingleFrame) {
-      const bossAnim = this.resolveRemoteAnimKey(this.boss.sprite.texture.key, bs.animKey, bs.animState);
+    puppet.motionAction = nextBossMotion;
+    if (!puppet.isSingleFrame) {
+      const bossAnim = this.resolveRemoteAnimKey(puppet.sprite.texture.key, bs.animKey, bs.animState);
       if (bossAnim && this.scene.anims.exists(bossAnim)) {
-        if (this.boss.sprite.anims.currentAnim?.key !== bossAnim) {
-          this.boss.sprite.play(bossAnim, true);
+        if (puppet.sprite.anims.currentAnim?.key !== bossAnim) {
+          puppet.sprite.play(bossAnim, true);
         }
       }
     }
-    if (bs.hitFlash) this.boss.sprite.setTintFill(0xffffff);
-    else if (bs.stun) this.boss.sprite.setTint(0xffe680);
-    else this.boss.sprite.clearTint();
-    this.boss.sprite.setAlpha(bs.invuln ? 0.6 : 1);
+    if (bs.hitFlash) puppet.sprite.setTintFill(0xffffff);
+    else if (bs.stun) puppet.sprite.setTint(0xffe680);
+    else puppet.sprite.clearTint();
+    puppet.sprite.setAlpha(bs.invuln ? 0.6 : 1);
+    return puppet;
   }
 
   private syncProjectiles(list: NetProjectileState[]): void {
@@ -1325,12 +1327,9 @@ export class GuestWorldRenderer {
       e.hpTrail.destroy();
       e.hpFill.destroy();
     }
-    if (this.boss) {
-      this.boss.artwork.destroy();
-      this.boss.sprite.destroy();
-      this.boss.shadow.destroy();
-      this.boss = null;
-    }
+    this.destroyBoss(this.boss);
+    this.destroyBoss(this.secondBoss);
+    this.boss = this.secondBoss = null;
     for (const pr of this.projectiles.values()) {
       pr.sprite.destroy();
       pr.shadow.destroy();

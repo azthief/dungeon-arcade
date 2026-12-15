@@ -1,12 +1,14 @@
 import { ClassDefinition, RingSlotState } from '../types/game';
 
-export function createInitialRingSlots(classDef: ClassDefinition): RingSlotState[] {
+export const DAGGER_COOLDOWN_MS = 1200;
+
+export function createInitialRingSlots(classDef: ClassDefinition, potionRatio = 0.45): RingSlotState[] {
   return [
     {
       id: 'dagger',
       nameKo: '투척 단검',
       nameEn: 'Throwing Dagger',
-      shortDescKo: '직선 고속 투척 (원거리 견제)',
+      shortDescKo: `고속 투척 · 재사용 ${DAGGER_COOLDOWN_MS / 1000}초`,
       count: 7,
       maxCount: 12,
       iconKey: 'icon_dagger',
@@ -26,7 +28,7 @@ export function createInitialRingSlots(classDef: ClassDefinition): RingSlotState
       id: 'potion',
       nameKo: '치유 물약',
       nameEn: 'Healing Potion',
-      shortDescKo: '즉시 HP 45% 회복',
+      shortDescKo: `즉시 HP ${Math.round(potionRatio * 100)}% 회복`,
       count: 2,
       maxCount: 5,
       iconKey: 'icon_potion',

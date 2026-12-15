@@ -32,16 +32,18 @@ export function malakor(d: Ink, p: BossPose): void {
 export function ashvael(d: Ink, p: BossPose): void {
   const { state, t } = p;
   const awakened = p.kind === 'archdemon';
-  const cast = state.includes('cast') || state.includes('nova') || state.includes('beam');
+  const cast = state.includes('cast') || state.includes('nova') || state.includes('beam') || state === 'wave3_windup';
+  const coil = state === 'combo_windup' || state === 'chain_dash_windup';
   const dash = state === 'chain_dash_rush';
   const attack = state.startsWith('combo_hit') || dash || state === 'teleport_ambush';
   const color = p.phase === 3 ? '#ff2859' : '#c157ff';
   const breath = Math.sin(t * 4) * 3;
-  const y = (awakened ? -129 : -119) + breath;
+  const y = (awakened ? -129 : -119) + breath + (coil ? 11 : 0);
+  d.glow(0, y, 100, color, p.phase === 3 ? 0.52 : 0.34);
   eclipse(d, 0, y - (awakened ? 44 : 28), awakened ? 61 : 41, t, color);
   d.at(0, y, 0, () =>
     d.pair(() => {
-      d.at(0, 3, dash ? 0.45 : 0.02, () =>
+      d.at(0, 3, coil ? -0.24 : dash ? 0.45 : 0.02, () =>
         wing(d, awakened ? 1.46 : 1.21, Math.sin(t * 4.7) * 0.74, color, abyss, true)
       );
     })
@@ -73,7 +75,7 @@ export function ashvael(d: Ink, p: BossPose): void {
       talons(d, x - 3, 62, 1.32);
     })
   );
-  d.at(dash ? 18 : 0, y, dash ? 0.23 : 0, () => {
+  d.at(coil ? -12 : dash ? 18 : 0, y, coil ? -0.12 : dash ? 0.23 : 0, () => {
     d.path(
       'M-39 -8L-22 -23L0 -15L21 -24L43 -6L23 41L17 65L0 81L-22 62L-27 27Z',
       d.metal(-19, 99, obsidian),
@@ -81,7 +83,7 @@ export function ashvael(d: Ink, p: BossPose): void {
       3
     );
     d.pair((side) => {
-      const raised = cast || state === 'phase_roar';
+      const raised = cast || state === 'phase_roar' || (coil && side === 1);
       const reach = attack && side === 1;
       const ex = reach ? 77 : 56,
         ey = raised ? -9 : reach ? 12 : 37;
@@ -99,6 +101,7 @@ export function ashvael(d: Ink, p: BossPose): void {
             d.path('M-5 0Q-3 14 4 22Q-14 14 -11 1Z', d.metal(0, 22, bone), ink, 1.6);
           });
         if (raised || reach) d.glow(0, 16, 39, color);
+        if (raised && coil) d.glow(0, 23, 24 + 6 * Math.sin(t * 20), '#ffb637', 0.92);
       });
       d.at(38, -2, 0, () => {
         d.flame(2, -6, 1.32, t + side, color);

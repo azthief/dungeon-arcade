@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runnerImport } from 'vite';
+
+const {
+  module: {
+    MERCHANT_STAGES,
+    MERCHANTS,
+    shopCatalog,
+    merchantStage,
+    nextStall,
+    prepareShopState,
+    quoteOffer,
+    purchaseOffer,
+    offerDetails,
+  },
+} = await runnerImport('./src/data/merchant.ts');
+const {
+  module: { CHARMS },
+} = await runnerImport('./src/data/charms.ts');
+const {
+  module: { CLASS_LIST },
+} = await runnerImport('./src/data/classes.ts');
+const {
+  module: { createInitialRingSlots },
+} = await runnerImport('./src/data/items.ts');
+const {
+  module: { getClassSkill },
+} = await runnerImport('./src/data/skills.ts');
+const {
+  module: { getWeaponDisplayName },
+} = await runnerImport('./src/data/weapons.ts');
+
+function hero(patch = {}) {
+  return {
+    classId: 'paladin',
+    hp: 50,
+    maxHp: 140,
+    gold: 1800,
+    score: 14203,
+    kills: 34,
+    elapsedSeconds: 121,
+    maxCombo: 53,
+    eclipsePoints: 7,
+    equippedWeaponId: 'iron_default',
+    ownedWeapons: ['iron_default'],
+    unlockedSkills: [],
+    hpUpgradesPurchased: 0,
+    ringSlots: [],
+    ...patch,
+  };
+}
+
+test('the title has a default stall and each route has its own stock, charm and departure', () => {
+  assert.equal(merchantStage(), 'stage1');
+  assert.equal(merchantStage('stage5'), 'stage1');
+  assert.deepEqual(MERCHANT_STAGES, ['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4']);
+  assert.deepEqual(
+    MERCHANT_STAGES.map((id) => MERCHANTS[id].destination),
+    ['stage2_branch', 'stage3', 'stage3', 'stage4', 'stage5']
+  );
+  const absent = ['eclipse_relic', 'eclipse_relic', 'crimson_flame', 'silver_storm', 'crimson_flame'];
+  const bundles = new Set();
+  const provisions = new Set();
+  for (const [index, stage] of MERCHANT_STAGES.entries()) {
+    const { combat, supply } = shopCatalog(stage, 'paladin');
+    assert.equal(combat.length, 6);
+    assert.equal(supply.length, 6);
+    assert.equal(combat.filter((offer) => offer.kind === 'weapon').length, 2);
+    assert.equal(
+      combat.some((o) => o.weaponId === absent[index]),
+      false
+    );
+    assert.ok(combat.some((o) => (o.weaponId ?? o.skillId) === MERCHANTS[stage].special && o.badge));
+    const bundle = combat.find((offer) => offer.kind === 'goods');
+    const charm = combat.find((offer) => offer.kind === 'charm');
+    assert.equal(charm.titleKo, CHARMS[stage].nameKo);
+    assert.equal(charm.stageId, stage);
+    bundles.add(JSON.stringify(bundle.contents));
+    provisions.add(JSON.stringify(supply.map((o) => o.contents)));
+    const purchase = purchaseOffer(hero(), bundle);
+    assert.equal(purchase.ok, true);
+    assert.equal(purchase.state.gold, 1800 - bundle.price);
+    assert.deepEqual(
+      purchase.state.ringSlots,
+      bundle.contents.map(([id, count]) => ({ id, count }))
+    );
+  }
+  assert.equal(bundles.size, 5);
+  assert.equal(provisions.size, 5);
+});
+
+test('all classes see their own skills and equipment, and unlocks survive subsequent purchases', () => {
+  for (const cls of CLASS_LIST) {
+    for (const stage of MERCHANT_STAGES) {
+      const { combat } = shopCatalog(stage, cls.id);
+      let state = hero({ classId: cls.id });
+      for (const offer of combat.filter((o) => o.kind === 'skill')) {
+        assert.equal(offer.titleKo, getClassSkill(cls.id, offer.skillId).nameKo);
+        const result = purchaseOffer(state, offer);
+        assert.equal(result.ok, true);
+        assert.equal(result.state.gold, state.gold - offer.price);
+        state = result.state;
+        assert.equal(purchaseOffer(state, offer).ok, false);
+      }
+      const gear = combat.filter((o) => o.kind === 'weapon');
+      for (const offer of gear) {
+        assert.equal(offer.titleKo, getWeaponDisplayName(offer.weaponId, cls.id));
+        const result = purchaseOffer(state, offer);
+        assert.equal(result.ok, true);
+        assert.equal(result.state.gold, state.gold - offer.price);
+        state = result.state;
+        assert.equal(state.equippedWeaponId, offer.weaponId);
+        assert.equal(purchaseOffer(state, offer).ok, false);
+      }
+      const swap = purchaseOffer({ ...state, gold: 0 }, gear[0]);
+      assert.equal(swap.ok, true);
+      assert.equal(swap.state.gold, 0);
+      assert.equal(swap.state.equippedWeaponId, gear[0].weaponId);
+      assert.deepEqual(swap.state.ownedWeapons, ['iron_default', ...gear.map((o) => o.weaponId)]);
+      assert.deepEqual(swap.state.unlockedSkills, ['stun_strike', 'rising_launcher']);
+    }
+  }
+});
+
+test('charms stack once each, leaving previous party snapshots unchanged', () => {
+  const initial = hero({ gold: 5000 });
+  let state = initial;
+  for (const stage of MERCHANT_STAGES) {
+    const charm = shopCatalog(stage, state.classId).combat.find((o) => o.kind === 'charm');
+    const result = purchaseOffer(state, charm);
+    assert.equal(result.ok, true);
+    assert.equal(result.state.gold, state.gold - CHARMS[stage].price);
+    assert.equal(state.charms?.includes(stage) ?? false, false);
+    state = result.state;
+    assert.equal(purchaseOffer(state, charm).ok, false);
+  }
+  assert.deepEqual(state.charms, MERCHANT_STAGES);
+  assert.equal(state.eclipsePoints, initial.eclipsePoints);
+  assert.equal(state.score, initial.score);
+  assert.equal(initial.charms, undefined);
+});
+
+test('overflow and partial packs charge only the discounted goods that can be received', () => {
+  const { combat, supply } = shopCatalog('stage1', 'paladin');
+  const bundle = combat.find((o) => o.kind === 'goods');
+  const almostFull = hero({
+    ringSlots: [
+      { id: 'potion', count: 5 },
+      { id: 'dagger', count: 11 },
+    ],
+  });
+  const before = structuredClone(almostFull);
+  const quote = quoteOffer(almostFull, bundle);
+  assert.deepEqual(quote.received, [['dagger', 1]]);
+  assert.equal(quote.price, Math.ceil((165 * 30) / 210));
+  assert.match(offerDetails(almostFull, bundle, quote), /단검 ×1/);
+  const result = purchaseOffer(almostFull, bundle);
+  assert.equal(result.state.gold, almostFull.gold - quote.price);
+  assert.equal(result.state.ringSlots[1].count, 12);
+  assert.deepEqual(almostFull, before);
+  assert.equal(purchaseOffer(result.state, bundle).ok, false);
+  const single = supply.find((o) => o.id === 'dagger');
+  assert.equal(quoteOffer(almostFull, single).price, 30);
+  const earlier = hero({
+    ringSlots: createInitialRingSlots(CLASS_LIST[0]).map((s) => ({ id: s.id, count: s.maxCount })),
+  });
+  for (const offer of supply.filter((o) => o.kind === 'goods')) assert.equal(purchaseOffer(earlier, offer).ok, false);
+});
+
+test('all purchases reject insufficient gold without modifying a save, including partially affordable packs', () => {
+  const catalog = shopCatalog('stage3', 'mercenary');
+  for (const offer of [...catalog.combat, ...catalog.supply]) {
+    const state = hero({ classId: 'mercenary', gold: offer.price - 1 });
+    const before = structuredClone(state);
+    assert.equal(purchaseOffer(state, offer).ok, false);
+    assert.deepEqual(state, before);
+  }
+});
+
+test('meals respect max HP and the two-upgrade limit persists across merchants', () => {
+  const catalog = shopCatalog('stage1', 'paladin');
+  const meal = catalog.supply.find((o) => o.kind === 'meal');
+  let state = purchaseOffer(hero({ hp: 135 }), meal).state;
+  assert.equal(state.hp, 140);
+  assert.equal(purchaseOffer(state, meal).ok, false);
+  for (const stage of ['stage1', 'stage2b', 'stage3']) {
+    const boost = shopCatalog(stage, state.classId).supply.find((o) => o.kind === 'boost');
+    const result = purchaseOffer(state, boost);
+    if (stage === 'stage3') assert.equal(result.ok, false);
+    else state = result.state;
+  }
+  assert.equal(state.hpUpgradesPurchased, 2);
+  assert.equal(state.hp, 170);
+  assert.equal(state.maxHp, 170);
+});
+
+test('browsing all stalls retains purchases, gold, rank, equipped weapon and hero class', () => {
+  const initial = prepareShopState(undefined, 'cleric');
+  assert.equal(initial.gold, 850);
+  const { combat } = shopCatalog('stage1', initial.classId);
+  let paid = initial;
+  for (const kind of ['charm', 'skill', 'weapon', 'goods']) {
+    const purchase = purchaseOffer(
+      paid,
+      combat.find((o) => o.kind === kind)
+    );
+    assert.equal(purchase.ok, true);
+    paid = purchase.state;
+  }
+  assert.equal(paid.gold, 850 - CHARMS.stage1.price - 160 - 220 - 165);
+  let stage = 'stage1',
+    current = paid;
+  for (const dir of [-1, -1, -1, -1, -1, 1, 1, 1, 1, 1]) {
+    const next = nextStall(stage, dir, current);
+    stage = next.preview;
+    current = prepareShopState(next.carryover);
+    assert.deepEqual(current, paid);
+    assert.notEqual(current.ringSlots, paid.ringSlots);
+    assert.notEqual(current.charms, paid.charms);
+  }
+  assert.equal(stage, 'stage1');
+  assert.equal(prepareShopState({ ...current, gold: 0 }).gold, 0);
+  assert.equal(initial.gold, 850);
+});
+
+test('the apothecary charm updates the potion description for later shops', () => {
+  const { supply } = shopCatalog('stage3', 'paladin');
+  const potion = supply.find((offer) => offer.id === 'potion');
+  for (const [charms, effect] of [
+    [[], /45%/],
+    [['stage2a'], /65%/],
+  ]) {
+    const state = hero({ charms });
+    assert.match(offerDetails(state, potion, quoteOffer(state, potion)), effect);
+  }
+});

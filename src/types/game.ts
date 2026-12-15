@@ -129,6 +129,7 @@ export interface RingSlotState {
 }
 
 export interface CarryoverState {
+  charms?: import('../data/charms').CharmId[];
   eclipsePoints?: number;
   classId: ClassId;
   hp: number;
@@ -165,7 +166,7 @@ export interface StageSceneInitData {
 
 export interface WaveSpawn {
   type: RegularEnemyType;
-  offsetX: number; // relative to lockX (negative = left side, positive = right side)
+  offsetX: number; // Negative = left. Authored formations use triggerX + offsetX.
   groundY: number;
   delayMs?: number;
 }
@@ -178,6 +179,7 @@ export interface WaveDefinition {
   isBoss?: boolean;
   bannerText?: string;
   gimmickEvent?: WaveGimmickEvent;
+  authoredFormation?: boolean; // Preserve the two groups' positions and delays, with optional lane mirroring.
   spawns: WaveSpawn[];
 }
 

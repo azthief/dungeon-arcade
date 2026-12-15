@@ -285,9 +285,9 @@ export class BossIgnis extends BossBase {
       if (chosen) {
         this.handTurnIdx++;
         const doSweep = this.handTurnIdx % 3 === 0;
+        chosen.timerMs = this.handWindupMs(doSweep);
         if (doSweep) {
           chosen.state = 'sweep_windup';
-          chosen.timerMs = this.phase === 2 ? 680 : 820;
           chosen.targetX = this.arenaMinX + 75;
           chosen.targetY = Phaser.Math.Clamp(player.groundY, 355, 458);
           chosen.hitDone = false;
@@ -295,7 +295,6 @@ export class BossIgnis extends BossBase {
           this.callbacks.onFloatingText?.(chosen.x, chosen.groundY - 96, '철혈 횡쓸기!', '#ffae42');
         } else {
           chosen.state = 'windup';
-          chosen.timerMs = this.phase === 2 ? 700 : 860;
           chosen.targetX = Phaser.Math.Clamp(player.x, this.arenaMinX + 85, this.x - 130);
           chosen.targetY = Phaser.Math.Clamp(player.groundY, 352, 462);
           chosen.hitDone = false;
@@ -313,6 +312,10 @@ export class BossIgnis extends BossBase {
     }
 
     this.renderBossStunVisuals(dtSec);
+  }
+
+  private handWindupMs(sweep: boolean): number {
+    return sweep ? (this.phase === 2 ? 680 : 820) : (this.phase === 2 ? 700 : 860);
   }
 
   private updateHand(h: BehemothHand, dtSec: number, dtMs: number, player: Player): void {
@@ -440,12 +443,13 @@ export class BossIgnis extends BossBase {
   public override getArtPose(): BossPose {
     return {
       kind: 'ignis', t: this.animTime, state: 'forge', phase: this.phase,
-      flash: this.coreFlashMs > 0, open: this.coreExposedMs > 0, leftEdge: this.arenaMinX + 40 - this.x,
+      flash: this.coreFlashMs > 0, open: this.coreExposedMs > 0,
       hands: [this.leftHand, this.rightHand].map(h => ({
         x: h.x - this.x, y: h.groundY - this.groundY, height: h.z,
         state: h.state, hp: h.hp / h.maxHp, flash: h.flashMs > 0,
-        targetX: h.targetX - this.x, targetY: h.targetY - this.groundY,
-        windup: Phaser.Math.Clamp(1 - h.timerMs / (this.phase === 2 ? 700 : 860), 0, 1),
+        windup: h.state === 'windup' || h.state === 'sweep_windup'
+          ? Phaser.Math.Clamp(1 - h.timerMs / this.handWindupMs(h.state === 'sweep_windup'), 0, 1)
+          : 0,
       })),
     };
   }

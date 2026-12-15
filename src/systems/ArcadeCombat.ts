@@ -90,8 +90,8 @@ export class FinishWindow {
   tick(ms: number): void {
     this.remaining = Math.max(0, this.remaining - ms);
   }
-  open(): void {
-    this.remaining = FINISH_WINDOW_MS;
+  open(bonusMs = 0): void {
+    this.remaining = FINISH_WINDOW_MS + bonusMs;
   }
   press(): void {
     this.armed = this.remaining > 0;
