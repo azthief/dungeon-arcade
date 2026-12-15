@@ -18,6 +18,7 @@ export interface PlayerHitboxEvent {
   undeadBonus: number;
   facing: 1 | -1;
   hitSet?: Set<object>;
+  isComboFinisher?: boolean;
   isLowSweep?: boolean;
   isStunStrike?: boolean;
   isRisingLauncher?: boolean;
@@ -44,9 +45,7 @@ export interface PlayerCallbacks {
   onMegaCrash: (player: Player, hpCost: number) => void;
   onMegaCrashLowHp: (player: Player) => void;
   onParryCounter: (player: Player, isJustGuard: boolean) => void;
-  onPaladinFinisherPillar?: (player: Player) => void;
   onPaladinDiveLand?: (player: Player) => void;
-  onMercenaryEarthShatter?: (player: Player) => void;
   onMercenaryWhirlwindTick?: (player: Player) => void;
   onWitchHunterAirStep?: (player: Player) => void;
   onClericJumpLand?: (player: Player) => void;
@@ -1677,16 +1676,7 @@ export class Player extends Fighter {
       });
       return;
     }
-    if (this.classDef.id === 'paladin' && isFinisher) {
-      this.callbacks.onPaladinFinisherPillar?.(this);
-    }
-
-    // 2. Mercenary: 3rd hit = Earth Shatter circular shockwave knocking down all surrounding enemies!
-    if (this.classDef.id === 'mercenary' && isFinisher) {
-      this.callbacks.onMercenaryEarthShatter?.(this);
-    }
-
-    // 3. Witch Hunter: 3rd hit = Wrist Crossbow 3-bolt fan volley!
+    // 2. Witch Hunter: 3rd hit = Wrist Crossbow 3-bolt fan volley!
     if (this.classDef.id === 'witchhunter' && this.comboStep === 3) {
       const boltDmg = Math.round(baseAtk * 0.92);
       [-76, 0, 76].forEach((vy) => {
@@ -1702,7 +1692,7 @@ export class Player extends Fighter {
       });
     }
 
-    // 4. Cleric: 3rd hit = Piercing Holy Energy Orb launched from Reliquary Censer!
+    // 3. Cleric: 3rd hit = Piercing Holy Energy Orb launched from Reliquary Censer!
     if (this.classDef.id === 'cleric' && this.comboStep === 3) {
       this.callbacks.onFireHolyOrb?.(
         this.x + this.facing * 32,
@@ -1722,6 +1712,7 @@ export class Player extends Fighter {
       knockbackX: isFinisher ? (this.classDef.id === 'witchhunter' ? 230 : 310) : 72,
       launchZ: isFinisher ? (this.classDef.id === 'witchhunter' ? 285 : 235) : 0,
       heavy: isFinisher,
+      isComboFinisher: isFinisher,
       undeadBonus,
       facing: this.facing,
       weaponId: this.equippedWeaponId,

@@ -554,9 +554,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       onMegaCrash: (p, hpCost) => this.executeMegaCrash(p, hpCost),
       onMegaCrashLowHp: (p) => this.handleMegaCrashLowHp(p),
       onParryCounter: (p, isJustGuard) => this.handleParryCounter(p, isJustGuard),
-      onPaladinFinisherPillar: (p) => this.handlePaladinFinisherPillar(p),
       onPaladinDiveLand: (p) => this.handlePaladinDiveLand(p),
-      onMercenaryEarthShatter: (p) => this.handleMercenaryEarthShatter(p),
       onMercenaryWhirlwindTick: (p) => this.handleMercenaryWhirlwindTick(p),
       onWitchHunterAirStep: (p) => this.handleWitchHunterAirStep(p),
       onClericJumpLand: (p) => this.handleClericJumpLand(p),
@@ -2811,6 +2809,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
       }
     };
 
+    // The area part of a finisher can defeat its target before the blade lands.
+    // Resolve both together and keep a single impact for the whole swing.
+    if (evt.isComboFinisher) {
+      const target = actorClassId === 'paladin' ? this.handlePaladinFinisherPillar(actorPlayer)
+        : actorClassId === 'mercenary' ? this.handleMercenaryEarthShatter(actorPlayer) : undefined;
+      if (target) {
+        contact(target.x, target.groundY - target.z - 40, actorPlayer.classDef.accentColor, target.alive ? 'heavy' : 'finish');
+      }
+    }
+
     // 1. Check Enemies
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
@@ -2833,7 +2841,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const died = enemy.takeDamage(dmg, evt.facing, evt.knockbackX, effectiveLaunchZ, evt.stunMs ?? 0);
         if (enemy.hp === hpBefore) continue; // phased wraith
         const shownDmg = guarded ? hpBefore - enemy.hp : dmg;
-        contact(enemy.x, enemy.groundY - enemy.z - sparkYOffset, guarded ? 0x9ce6ff : isCrit ? 0xff4da6 : baseSparkColor,
+        contact(enemy.x - 12 * evt.facing, enemy.groundY - enemy.z - sparkYOffset, guarded ? 0x9ce6ff : isCrit ? 0xff4da6 : baseSparkColor,
           guarded ? 'block' : died || isCrit ? 'finish' : kind);
         this.registerComboHit();
         this.spawnHitSparks(
@@ -3017,13 +3025,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
   }
 
-  protected handlePaladinFinisherPillar(player: Player): void {
+  protected handlePaladinFinisherPillar(player: Player): Enemy | BossBase | undefined {
     const px = player.x + player.facing * 82;
     const py = player.groundY;
     soundEngine.playMagic();
     this.drawPillarVfx(px, py, 56, 0xfff2a8, 0xffa62b, 380);
     this.spawnHitSparks(px, py - 38, 0xffe066, 12);
-    this.damageEnemiesInRadius(px, py, 78, 44, Math.round(player.getEffectiveAtk() * 0.9), 180, 225, 0xffe066, 1.25);
+    return this.damageEnemiesInRadius(px, py, 78, 44, Math.round(player.getEffectiveAtk() * 0.9), 180, 225, 0xffe066, 1.25);
   }
 
   protected handlePaladinDiveLand(player: Player): void {
@@ -3037,7 +3045,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.damageEnemiesInRadius(cx, cy, 116, 52, Math.round(player.getEffectiveAtk() * 1.25), 210, 195, 0xffe066, 1.2);
   }
 
-  protected handleMercenaryEarthShatter(player: Player): void {
+  protected handleMercenaryEarthShatter(player: Player): Enemy | BossBase | undefined {
     const cx = player.x + player.facing * 24;
     const cy = player.groundY;
     soundEngine.playBossSlam();
@@ -3045,7 +3053,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.drawRingBurstVfx(cx, cy - 16, 148, 0xff4526, 360);
     this.drawGroundShockwaveEllipseVfx(cx, cy, 156, 66, 0xff7836, 380);
     this.spawnFloatingText(player.x, player.groundY - 88, '대지 분쇄!', '#ff8c42', '16px');
-    this.damageEnemiesInRadius(cx, cy, 152, 74, Math.round(player.getEffectiveAtk() * 1.05), 270, 265, 0xff5a36, 1.0);
+    return this.damageEnemiesInRadius(cx, cy, 152, 74, Math.round(player.getEffectiveAtk() * 1.05), 270, 265, 0xff5a36, 1.0);
   }
 
   protected handleMercenaryWhirlwindTick(player: Player): void {
@@ -3359,13 +3367,17 @@ export abstract class BaseStageScene extends Phaser.Scene {
     stunMs = 0,
     bossStunMs = 0,
     isMagic = false
-  ): void {
+  ): Enemy | BossBase | undefined {
+    let contact: Enemy | BossBase | undefined;
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
       if (Math.abs(enemy.x - cx) <= rx && Math.abs(enemy.groundY - cy) <= ry) {
         const dir = enemy.x >= cx ? 1 : -1;
         const dmg = Math.round(baseDmg * (enemy.isUndead ? undeadMult : 1));
+        const hpBefore = enemy.hp;
         const died = enemy.takeDamage(dmg, dir, knockX, launchZ, stunMs);
+        if (hpBefore === enemy.hp) continue;
+        if (!contact || died) contact = enemy;
         this.registerComboHit();
         this.spawnHitSparks(enemy.x, enemy.groundY - 40, sparkColor, 10);
         this.spawnFloatingText(enemy.x, enemy.groundY - 76, `${dmg}`, '#ffe285', '19px');
@@ -3385,6 +3397,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           const prevHp = this.boss.hp;
           const died = this.boss.takeDamage(dmg, dir, knockX, launchZ);
           if (this.boss.hp < prevHp) {
+            if (!contact || died) contact = this.boss;
             this.registerComboHit();
             this.spawnHitSparks(this.boss.x, this.boss.groundY - 58, sparkColor, 12);
             this.spawnFloatingText(this.boss.x, this.boss.groundY - 116, `${dmg}`, '#ffe285', '21px');
@@ -3396,6 +3409,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         }
       }
     }
+    return contact;
   }
 
   protected damageAllVisibleEnemies(baseDmg: number, launchZ: number, sparkColor: number, undeadMult = 1.2): void {

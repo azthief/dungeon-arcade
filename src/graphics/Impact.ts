@@ -23,18 +23,17 @@ export function showImpact(scene: Phaser.Scene, hit: Impact): void {
   const { radius, shake, duration } = impactProfiles[hit.kind];
   const big = hit.kind === 'heavy' || hit.kind === 'finish';
   const burst = scene.add.graphics({ x: hit.x, y: hit.y }).setDepth(5099).setAngle(hit.angle * hit.dir);
-  const hue = hit.kind === 'finish' ? 0xff9938 : hit.color;
+  const hue = hit.kind === 'finish' ? 0xff7b23 : hit.color === 0xfff0b3 ? 0xffb02e : hit.color;
   const ray = (angle: number, length: number, halfWidth: number, color: number) => {
     const c = Math.cos(angle);
     const s = Math.sin(angle);
     burst.fillStyle(color);
     burst.fillTriangle(-s * halfWidth, c * halfWidth, c * length, s * length, s * halfWidth, -c * halfWidth);
   };
-  for (let i = 0; i < 8; i++) {
-    const a = i * Math.PI / 4;
-    const length = radius * [1.12, 0.33, 0.64, 0.43, 0.75, 0.26, 0.48, 0.4][i];
-    ray(a, length, radius * 0.14, hue);
-    ray(a, length * 0.8, radius * 0.085, 0xfffdf4);
+  // Keep a dark rim visible against both light stone and a flashing white sprite.
+  const lengths = [1.12, 0.33, 0.64, 0.43, 0.75, 0.26, 0.48, 0.4];
+  for (const [scale, width, color] of [[1.06, 0.17, 0x6b201b], [1, 0.14, hue], [0.78, 0.088, 0xfffdf4]]) {
+    lengths.forEach((length, i) => ray(i * Math.PI / 4, radius * length * scale, radius * width, color));
   }
   burst.fillStyle(0xffffff).fillCircle(0, 0, radius * 0.105);
   burst.setScale(hit.dir * 0.78, 0.78);
@@ -53,7 +52,9 @@ export function showImpact(scene: Phaser.Scene, hit: Impact): void {
     const x = Math.cos(a) * len;
     const y = Math.sin(a) * len;
     shards.fillStyle(i % 3 ? hue : 0xffffff);
-    shards.fillTriangle(x * 0.64, y * 0.64, x - 2, y + 1.7, x + 2, y - 1.7);
+    const dx = Math.sin(a) * 1.8;
+    const dy = Math.cos(a) * 1.8;
+    shards.fillTriangle(x * 0.64, y * 0.64, x - dx, y + dy, x + dx, y - dy);
   }
   shards.setScale(hit.dir * 0.4, 0.4);
   scene.tweens.add({

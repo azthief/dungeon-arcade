@@ -10,7 +10,8 @@
     "dev:coop": "node server/dev-coop.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:combat": "node --test scripts/waves.test.mjs"
   },
   "dependencies": {
     "phaser": "^3.88.2",

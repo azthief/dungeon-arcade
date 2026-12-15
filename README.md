@@ -5,7 +5,6 @@
 ## 실행 방법
 
 ```bash
-cd /Users/choi/projects/dungeon-arcade
 npm install
 npm run dev
 ```
@@ -18,6 +17,13 @@ npm run dev
 npx tsc --noEmit
 npm run build
 ```
+
+## 전투 변경 사항 확인
+
+- 성기사로 `J`를 연속 입력하면 연타와 마무리의 반동, 타격음, 정지 시간 차이를 확인할 수 있습니다. 타격 정지 중에 누른 전투 입력은 재개할 때 한 번 반영됩니다.
+- `U`로 특수기를 쓰면 두 대사가 번갈아 나옵니다. 네 직업에 각각 여섯 개의 한국어 대사가 있습니다. [Qwen3-TTS CustomVoice](https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice)로 미리 합성한 MP3를 `public/assets/audio/voices/`에서 불러옵니다. 대사와 파일 이름은 `src/audio/HeroVoices.ts`에서 관리합니다.
+- 출현 예고 문양이 수축하면 해당 위치에 적이 나타납니다. 주황은 빠른 적, 하늘색은 원거리 적, 금색은 도적, 보라색은 그 외 적입니다. 첫 무리를 빠르게 정리하면 지원군도 일찍 합류합니다.
+- `npm run test:combat`은 16개 일반 웨이브에서 대형 선택, 적 구성, 등장 위치와 예고, 지원군 시점을 검사합니다.
 
 ## 조작법 (Keyboard & Gamepad)
 

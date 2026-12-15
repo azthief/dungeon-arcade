@@ -60,7 +60,7 @@ function makePlan(wave: WaveDefinition, formation: Formation, flipLanes: boolean
       case 'advance':
         // Staggered shield line, then the authored rear escort.
         left = reserve && left;
-        inset = left ? 62 : Math.max(60, wave.lockMaxX - wave.triggerX - sp.offsetX);
+        inset = left ? 62 : Math.max(60, wave.lockMaxX - wave.triggerX - Math.abs(sp.offsetX));
         at = reserve ? j * 520 : i === 0 ? 0 : warningMs + (sp.delayMs ?? i * 300);
         break;
       case 'pincer':
@@ -92,6 +92,7 @@ function makePlan(wave: WaveDefinition, formation: Formation, flipLanes: boolean
         at = j * 620 + (reserve ? 0 : warningMs);
         break;
     }
+    inset = Math.min((wave.lockMaxX - wave.lockMinX) / 2, Math.max(52, inset));
     const x = left ? wave.lockMinX + inset : wave.lockMaxX - inset;
     return { type: sp.type, x, groundY: flipLanes ? 800 - lane : lane, at, reserve };
   });
@@ -99,6 +100,7 @@ function makePlan(wave: WaveDefinition, formation: Formation, flipLanes: boolean
 
 export class WaveDirector {
   private elapsed = 0;
+  private started = false;
   private reserveTime: number | null = null;
   private queue: Deployment[];
   public warnings: SpawnWarning[] = [];
@@ -125,6 +127,8 @@ export class WaveDirector {
   }
 
   public tick(dtMs: number, alive: number, players: Position[]): Arrival[] {
+    if (this.started && dtMs <= 0) return [];
+    this.started = true;
     this.elapsed += dtMs;
     const arrivals: Arrival[] = [];
     this.warnings = this.warnings.filter(marker => {
@@ -142,9 +146,8 @@ export class WaveDirector {
     }
 
     this.queue = this.queue.filter(sp => {
-      if (sp.reserve && this.reserveTime === null) return true;
-      const due = sp.reserve ? this.reserveTime! + sp.at + warningMs : sp.at;
-      if (due - this.elapsed > warningMs) return true;
+      const warnAt = sp.reserve ? (this.reserveTime ?? Infinity) + sp.at : sp.at - warningMs;
+      if (this.elapsed < warnAt) return true;
       const position = this.choosePosition(sp, players);
       const arrival = { ...position, type: sp.type };
       if (!sp.reserve && sp.at === 0) arrivals.push(arrival);
