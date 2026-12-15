@@ -1,3 +1,4 @@
+import { inStrikeRange, planApproach, type AttackVariant, type SquadMember } from '../systems/EnemyTactics';
 import { drawStrikeCue } from '../graphics/StrikeCue';
 import Phaser from 'phaser';
 import { RegularEnemyType, RingItemId } from '../types/game';
@@ -8,7 +9,8 @@ import { soundEngine } from '../audio/SoundEngine';
 export type EnemySlashStyle = 'blade' | 'claw' | 'heavy' | 'bite';
 
 export interface EnemyCallbacks {
-  onEnemyMeleeHit: (enemy: Enemy, damage: number, knockbackX: number, launchZ: number) => void;
+  // Test all party members at contact time. Swept attacks continue until one intersects.
+  onEnemyMeleeHit: (enemy: Enemy, damage: number, knockbackX: number, launchZ: number) => boolean;
   onEnemyFireOrb: (x: number, groundY: number, facing: 1 | -1, damage: number, vy?: number, kind?: 'cultist_orb' | 'magma_orb' | 'soul_orb') => void;
   onEnemyFireMagmaWeb?: (x: number, groundY: number, facing: 1 | -1, damage: number, vy?: number) => void;
   onEnemyCastCurse?: (x: number, groundY: number, damage: number) => void;
@@ -31,7 +33,11 @@ export class Enemy extends Fighter {
   private stateTimer = 0;
   private attackFired = false;
   private secondHitFired = false;
-  private attackVariant: 'melee' | 'ranged' | 'heavy_slam' | 'curse' | 'sonic' | 'combo2' = 'melee';
+  private attackVariant: AttackVariant = 'melee';
+  private attackStartX = 0;
+  private target?: Player;
+  private committedMs = 0;
+  private waitingMs = 0;
   private specialKind: 'none' | 'wraith_phase' | 'cultist_blink' | 'hound_backhop' | 'ghoul_sidestep' = 'none';
   private specialCooldown = 2600;
   private flankSide: 1 | -1 = 1;
@@ -46,7 +52,6 @@ export class Enemy extends Fighter {
   private aiTime = 0;
   private zigzagPhase: number;
   private diveTargetY = 0;
-  private strafeOffsetY: number;
   private hpBarBg: Phaser.GameObjects.Rectangle;
   private hpBarTrail: Phaser.GameObjects.Rectangle;
   private hpBarFill: Phaser.GameObjects.Rectangle;
@@ -100,8 +105,6 @@ export class Enemy extends Fighter {
     this.scoreValue = stats.score;
     this.isUndead = stats.undead;
     this.callbacks = callbacks;
-    this.strafeOffsetY = (Math.random() - 0.5) * 34;
-    this.flankSide = Math.random() < 0.5 ? 1 : -1;
     this.specialCooldown = 2200 + Math.random() * 1800;
     this.zigzagPhase = Math.random() * Math.PI * 2;
     this.attackCooldown = 450 + Math.random() * 500;
@@ -173,9 +176,29 @@ export class Enemy extends Fighter {
 
   public enterFormation(targetX: number): void {
     this.facing = this.x < targetX ? 1 : -1;
-    this.flankSide = this.facing === 1 ? -1 : 1;
     this.attackCooldown = Math.max(650, this.attackCooldown);
     this.syncVisuals();
+  }
+
+  public isPhased(): boolean {
+    return this.state === 'special_move' && this.specialKind === 'wraith_phase' && this.stateTimer > 120;
+  }
+
+  public canHitHero(hero: Player): boolean {
+    return this.alive && hero.alive && inStrikeRange(
+      this.enemyType, this.attackVariant, this.secondHitFired, this.preferredRangeX,
+      this, this.attackStartX, hero
+    );
+  }
+
+  private squadMember(order: number): SquadMember {
+    const busy = this.state !== 'chase' && !(this.state === 'recover' && this.stateTimer <= 170);
+    const ranged = this.enemyType === 'cultist' || this.attackVariant === 'ranged' || this.specialKind === 'hound_backhop';
+    return {
+      type: this.enemyType, x: this.x, groundY: this.groundY, target: this.target,
+      pressure: busy ? (ranged ? 'ranged' : 'melee') : undefined,
+      elapsedMs: this.committedMs, waitingMs: this.waitingMs, cooldown: this.attackCooldown, order,
+    };
   }
 
   public isFlyingHigh(): boolean {
@@ -240,8 +263,10 @@ export class Enemy extends Fighter {
     }
 
     // Wraith intangible phase ambush briefly evades while fully phased out
-    if (this.state === 'special_move' && this.specialKind === 'wraith_phase' && this.stateTimer > 120) {
-      return false;
+    if (this.isPhased()) return false;
+    if (this.state === 'special_move') {
+      this.specialKind = 'none';
+      this.sprite.setAlpha(this.enemyType === 'wraith' ? 0.92 : 1);
     }
 
     this.hp = Math.max(0, this.hp - amount);
@@ -336,6 +361,17 @@ export class Enemy extends Fighter {
       return;
     }
 
+    // Commit to the telegraphed target even if another hero walks closer.
+    if (this.state === 'chase') {
+      this.waitingMs = this.target === player && this.attackCooldown <= 0 ? this.waitingMs + dtMs : 0;
+      this.target = player;
+      this.committedMs = 0;
+    } else {
+      this.waitingMs = 0;
+      this.committedMs += dtMs;
+      if (this.target?.alive) player = this.target;
+      else this.target = player;
+    }
     const dx = player.x - this.x;
     const dy = player.groundY - this.groundY;
     const absX = Math.abs(dx);
@@ -446,8 +482,11 @@ export class Enemy extends Fighter {
         }
       } else if (this.specialKind === 'ghoul_sidestep') {
         // Ghoul darts diagonally along Y-axis to flank around player's front!
-        this.vx = this.facing * 120;
-        this.vy = this.flankSide * 220;
+        // Curve out of the lane, then return to the advertised landing spot.
+        const step = 1 - Math.max(0, this.stateTimer) / 240;
+        const arc = Math.sin(step * Math.PI) * 30 * this.flankSide;
+        this.vx = Phaser.Math.Clamp((this.specialTargetX - this.x) * 12, -225, 225);
+        this.vy = Phaser.Math.Clamp((this.specialTargetY + arc - this.groundY) * 20, -310, 310);
         if (this.stateTimer <= 0) {
           this.specialKind = 'none';
           this.attackVariant = 'combo2';
@@ -460,7 +499,6 @@ export class Enemy extends Fighter {
     } else if (this.state === 'guard') {
       this.vx = 0;
       this.vy = 0;
-      this.facing = dx >= 0 ? 1 : -1;
       this.stateTimer -= dtMs;
       this.playAnim('guard');
       if (this.stateTimer <= 0) {
@@ -471,7 +509,11 @@ export class Enemy extends Fighter {
     } else if (this.state === 'windup') {
       this.vx = 0;
       this.vy = 0;
-      this.facing = dx >= 0 ? 1 : -1;
+      // Lock the final tell. A well-timed dash past a swing should dodge it.
+      if (this.stateTimer > 200) {
+        this.facing = dx >= 0 ? 1 : -1;
+        this.diveTargetY = player.groundY;
+      }
       this.stateTimer -= dtMs;
       if (this.motionAction !== 'windup') {
         this.setMotionAction('windup', Math.max(120, this.stateTimer));
@@ -515,7 +557,7 @@ export class Enemy extends Fighter {
         this.stateTimer = this.attackDurationMs();
         this.attackFired = false;
         this.secondHitFired = false;
-        this.diveTargetY = player.groundY;
+        this.attackStartX = this.x;
         const attackAnim =
           this.enemyType === 'cultist'
             ? 'magic'
@@ -619,9 +661,7 @@ export class Enemy extends Fighter {
           if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
             this.attackFired = true;
             soundEngine.playTrapTrigger();
-            if (Math.abs(player.x - this.x) <= 84 && Math.abs(player.groundY - this.groundY) <= 40) {
-              this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.95), 165, 110);
-            }
+            this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.95), 165, 110);
           }
         } else {
           // Dive swoop trajectory: descend steeply during first half, pull back up on second half
@@ -633,10 +673,7 @@ export class Enemy extends Fighter {
           this.vy *= Math.pow(0.15, dtSec);
 
           if (!this.attackFired && this.stateTimer <= this.contactThresholdMs() && progress <= 0.72) {
-            if (Math.abs(player.x - this.x) <= 68 && Math.abs(player.groundY - this.groundY) <= 34 && player.z < 58) {
-              this.attackFired = true;
-              this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 175, 0);
-            }
+            this.attackFired = this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 175, 0);
           }
         }
       } else if (this.enemyType === 'hellhound') {
@@ -652,10 +689,7 @@ export class Enemy extends Fighter {
           this.vx *= Math.pow(0.24, dtSec);
           this.vy = 0;
           if (!this.attackFired && this.stateTimer <= this.contactThresholdMs() && this.stateTimer >= 60) {
-            if (Math.abs(player.x - this.x) <= 74 && Math.abs(player.groundY - this.groundY) <= 34 && player.z < 50) {
-              this.attackFired = true;
-              this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 210, 125);
-            }
+            this.attackFired = this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 210, 125);
           }
         }
       } else if (this.enemyType === 'magma_spider') {
@@ -676,18 +710,14 @@ export class Enemy extends Fighter {
           // Rapid 2-hit fang multi-bite at close range!
           if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
             this.attackFired = true;
-            if (Math.abs(player.x - this.x) <= 78 && Math.abs(player.groundY - this.groundY) <= 32 && player.z < 44) {
-              this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.7), 85, 0);
-            }
+            this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.7), 85, 0);
           }
           if (!this.secondHitFired && this.stateTimer <= 115) {
             this.secondHitFired = true;
             soundEngine.playSwing(1.4);
             this.setMotionAction('attack_h2', 140);
             this.callbacks.onEnemyAttackSlash?.(this, 'bite', this.motionTrailTint);
-            if (Math.abs(player.x - this.x) <= 82 && Math.abs(player.groundY - this.groundY) <= 32 && player.z < 44) {
-              this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.85), 165, 0);
-            }
+            this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.85), 165, 0);
           }
         }
       } else {
@@ -697,9 +727,7 @@ export class Enemy extends Fighter {
           // 2-Hit Combo Slash (Skeleton, Ghoul, Wraith)!
           if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
             this.attackFired = true;
-            if (Math.abs(player.x - this.x) <= this.preferredRangeX + 24 && Math.abs(player.groundY - this.groundY) <= 32 && player.z < 48) {
-              this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.72), 95, 0);
-            }
+            this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.72), 95, 0);
           }
           if (!this.secondHitFired && this.stateTimer <= 110) {
             this.secondHitFired = true;
@@ -707,9 +735,7 @@ export class Enemy extends Fighter {
             soundEngine.playSwing(1.35);
             this.setMotionAction('attack_h2', 140);
             this.callbacks.onEnemyAttackSlash?.(this, this.enemyType === 'ghoul' ? 'claw' : 'blade', this.motionTrailTint);
-            if (Math.abs(player.x - this.x) <= this.preferredRangeX + 30 && Math.abs(player.groundY - this.groundY) <= 34 && player.z < 48) {
-              this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.92), 185, 110);
-            }
+            this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.92), 185, 110);
           }
         } else if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
           this.attackFired = true;
@@ -724,21 +750,11 @@ export class Enemy extends Fighter {
           } else if (this.enemyType === 'crimson_knight' && this.attackVariant === 'heavy_slam') {
             soundEngine.playBossSlam();
             this.callbacks.onEnemyShockwave?.(this.x + this.facing * 30, this.groundY, this.facing, this.attackDamage);
-            if (Math.abs(player.x - this.x) <= this.preferredRangeX + 38 && Math.abs(player.groundY - this.groundY) <= 36 && player.z < 48) {
-              this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 1.15), 255, 180);
-            }
+            this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 1.15), 255, 180);
           } else {
-            // Check melee reach
-            const extraReach = this.enemyType === 'crimson_knight' ? 26 : this.enemyType === 'ghoul' ? 22 : 18;
-            if (
-              Math.abs(player.x - this.x) <= this.preferredRangeX + extraReach &&
-              Math.abs(player.groundY - this.groundY) <= 32 &&
-              player.z < 48
-            ) {
-              const kb = this.enemyType === 'crimson_knight' ? 230 : this.enemyType === 'wraith' ? 180 : 135;
-              const lz = this.enemyType === 'crimson_knight' ? 155 : 0;
-              this.callbacks.onEnemyMeleeHit(this, this.attackDamage, kb, lz);
-            }
+            const kb = this.enemyType === 'crimson_knight' ? 230 : this.enemyType === 'wraith' ? 180 : 135;
+            const lz = this.enemyType === 'crimson_knight' ? 155 : 0;
+            this.callbacks.onEnemyMeleeHit(this, this.attackDamage, kb, lz);
           }
         }
       }
@@ -793,12 +809,25 @@ export class Enemy extends Fighter {
         this.state = 'chase';
       }
     } else {
-      // Chase / positioning AI
+      const squad: SquadMember[] = [];
+      let order = 0;
+      peerEnemies?.forEach((peer, i) => {
+        if (peer === this) order = i;
+        else if (peer.alive && peer.hurtTimer <= 0 && peer.stunTimer <= 0 && peer.knockdownTimer <= 0 &&
+                 peer.enemyType !== 'shadow_thief') squad.push(peer.squadMember(i));
+      });
+      const plan = planApproach(this.squadMember(order), squad, player, minX, maxX, this.preferredRangeX);
+      // New tells start only after the hero regains control. An already
+      // committed swing or projectile still follows its original timeline.
+      const ready = player.alive && player.hurtTimer <= 0 && player.knockdownTimer <= 0 &&
+        !player.isKnockedDown() && this.attackCooldown <= 0;
+      const canMelee = ready && plan.melee;
+      const canShoot = ready && plan.ranged;
       this.facing = dx >= 0 ? 1 : -1;
 
       if (this.enemyType === 'cultist') {
         // Emergency blink away if player crowds Cultist!
-        if (absX < 105 && this.specialCooldown <= 0) {
+        if (canShoot && absX < 105 && this.specialCooldown <= 0) {
           this.specialCooldown = 4400;
           this.specialKind = 'cultist_blink';
           this.state = 'special_move';
@@ -819,7 +848,7 @@ export class Enemy extends Fighter {
           const targetDy = dy;
           this.vy = Math.abs(targetDy) > 10 ? Math.sign(targetDy) * this.speed * 0.72 : 0;
 
-          if (absX <= this.preferredRangeX + 45 && absX >= 110 && absY <= 26 && this.attackCooldown <= 0) {
+          if (absX <= this.preferredRangeX + 45 && absX >= 110 && absY <= 26 && canShoot) {
             this.attackVariant = Math.random() < 0.42 ? 'curse' : 'ranged';
             this.state = 'windup';
             this.stateTimer = 420;
@@ -829,7 +858,7 @@ export class Enemy extends Fighter {
         }
       } else if (this.enemyType === 'hellhound') {
         // Fast zigzag bounding chase toward pounce range + backhop fireball!
-        if (absX < 85 && this.specialCooldown <= 0) {
+        if (canShoot && absX < 85 && this.specialCooldown <= 0) {
           this.specialCooldown = 3600;
           this.specialKind = 'hound_backhop';
           this.state = 'special_move';
@@ -843,8 +872,10 @@ export class Enemy extends Fighter {
           this.vx = Math.abs(moveDx) > 16 ? Math.sign(moveDx) * this.speed : 0;
           this.vy = Phaser.Math.Clamp(moveDy * 2.2 + zigzagY, -this.speed * 0.78, this.speed * 0.78);
 
-          if (absX <= 195 && absX >= 48 && absY <= 36 && this.attackCooldown <= 0) {
-            this.attackVariant = absX > 148 && Math.random() < 0.4 ? 'ranged' : 'melee';
+          // At the far edge of the pounce, use fire instead of lunging short.
+          const useFire = absX > 150 || (absX >= 120 && !canMelee);
+          if (absX <= 195 && absX >= 48 && absY <= 34 && (useFire ? canShoot : canMelee)) {
+            this.attackVariant = useFire ? 'ranged' : 'melee';
             this.state = 'windup';
             this.stateTimer = 350;
             this.playAnim(this.attackVariant === 'ranged' ? 'magic' : 'guard');
@@ -864,7 +895,7 @@ export class Enemy extends Fighter {
         this.vx = Math.abs(moveDx) > 12 ? Math.sign(moveDx) * this.speed : 0;
         this.vy = Math.abs(moveDy) > 10 ? Math.sign(moveDy) * this.speed * 0.65 : 0;
 
-        if (absX <= 205 && absY <= 44 && this.attackCooldown <= 0) {
+        if (absX <= 149 && absY <= 42 && canMelee) {
           this.attackVariant = absX < 95 && Math.random() < 0.55 ? 'sonic' : 'melee';
           this.state = 'windup';
           this.stateTimer = 390;
@@ -886,14 +917,14 @@ export class Enemy extends Fighter {
         const alignY = Math.abs(dy) > 16 ? Math.sign(dy) * this.speed * 0.62 : 0;
         this.vy = Phaser.Math.Clamp(alignY + lateralWave * 0.55, -this.speed * 0.78, this.speed * 0.78);
 
-        if (this.attackCooldown <= 0 && absY <= 30) {
-          if (absX <= 92) {
+        if (absY <= 30) {
+          if (absX <= 92 && canMelee) {
             this.attackVariant = 'melee';
             this.state = 'windup';
             this.stateTimer = 310;
             this.playAnim('attack1');
             this.setMotionAction('windup', 310);
-          } else if (absX <= this.preferredRangeX + 45) {
+          } else if (absX > 92 && absX <= this.preferredRangeX + 45 && canShoot) {
             this.attackVariant = 'ranged';
             this.state = 'windup';
             this.stateTimer = 420;
@@ -903,7 +934,7 @@ export class Enemy extends Fighter {
         }
       } else {
         // Tactical flanking chase: enemies split left/right around player instead of stacking!
-        if (this.enemyType === 'wraith' && absX > 110 && absX < 320 && this.specialCooldown <= 0) {
+        if (canMelee && this.enemyType === 'wraith' && absX > 110 && absX < 320 && this.specialCooldown <= 0) {
           this.specialCooldown = 4800;
           this.specialKind = 'wraith_phase';
           this.state = 'special_move';
@@ -911,35 +942,21 @@ export class Enemy extends Fighter {
           this.specialTargetX = Phaser.Math.Clamp(player.x - player.facing * 72, minX + 40, maxX - 40);
           this.specialTargetY = Phaser.Math.Clamp(player.groundY, 346, 464);
           soundEngine.playTeleport();
-        } else if (this.enemyType === 'ghoul' && absX < 135 && absY < 26 && this.specialCooldown <= 0) {
+        } else if (canMelee && this.enemyType === 'ghoul' && absX < 135 && absY < 26 && this.specialCooldown <= 0) {
+          this.specialTargetX = player.x - this.facing * 68;
+          this.specialTargetY = player.groundY;
           this.specialCooldown = 3400;
           this.flankSide = this.groundY > 406 ? -1 : 1;
           this.specialKind = 'ghoul_sidestep';
           this.state = 'special_move';
           this.stateTimer = 240;
         } else {
-          const desiredX = player.x + this.flankSide * (this.preferredRangeX - 8);
-          const moveDx = desiredX - this.x;
-          const moveDy = player.groundY + this.strafeOffsetY - this.groundY;
+          const moveDx = plan.x - this.x;
+          const moveDy = plan.groundY - this.groundY;
 
           const enragedMult = this.enemyType === 'ghoul' && this.hp < this.maxHp * 0.5 ? 1.24 : 1.0;
           this.vx = Math.abs(moveDx) > 14 ? Math.sign(moveDx) * this.speed * enragedMult : 0;
           this.vy = Math.abs(moveDy) > 10 ? Math.sign(moveDy) * this.speed * 0.72 * enragedMult : 0;
-
-          // Soft anti-stacking peer separation so enemy squads fan out naturally
-          if (peerEnemies) {
-            for (const peer of peerEnemies) {
-              if (peer === this || !peer.alive) continue;
-              const pdx = this.x - peer.x;
-              const pdy = this.groundY - peer.groundY;
-              const dist = Math.hypot(pdx, pdy);
-              if (dist > 0.1 && dist < 44) {
-                const push = ((44 - dist) / 44) * 68;
-                this.vx += (pdx / dist) * push;
-                this.vy += (pdy / dist) * push;
-              }
-            }
-          }
 
           const attackRangeCheck =
             this.enemyType === 'ghoul'
@@ -948,7 +965,8 @@ export class Enemy extends Fighter {
                 ? this.preferredRangeX + 38
                 : this.preferredRangeX + 10;
 
-          if (absX <= attackRangeCheck && absY <= 28 && this.attackCooldown <= 0) {
+          if (canMelee && absX <= attackRangeCheck && absY <= 28 && (!plan.flank || absX < 54)) {
+            this.attackVariant = 'melee';
             if ((this.enemyType === 'crimson_knight' || this.enemyType === 'mirror_knight') && Math.random() < 0.45) {
               this.state = 'guard';
               this.stateTimer = 540;
@@ -981,12 +999,14 @@ export class Enemy extends Fighter {
         }
       }
 
-      if (this.enemyType === 'blood_bat') {
-        this.playAnim('walk');
-      } else if (Math.abs(this.vx) > 2 || Math.abs(this.vy) > 2) {
-        this.playAnim('walk');
+      if (this.state === 'chase') {
+        this.vx += plan.pushX;
+        this.vy += plan.pushY;
+        const moving = this.enemyType === 'blood_bat' || Math.abs(this.vx) > 2 || Math.abs(this.vy) > 2;
+        this.playAnim(moving ? 'walk' : 'idle');
       } else {
-        this.playAnim('idle');
+        // Plant feet on the first windup frame and retain the chosen animation.
+        this.vx = this.vy = 0;
       }
     }
 
@@ -1027,7 +1047,13 @@ export class Enemy extends Fighter {
     if (!this.alive || this.stunTimer > 0 || this.knockdownTimer > 0 || this.hurtTimer > 0 ||
         this.enemyType === 'cultist' || this.attackVariant === 'ranged') return;
     if (this.state === 'windup') return this.stateTimer + this.attackDurationMs() - this.contactThresholdMs();
-    if (this.state !== 'attack' || this.attackFired) return;
+    if (this.state !== 'attack') return;
+    if (this.attackFired) {
+      if (this.secondHitFired) return;
+      if (this.attackVariant === 'combo2') return Math.max(0, this.stateTimer - 110);
+      if (this.enemyType === 'magma_spider') return Math.max(0, this.stateTimer - 115);
+      return;
+    }
     return Math.max(0, this.stateTimer - this.contactThresholdMs());
   }
 

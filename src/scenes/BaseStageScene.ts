@@ -1,3 +1,8 @@
+import { BossMeter, bossCaption } from '../graphics/BossMeter';
+import { battleGuide } from '../graphics/BattleGuide';
+import { ArcadeHud, showAward } from '../graphics/ArcadeHud';
+import { mountStageScenery } from '../graphics/StageScenery';
+import { grabTarget, spinBody, ThrowArc, WaveMerit } from '../systems/ArcadeCombat';
 import Phaser from 'phaser';
 import { chooseFormation, WaveDirector } from '../systems/WaveDirector';
 import { drawSpawnWarnings, entranceColor } from '../graphics/SpawnWarnings';
@@ -124,6 +129,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected classId: ClassId = 'paladin';
   protected incomingCarryover?: CarryoverState;
 
+  private arcadeHud!: ArcadeHud;
+  private merit = new WaveMerit();
+  private readonly throws = new Map<Enemy, { arc: ThrowArc; owner: PartyMemberState; damage: number }>();
   protected inputMgr!: InputManager;
   protected player!: Player;
   protected ringMenu!: RingMenuUI;
@@ -235,11 +243,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected comboText!: Phaser.GameObjects.Text;
   protected armedItemText!: Phaser.GameObjects.Text;
   protected goBanner!: Phaser.GameObjects.Container;
+  private bannerFade?: Phaser.Time.TimerEvent;
   protected waveBannerText!: Phaser.GameObjects.Text;
   protected bossHudContainer!: Phaser.GameObjects.Container;
-  protected bossHpTrail!: Phaser.GameObjects.Rectangle;
-  protected bossHpFill!: Phaser.GameObjects.Rectangle;
-  protected bossPhaseText!: Phaser.GameObjects.Text;
+  protected bossMeter!: BossMeter;
   protected bossHudShown = false;
   protected bossHudFadeOut = false;
   protected crtBadge!: Phaser.GameObjects.Text;
@@ -314,6 +321,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.arenaMinX = 0;
     this.arenaMaxX = this.isSecretRoomScene ? this.scale.width : def.worldWidth;
     this.hitstopMs = 0;
+    this.throws.clear();
+    this.merit = new WaveMerit();
     this.bufferedPresses = null;
     this.bossDefeatSlowmoMs = 0;
 
@@ -543,6 +552,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected createPlayerCallbacks(getMember: () => PartyMemberState | undefined): PlayerCallbacks {
     return {
+      onThrow: (player, dir) => this.tryThrow(player, dir, getMember()),
       onMeleeHitbox: (evt) => this.handlePlayerMeleeHitbox(evt, getMember()),
       onFireSilverBolt: (x, gy, z, facing, dmg, vy = 0, vz = 0) => {
         const m = getMember();
@@ -585,6 +595,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       onWitchHunterAirStep: (p) => this.handleWitchHunterAirStep(p),
       onClericJumpLand: (p) => this.handleClericJumpLand(p),
       onPoisonTick: (p, dmg, died) => {
+        this.breakPartyCombo();
         this.spawnHitSparks(p.x, p.groundY - 40, 0x4dff6a, 5);
         this.spawnFloatingText(p.x, p.groundY - 82, `-${dmg} 독`, '#6eff78', '15px');
         if (died && this.getAlivePartyMembers().length === 0 && !this.stageEnded) {
@@ -729,6 +740,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const inp = member.remoteInput;
     inp.upJustPressed = false;
     inp.attackPressed = false;
+    inp.throwPressed = false;
     inp.jumpPressed = false;
     inp.guardPressed = false;
     inp.specialPressed = false;
@@ -974,6 +986,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.torchSprites.push(sp);
     });
 
+    mountStageScenery(this, def, this.floorTile, this.externalBgImage);
     this.buildAtmosphereParticles(width, height, def.atmosphere);
   }
 
@@ -1586,87 +1599,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     this.add.rectangle(width/2, height-16, width, 32, 0x090913, 0.88).setScrollFactor(0).setDepth(6003);
     this.add.text(width/2, height-16,
-      'WASD 이동    Shift 대시    J 공격    K 점프    L 가드    U 특수기    R 돌파    L + R 해방    1~5 퀵슬롯    Tab 링    H 도움말',
+      'WASD 이동    Shift 대시    J 공격    K 점프    L 가드    L + J 던지기    U 특수기    R 돌파    1~5 퀵슬롯    Tab 링    H 도움말',
       { fontFamily: UI_FONT, fontSize: '13px', fontStyle: 'bold', resolution: 2, color: '#ead9bb' }
     ).setOrigin(0.5).setScrollFactor(0).setDepth(6004);
 
     // Pause / Controls Help Overlay (toggled by H)
-    const peakHeightPx = Math.round((cls.stats.jumpVelocity * cls.stats.jumpVelocity) / (2 * cls.stats.gravity));
-    const airtimeSec = ((2 * cls.stats.jumpVelocity) / cls.stats.gravity).toFixed(2);
-    const megaCost = this.player.getMegaCrashHpCost();
-    const stunSkill = getClassSkill(cls.id, 'stun_strike');
-    const launchSkill = getClassSkill(cls.id, 'rising_launcher');
-    const helpDim = this.add.rectangle(width / 2, height / 2, width, height, 0x08030c, 0.76);
-    const helpBox = this.add.rectangle(width / 2, height / 2, 756, 474, 0x150a18, 0.96).setStrokeStyle(2, 0xc47c48);
-    const helpTitle = this.add
-      .text(width / 2, height / 2 - 212, '조작 가이드 & 직업 특화 전투 메커닉  (일시정지)', {
-        fontFamily: UI_FONT, resolution: 2, fontSize: '18px',
-        fontStyle: 'bold',
-        color: '#ffe49e',
-      })
-      .setOrigin(0.5);
-    const helpBody = this.add
-      .text(
-        width / 2 - 354,
-        height / 2 - 184,
-        [
-          '• 이동 / 대시 : WASD 또는 방향키 (좌/우 더블탭 또는 Shift + 방향)',
-          '• 기본 공격 / 콤보 : J / Z  (점프 공격 · 대시 공격 · 공중 콤보 연계 지원)',
-          '• 점프 : K / X / Space   |   백점프 : 점프 ×2 (220ms 회피 무적)',
-          '• 슬라이딩 : [I] / [F] (패드 LT/RT) 또는 ↓↘→ / ↓→ + 점프 (상단 투사체·함정 회피)',
-          `• 직업 특수공격 (${cls.specialNameKo}) : ↓↘→ / ↓→ + 공격  (좌측 ↓↙← / ↓← + 공격) 또는 [U] / [V]`,
-          `• 메가 크래시 (${cls.megaCrashNameKo}) : 공격 + 점프 동시 입력 (HP ${megaCost} 소모, 피격 중 탈출 가능)`,
-          `• [상점 비급] ${stunSkill.nameKo} : ${stunSkill.commandKo}  —  ${stunSkill.helpDescKo}`,
-          `• [상점 비급] ${launchSkill.nameKo} : ${launchSkill.commandKo}  —  ${launchSkill.helpDescKo}`,
-          '• 근접 공격 예고  ─  적 위의 느낌표가 금색으로 바뀔 때 적을 향해 [L / C]를 눌러 반격하세요.',
-          '• 일식 충전  ─  근접 공격이 명중하면 ¼칸, 강공격은 ½칸, 공격 직전 저스트 가드에 성공하면 1칸',
-          '• 섬광 돌파 [R / 패드 R3]  ─  1칸을 써서 지상에서 적을 관통하며 짧게 회피합니다.',
-          '• 일식 해방 [가드 + R / 패드 B + R3]  ─  3칸으로 특수기를 즉시 충전하고 6초 동안 공격력을 30% 높입니다.',
-          '• 마우스 조작  ─  오른쪽 위 일식 패널에서 사용할 기술을 클릭하세요.',
-          '• 숫자 퀵슬롯 (즉시 사용) : [1] 단검  [2] 성수병  [3] 치유 물약  [4] 마법 스크롤  [5] 무기 순환 교체',
-          '• 링 메뉴 & 주무기 교체 : [Tab/Q/E] → [←/→] 회전 → [J/Z/Enter] 사용·장착 / [Esc] 닫기 (협동 중 비정지)',
-          '• 숨겨진 방 입장 : 벽면의 빛나는 고딕 비밀 문 앞에서 [↑] 또는 [E] (비전투 시)',
-          '• 가드 / 저스트 반격 : L / C   |   CRT : F2   |   음소거 : M',
-        ].join('\n'),
-        {
-          fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
-          color: '#f0dfd4',
-          lineSpacing: 4,
-        }
-      )
-      .setOrigin(0, 0);
-    helpBody.setScale(Math.min(1, 706 / helpBody.width));
-    const heroJumpInfo = this.add
-      .text(
-        width / 2,
-        height / 2 + 150,
-        [
-          `★ [${cls.nameKo}] 고유 패시브 — ${cls.passiveNameKo}: ${cls.passiveSummaryKo}`,
-          `⚔ 특화 전투: ${cls.combatTraitKo}  (점프 ${peakHeightPx}px / ${airtimeSec}초)`,
-        ].join('\n'),
-        {
-          fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
-          fontStyle: 'bold',
-          color: cls.accentHex,
-          align: 'center',
-          lineSpacing: 4,
-        }
-      )
-      .setOrigin(0.5);
-    heroJumpInfo.setScale(Math.min(1, 706 / heroJumpInfo.width));
-    const helpClose = this.add
-      .text(width / 2, height / 2 + 206, '▶ [H] 또는 [Esc] 키로 전투 재개 ◀', {
-        fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
-        fontStyle: 'bold',
-        color: '#ffe082',
-      })
-      .setOrigin(0.5);
-
-    this.helpOverlay = this.add
-      .container(0, 0, [helpDim, helpBox, helpTitle, helpBody, heroJumpInfo, helpClose])
-      .setScrollFactor(0)
-      .setDepth(6500)
-      .setVisible(false);
+    this.helpOverlay = battleGuide(this, this.player, coopManager.isSolo(), this.scene.key === 'ArenaScene',
+      () => this.toggleHelp(), () => this.exitSoloStage());
 
     // Combo Counter (right side)
     this.comboText = this.add
@@ -1682,6 +1621,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setDepth(6004)
       .setVisible(false);
 
+    this.arcadeHud = new ArcadeHud(this, centerHudX, this.comboText);
+
     // Arcade GO -> Banner
     const goBg = this.add.graphics();
     drawHudPlate(goBg, -48, -16, 96, 32);
@@ -1694,7 +1635,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         strokeThickness: 4,
       })
       .setOrigin(0.5);
-    this.goBanner = this.add.container(width - 84, 152, [goBg, goTxt]).setScrollFactor(0).setDepth(6010).setVisible(false);
+    this.goBanner = this.add.container(width - 84, 168, [goBg, goTxt]).setScrollFactor(0).setDepth(6010).setVisible(false);
     this.tweens.add({
       targets: this.goBanner,
       x: width - 72,
@@ -1721,58 +1662,18 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setDepth(6020)
       .setVisible(false);
 
-    // Boss HP Bar (bottom-center above footer) — 2-tier with white damage trail
-    const bossBorderColor =
-      def.id === 'stage2a'
-        ? 0x3ec6e8
-        : def.id === 'stage2b'
-          ? 0xe8b04b
-          : def.id === 'stage3'
-            ? 0xff8c2e
-            : def.id === 'stage4'
-              ? 0x62d8ff
-              : def.id === 'stage5'
-                ? 0xff4275
-                : 0xc92642;
-    const bBg = this.add.rectangle(0, 0, 560, 38, 0x14060d, 0.92).setStrokeStyle(2, bossBorderColor);
-    const bName = this.add
-      .text(-268, -14, `${def.bossNameKo}  |  ${def.bossNameEn}`, {
-        fontSize: '11px',
-        fontStyle: 'bold',
-        color:
-          def.id === 'stage2a' || def.id === 'stage4'
-            ? '#ccf8ff'
-            : def.id === 'stage3'
-              ? '#ffe0a8'
-              : def.id === 'stage5'
-                ? '#ffd4e6'
-                : '#ffccd4',
-      })
-      .setOrigin(0, 0.5);
-    this.bossPhaseText = this.add
-      .text(268, -14, 'PHASE 1', {
-        fontSize: '11px',
-        fontStyle: 'bold',
-        color: '#ffb057',
-      })
-      .setOrigin(1, 0.5);
-    const bTrack = this.add.rectangle(0, 6, 536, 12, 0x2b0b15).setStrokeStyle(1, bossBorderColor);
-    this.bossHpTrail = this.add.rectangle(-267, 6, 534, 10, 0xf8fafc).setOrigin(0, 0.5);
-    this.bossHpFill = this.add.rectangle(-267, 6, 534, 10, 0xd91c3c).setOrigin(0, 0.5);
-
-    this.bossHudContainer = this.add
-      .container(width / 2, height - 52, [bBg, bName, this.bossPhaseText, bTrack, this.bossHpTrail, this.bossHpFill])
-      .setScrollFactor(0)
-      .setDepth(6015)
-      .setVisible(false);
+    this.bossMeter = new BossMeter(this, `${def.bossNameKo}   |   ${def.bossNameEn}`);
+    this.bossHudContainer = this.bossMeter.root;
 
     this.refreshHud();
   }
 
   protected showBannerLocal(text: string, color = '#ffe29c', durationMs = 2000): void {
     this.waveBannerText.setText(text).setColor(color).setVisible(true).setAlpha(1);
+    this.waveBannerText.setScale(Math.min(1, (this.scale.width - 48) / this.waveBannerText.width));
     this.tweens.killTweensOf(this.waveBannerText);
-    this.time.delayedCall(durationMs, () => {
+    this.bannerFade?.remove(false);
+    this.bannerFade = this.time.delayedCall(durationMs, () => {
       if (this.waveBannerText.active) {
         this.tweens.add({
           targets: this.waveBannerText,
@@ -1810,7 +1711,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.refreshBadges();
   }
 
+  protected exitSoloStage(): void {
+    this.scene.start('TitleScene');
+  }
+
   protected toggleHelp(): void {
+    if (this.stageEnded) return;
     this.helpOpen = !this.helpOpen;
     this.helpOverlay.setVisible(this.helpOpen);
     soundEngine.playMenuTick();
@@ -1879,6 +1785,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.goldText.setColor(rollingNow ? '#ffe985' : '#f4c85d');
     }
 
+    const remote = this.latestGuestSnapshot?.players.find(ps => ps.slot === coopManager.mySlot);
+    const hero = this.guestRenderer?.getPlayerVisualPos(coopManager.mySlot) ?? this.player;
+    const merit = this.guestRenderer ? this.latestGuestSnapshot?.merit : this.merit.current;
+    const live = this.player.alive && !this.stageEnded && !this.ringMenu.isOpen();
+    this.arcadeHud.sync(merit, this.comboCount, this.comboDecayMs,
+      live && (remote?.canFinish ?? this.player.finishWindow.remaining > 0),
+      live && (remote?.canThrow ?? this.showThrowPrompt(this.player)), hero);
+    this.armedItemText.setVisible(!merit);
     const sel = this.ringMenu.getSelectedSlot();
     if (sel.kind === 'weapon') {
       this.armedItemText.setText(`링 메뉴 [Tab/Q/E]: [무기] ${sel.nameKo}`);
@@ -1955,11 +1869,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         this.bossHudContainer.setVisible(true).setAlpha(1);
         const bRatio = Phaser.Math.Clamp(gBoss.hp / Math.max(1, gBoss.maxHp), 0, 1);
         const bTrailRatio = Phaser.Math.Clamp(Math.max(gBoss.trailHp, gBoss.hp) / Math.max(1, gBoss.maxHp), 0, 1);
-        this.bossHpTrail.setScale(bTrailRatio, 1).setVisible(bTrailRatio > 0.001);
-        this.bossHpFill.setScale(bRatio, 1).setVisible(bRatio > 0.001);
-        this.bossPhaseText
-          .setText(`PHASE ${gBoss.phase}`)
-          .setColor(gBoss.phase === 3 ? '#ff5470' : gBoss.phase === 2 ? '#ffd066' : '#ffb057');
+        this.bossMeter.sync(bRatio, bTrailRatio, gBoss.phase, gBoss.caption);
       } else {
         this.bossHudContainer.setVisible(false);
       }
@@ -1970,23 +1880,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.bossHudContainer.setVisible(true);
       const bRatio = Phaser.Math.Clamp(this.boss.hp / Math.max(1, this.boss.maxHp), 0, 1);
       const bTrailRatio = this.boss.getDamageTrailRatio();
-      this.bossHpTrail.setScale(bTrailRatio, 1).setVisible(bTrailRatio > 0.001);
-      const barColor =
-        this.boss.phase === 3
-          ? this.boss.hudBarColorPhase3 ?? this.boss.hudBarColorPhase2
-          : this.boss.phase === 2
-            ? this.boss.hudBarColorPhase2
-            : this.boss.hudBarColorPhase1;
-      const phaseLabel =
-        this.boss.phase === 3
-          ? this.boss.phase3LabelKo ?? 'PHASE 3'
-          : this.boss.phase === 2
-            ? this.boss.phase2LabelKo
-            : 'PHASE 1';
-      this.bossHpFill.setScale(bRatio, 1).setVisible(bRatio > 0.001).setFillStyle(barColor);
-      this.bossPhaseText
-        .setText(phaseLabel)
-        .setColor(this.boss.phase === 3 ? '#ff5470' : this.boss.phase === 2 ? '#ffd066' : '#ffb057');
+      this.bossMeter.sync(bRatio, bTrailRatio, this.boss.phase, bossCaption(this.boss, this.bossMeter.name.text));
 
       if (!this.boss.alive && !this.boss.hasActiveDamageTrail() && !this.bossHudFadeOut) {
         this.bossHudFadeOut = true;
@@ -2167,17 +2061,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected registerComboHit(): void {
+    this.merit.hit();
     this.comboCount++;
     this.comboDecayMs = 2600;
     if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
-    if (this.comboCount >= 2) {
-      this.comboText.setText(`${this.comboCount} HIT COMBO!`).setVisible(true).setScale(1.25);
-      this.tweens.add({
-        targets: this.comboText,
-        scale: 1.0,
-        duration: 140,
-      });
-    }
   }
 
   protected spawnSlideDust(x: number, groundY: number, dir: 1 | -1): void {
@@ -2825,6 +2712,64 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.refreshHud();
   }
 
+  private showThrowPrompt(p: Player): boolean {
+    return p.guarding && p.throwCooldown <= 0 &&
+      !!grabTarget(p.x, p.groundY, p.facing, this.enemies, e => this.throws.has(e) || e.isPhased());
+  }
+
+  private tryThrow(p: Player, dir: 1 | -1, owner?: PartyMemberState): boolean {
+    if (!owner || this.stageEnded) return false;
+    const foe = grabTarget(p.x, p.groundY, dir, this.enemies, e => this.throws.has(e) || e.isPhased());
+    if (!foe) return false;
+    const camera = this.cameras.main;
+    const min = Math.max(this.arenaMinX, camera.scrollX) + 26;
+    const max = Math.min(this.arenaMaxX, camera.scrollX + camera.width) - 26;
+    const arc = new ThrowArc(foe.x, foe.groundY, p.groundY, p.x, dir, min, max);
+    arc.hit.add(foe);
+    // Keep the thrown enemy alive until impact. Its ordinary hurt logic suppresses AI.
+    foe.takeDamage(0, dir, 0, 150);
+    foe.hurtTimer = Math.max(foe.hurtTimer, arc.duration + 60);
+    this.throws.set(foe, { arc, owner, damage: p.getEffectiveAtk() });
+    this.spawnHitSparks(foe.x, foe.groundY - 45, 0xffcc70, 6);
+    this.playMeleeImpact({ x: foe.x, y: foe.groundY - 38, kind: 'light', angle: -56, dir, color: 0xffc965 });
+    return true;
+  }
+
+  private updateThrows(dtMs: number): void {
+    for (const [foe, { arc, owner, damage }] of this.throws) {
+      if (!foe.alive || this.stageEnded) {
+        this.throws.delete(foe);
+        continue;
+      }
+      const pos = arc.advance(dtMs);
+      foe.x = pos.x;
+      foe.groundY = pos.y;
+      foe.z = pos.z;
+      foe.vx = foe.vy = foe.vz = 0;
+      if (!pos.released) continue;
+      // Use ordinary melee resolution, including breakable scenery, armor and multipart bosses.
+      // One hit set spans the entire flight, even when the simulation slows on impact.
+      this.handlePlayerMeleeHitbox({
+        x: pos.x, groundY: pos.y, rangeX: 37, rangeY: 26, damage: Math.round(damage * 1.12),
+        knockbackX: 235, launchZ: 188, heavy: true, facing: arc.dir, undeadBonus: 1,
+        isThrow: true, hitSet: arc.hit,
+      }, owner);
+      if (!pos.landed || !foe.alive) continue;
+      this.throws.delete(foe);
+      const amount = Math.round(damage * (arc.wall ? 1.95 : 1.4));
+      const died = foe.takeDamage(amount, arc.wall ? -arc.dir : arc.dir, arc.wall ? 128 : 78, 0);
+      foe.knockdownTimer = 390;
+      foe.hurtTimer = 290;
+      this.registerComboHit();
+      owner.player.eclipse.earn('heavy');
+      this.drawGroundShockwaveEllipseVfx(pos.x, pos.y, 102, 32, 0xffbb66, 240);
+      this.spawnFloatingText(pos.x, pos.y - 66, (arc.wall ? '벽 충돌 ' : '메치기 ') + amount, '#ffdb91', '18px');
+      this.playMeleeImpact({ x: pos.x, y: pos.y - 12, kind: arc.wall ? 'finish' : 'heavy',
+        angle: arc.wall ? 0 : 69, dir: arc.dir, color: 0xffba51 });
+      if (died) this.onEnemyKilled(foe, owner);
+    }
+  }
+
   protected handlePlayerMeleeHitbox(evt: PlayerHitboxEvent, actor?: PartyMemberState): void {
     let impact: Impact | undefined;
     let cleanHit = false;
@@ -3042,19 +2987,31 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
 
     // A swing earns charge once, even when a finisher hits a whole group.
-    if (cleanHit && !evt.isEclipseStep) actorPlayer.eclipse.earn(kind === 'heavy' ? 'heavy' : 'light');
+    if (cleanHit && (evt.timedFinish || evt.isThrow)) this.merit.technique();
+    if (cleanHit && evt.opensFinish) actorPlayer.finishWindow.open();
+    if (cleanHit && !evt.isEclipseStep && !evt.isThrow) {
+      actorPlayer.eclipse.earn(evt.timedFinish ? 'parry' : kind === 'heavy' ? 'heavy' : 'light');
+    }
+    if (cleanHit && evt.timedFinish) {
+      if (impact) impact.kind = 'finish';
+      this.spawnFloatingText(actorPlayer.x, actorPlayer.groundY - 115, '절명타!', '#ffdf74', '20px');
+      this.drawRingBurstVfx(actorPlayer.x + evt.facing * 42, actorPlayer.groundY - 52, 85, 0xffdd77, 235);
+    }
     if (impact) this.playMeleeImpact(impact);
   }
 
   private playMeleeImpact(hit: Impact): void {
     showImpact(this, hit);
-    soundEngine.playImpact(hit.kind);
+    soundEngine.playImpact(hit.kind, (hit.x - this.cameras.main.scrollX) / this.cameras.main.width - 0.5);
     this.hitstopMs = Math.max(this.hitstopMs, impactProfiles[hit.kind].stop);
     this.queueNetEvent({ t: 'impact', hit });
   }
 
   protected handleParryCounter(player: Player, isJustGuard = true): void {
-    if (isJustGuard) player.eclipse.earn('parry');
+    if (isJustGuard) {
+      this.merit.technique();
+      player.eclipse.earn('parry');
+    }
     const isPaladin = player.classDef.id === 'paladin';
     const label = isPaladin
       ? isJustGuard
@@ -3902,6 +3859,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
   }
 
+  private breakPartyCombo(): void {
+    this.merit.breakChain(true);
+    this.comboCount = this.comboDecayMs = 0;
+    this.comboText.setVisible(false);
+  }
+
   protected applyDamageToPlayer(
     damage: number,
     sourceX: number,
@@ -3911,6 +3874,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   ): boolean {
     if (this.stageEnded || this.bossDefeated) return false;
     const outcome = targetPlayer.takeDamage(damage, sourceX, knockX, launchZ);
+    if (outcome === 'hit' || outcome === 'armor') this.breakPartyCombo();
     const isLocal = targetPlayer === this.player;
     const targetMember = this.getPartyMemberByPlayer(targetPlayer);
 
@@ -3954,8 +3918,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
     } else if (outcome === 'hit') {
       const isHeavyKd = targetPlayer.isKnockedDown();
       if (isLocal) {
-        this.comboCount = 0;
-        this.comboText.setVisible(false);
         this.cameras.main.shake(isHeavyKd ? 195 : 150, isHeavyKd ? 0.011 : 0.008);
       }
       if (targetMember) {
@@ -3978,6 +3940,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected onEnemyKilled(enemy: Enemy, killer?: PartyMemberState): void {
+    this.throws.delete(enemy);
     this.kills++;
     this.score += enemy.scoreValue;
     if (killer && killer.player !== this.player) {
@@ -4639,20 +4602,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected spawnRegularEnemy(type: RegularEnemyType, x: number, groundY: number): Enemy {
     const enemy = new Enemy(this, type, x, groundY, {
       onEnemyMeleeHit: (e, dmg, knockX, launchZ) => {
-        const alive = this.getAlivePartyMembers();
-        let hitAny = false;
-        for (const m of alive) {
-          if (Math.abs(m.player.x - e.x) <= 125 && Math.abs(m.player.groundY - e.groundY) <= 56) {
-            this.applyDamageToPlayer(dmg, e.x, knockX, launchZ, m.player);
-            hitAny = true;
-          }
+        let hit = false;
+        for (const m of this.getAlivePartyMembers()) {
+          if (!e.canHitHero(m.player)) continue;
+          hit = true;
+          this.applyDamageToPlayer(dmg, e.x, knockX, launchZ, m.player);
         }
-        if (!hitAny && alive.length > 0) {
-          const nearest = this.getNearestAlivePlayer(e.x, e.groundY);
-          if (Math.abs(nearest.x - e.x) <= 165 && Math.abs(nearest.groundY - e.groundY) <= 72) {
-            this.applyDamageToPlayer(dmg, e.x, knockX, launchZ, nearest);
-          }
-        }
+        return hit;
       },
       onEnemyFireOrb: (ox, ogy, facing, dmg, vy = 0, kind = 'cultist_orb') => {
         this.projectiles.push(new Projectile(this, kind, false, ox, ogy, 38, facing * 280, 0, dmg, 2100, false, vy));
@@ -4723,6 +4679,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected startWave(wave: WaveDefinition): void {
     const def = this.stageDef;
     this.waveActive = true;
+    if (!wave.isBoss) this.merit.begin();
     this.arenaMinX = wave.lockMinX;
     this.arenaMaxX = wave.lockMaxX;
     this.showGoBanner(false);
@@ -4837,11 +4794,15 @@ export abstract class BaseStageScene extends Phaser.Scene {
       return;
     }
 
+    this.waveDirector = this.createWaveDirector(wave, this.waveDirector?.formation);
+    this.advanceSpawns(0);
+  }
+
+  protected createWaveDirector(wave: WaveDefinition, previous?: WaveDirector['formation']): WaveDirector {
     const thief = !this.isSecretRoomScene && !this.shadowThiefSpawnedThisStage && Math.random() < 0.38;
     this.shadowThiefSpawnedThisStage ||= thief;
-    const formation = chooseFormation(def.id, wave, this.waveDirector?.formation);
-    this.waveDirector = new WaveDirector(wave, formation, Math.random() < 0.5, thief);
-    this.advanceSpawns(0);
+    const formation = chooseFormation(this.stageDef.id, wave, previous);
+    return new WaveDirector(wave, formation, Math.random() < 0.5, thief);
   }
 
   private advanceSpawns(dtMs: number): void {
@@ -4948,14 +4909,32 @@ export abstract class BaseStageScene extends Phaser.Scene {
           if (boss instanceof BossAshvael) {
             boss.completeTrueFinalTransform();
           }
-          const nameTextObj = this.bossHudContainer?.list?.[1] as Phaser.GameObjects.Text | undefined;
-          nameTextObj?.setText('TRUE FINAL BOSS · 심연의 대악마 아슈바엘  |  ABYSSAL ARCHDEMON');
+          this.bossMeter.name.setText('TRUE FINAL BOSS · 심연의 대악마 아슈바엘  |  ABYSSAL ARCHDEMON');
           this.crimsonTarget = 0.85;
           this.cameras.main.flash(380, 255, 50, 70);
           this.showBanner('TRUE FINAL BOSS — 심연의 대악마 아슈바엘 강림! (2회차)', '#ff4268', 2600);
         },
       });
     });
+  }
+
+  private rewardWave(): void {
+    const result = this.merit.claim();
+    if (!result) return;
+    this.gold += result.gold;
+    this.score += result.score;
+    for (const m of this.partyMembers) {
+      if (m.player === this.player) {
+        m.score = this.score;
+        m.gold = this.gold;
+      } else {
+        m.score += result.score;
+        m.gold += result.gold;
+      }
+    }
+    this.waveBannerText.setVisible(false);
+    showAward(this, result);
+    this.queueNetEvent({ t: 'award', result });
   }
 
   protected updateWaves(dtMs: number): void {
@@ -4982,6 +4961,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
             (g) => g.isObjectiveAlive() && g.x >= this.arenaMinX - 40 && g.x <= this.arenaMaxX + 40
           );
         if (!anyAlive && !anyObjectiveAlive && this.pendingSpawns <= 0) {
+          this.rewardWave();
           this.waveActive = false;
           this.currentWaveIdx++;
           this.arenaMinX = Math.max(0, this.cameras.main.scrollX);
@@ -5147,6 +5127,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (this.comboDecayMs > 0) {
       this.comboDecayMs -= dtMs;
       if (this.comboDecayMs <= 0) {
+        this.merit.breakChain(false);
         this.comboCount = 0;
         this.comboText.setVisible(false);
       }
@@ -5203,6 +5184,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       }
     }
 
+    this.updateThrows(dtMs);
     // Update Enemies (target nearest alive party member)
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
@@ -5212,13 +5194,20 @@ export abstract class BaseStageScene extends Phaser.Scene {
       }
       const target = this.getNearestAlivePlayer(e.x, e.groundY);
       e.updateEnemy(dtSec, target, this.arenaMinX + 20, this.arenaMaxX - 20, this.enemies);
+      const tossed = this.throws.get(e);
+      if (tossed) {
+        spinBody(e.sprite, tossed.arc.rotation);
+        e.sprite.setDepth(e.groundY + 20);
+      }
     }
 
     // Update Boss (target nearest alive party member)
     if (this.boss && this.boss.alive) {
       const aliveMinions = this.enemies.filter((e) => e.alive).length;
       const bossTarget = this.getNearestAlivePlayer(this.boss.x, this.boss.groundY);
-      this.boss.updateBoss(dtSec, bossTarget, this.arenaMinX + 34, this.arenaMaxX - 34, aliveMinions);
+      // Leave room for the final form's wider shoulders at either camera edge.
+      const margin = this.boss instanceof BossAshvael && this.boss.round === 2 ? 100 : 34;
+      this.boss.updateBoss(dtSec, bossTarget, this.arenaMinX + margin, this.arenaMaxX - margin, aliveMinions);
     }
 
     // Update Stage Floor Hazards / Gimmicks (checks all alive party members + damages enemies pushed into traps!)
@@ -5649,8 +5638,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
   }
 
+  private updateBattleMusic(phase = 0): void {
+    soundEngine.setBattleIntensity(phase > 1 || this.comboCount >= 10 ? 2 : phase || this.waveActive ? 1 : 0);
+  }
+
   protected updateCameraAndVisuals(realDtSec: number): void {
     this.boss?.syncArtwork();
+    this.updateBattleMusic(this.boss?.phase);
     const cam = this.cameras.main;
     const alive = this.getAlivePartyMembers();
     const focusX =
@@ -5765,8 +5759,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
         score: isLocal ? this.score : m.score,
         gold: isLocal ? this.gold : m.gold,
         kills: isLocal ? this.kills : m.kills,
-        comboCount: isLocal ? this.comboCount : m.comboCount,
-        maxCombo: isLocal ? this.maxCombo : m.maxCombo,
+        canFinish: m.player.finishWindow.remaining > 0,
+        canThrow: this.showThrowPrompt(m.player),
+        comboCount: this.comboCount,
+        maxCombo: Math.max(this.maxCombo, m.maxCombo),
         equippedWeaponId: isLocal ? this.equippedWeaponId : m.equippedWeaponId,
         ownedWeapons: isLocal ? [...this.ownedWeapons] : [...m.ownedWeapons],
         unlockedSkills: m.player.getUnlockedSkills(),
@@ -5784,6 +5780,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       isSecretRoom: this.isSecretRoomScene,
       elapsedSeconds: Math.round(this.stageElapsedSec * 100) / 100,
       waveActive: this.waveActive,
+      merit: this.merit.current,
+      comboMs: Math.round(this.comboDecayMs),
       currentWaveIdx: this.currentWaveIdx,
       arenaMinX: this.arenaMinX,
       arenaMaxX: this.arenaMaxX,
@@ -5811,6 +5809,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         alive: e.alive,
         stun: e.stunTimer > 0,
         knockdown: e.knockdownTimer > 120,
+        spin: this.throws.get(e)?.arc.rotation,
         hitFlash: e.hitFlashTimer > 0,
       })),
       boss:
@@ -5818,6 +5817,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           ? {
               type: this.stageDef.bossType,
               art: this.boss.getArtPose(),
+              caption: bossCaption(this.boss, this.bossMeter.name.text),
               x: Math.round(this.boss.x * 10) / 10,
               groundY: Math.round(this.boss.groundY * 10) / 10,
               z: Math.round(this.boss.z * 10) / 10,
@@ -5877,6 +5877,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         })),
       props: this.props.map((pr, idx) => ({ idx, broken: pr.broken, hp: pr.hp })),
       hazards: this.hazards.map((hz, idx) => ({ idx, ...hz.getNetState() })),
+      gimmicks: this.gimmicks.map((g, idx) => g.getNetState(idx)),
       strikes: this.strikeTasks.map((st) => ({
         id: this.getNetId(st),
         x: Math.round(st.x),
@@ -5963,6 +5964,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       ringOpen: this.ringMenu.isOpen(),
       upJustPressed: false,
       attackPressed: false,
+      throwPressed: false,
       jumpPressed: false,
       guardPressed: false,
       specialPressed: false,
@@ -6018,6 +6020,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     // 3. Interpolate all puppets smoothly at 60fps & update camera/parallax/HUD
     this.guestRenderer?.interpolate(realDtSec);
+    this.updateBattleMusic(this.latestGuestSnapshot?.boss?.phase);
     const myPos = this.guestRenderer?.getPlayerVisualPos(coopManager.mySlot);
     if (myPos) {
       this.player.x = myPos.x;
@@ -6033,7 +6036,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
       for (const h of this.latestGuestSnapshot.hazards) {
         const hz = this.hazards[h.idx];
-        if (hz) hz.applyNetVisual(h.state, h.progress, realDtSec);
+        if (hz) hz.applyNetVisual(h.state, h.progress, realDtSec, h.suppressed);
+      }
+      for (const g of this.latestGuestSnapshot.gimmicks ?? []) {
+        this.gimmicks[g.idx]?.applyNetVisual(g, realDtSec, this.player.x);
       }
 
       const fx = getArcadePostFX(cam);
@@ -6076,11 +6082,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     // Sync props
     for (const ps of snap.props) {
       const prop = this.props[ps.idx];
-      if (prop && ps.broken && !prop.broken) {
-        prop.broken = true;
-        prop.hp = 0;
-        prop.sprite.setFrame(1).setAlpha(0.75);
-      }
+      prop?.syncState(ps.hp, ps.broken);
     }
 
     // Sync secret doors
@@ -6119,6 +6121,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.gold = me.gold;
       this.kills = me.kills;
       this.comboCount = me.comboCount;
+      this.comboDecayMs = snap.comboMs;
       this.maxCombo = me.maxCombo;
 
       const weaponsChanged =

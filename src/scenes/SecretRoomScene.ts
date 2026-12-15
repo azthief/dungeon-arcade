@@ -8,6 +8,7 @@ import { FieldPickup } from '../entities/PropAndPickup';
 import { PlayerHitboxEvent } from '../entities/Player';
 import { Projectile } from '../entities/Projectile';
 import { SecretMidBoss } from '../entities/SecretMidBoss';
+import { mountSecretVault } from '../graphics/SecretVault';
 import { getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
 import { resolvePropSprite, resolveSecretDoorSprite, SecretDoorVisualState } from '../assets/AssetManifest';
@@ -69,20 +70,7 @@ export class SecretRoomScene extends BaseStageScene {
 
     soundEngine.playBgm('secret');
 
-    // Dedicated gothic treasure sanctuary room background
-    this.add.image(width / 2, height / 2, 'bg_secret_room').setDepth(-40);
-
-    // Warm gilded braziers along the sanctum back wall
-    const torchCoords = [
-      { x: 245, y: 210 },
-      { x: 480, y: 196 },
-      { x: 715, y: 210 },
-      { x: 865, y: 215 },
-    ];
-    torchCoords.forEach((t) => {
-      const sp = this.add.sprite(t.x, t.y, 'fx_torch').play('torch_burn').setDepth(6);
-      this.torchSprites.push(sp);
-    });
+    this.torchSprites.push(...mountSecretVault(this, this.stageDef.id));
 
     // Mystical floating gold & arcane dust particles
     this.add
@@ -98,12 +86,12 @@ export class SecretRoomScene extends BaseStageScene {
         tint: [0xffe066, 0xc77dff, 0x7ef2ff],
       })
       .setScrollFactor(0)
-      .setDepth(4200);
+      .setDepth(8);
 
     if (this.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
       const fx = getArcadePostFX(this.cameras.main);
       if (fx) {
-        fx.setThemeColors([0.96, 0.72, 0.34], [0.28, 0.08, 0.36]);
+        fx.setThemeColors(this.stageDef.lightColorRgb, this.stageDef.vignetteColorRgb);
         fx.crimsonIntensity = 0.2;
       }
     }
@@ -304,8 +292,7 @@ export class SecretRoomScene extends BaseStageScene {
       this.bossHudShown = true;
       this.bossHudFadeOut = false;
       this.bossHudContainer.setVisible(true).setAlpha(1);
-      const nameTextObj = this.bossHudContainer.list[1] as Phaser.GameObjects.Text | undefined;
-      nameTextObj?.setText(`MID-BOSS · ${this.boss.displayNameKo}  |  ${this.boss.displayNameEn}`);
+      this.bossMeter.name.setText(`MID-BOSS · ${this.boss.displayNameKo}  |  ${this.boss.displayNameEn}`);
     }
     const introMsg =
       this.boss instanceof SecretMidBoss
@@ -582,6 +569,11 @@ export class SecretRoomScene extends BaseStageScene {
         parent.returnFromSecretRoom(updatedCarryover, this.doorDef.id);
       }
     });
+  }
+
+  protected override exitSoloStage(): void {
+    if (this.scene.isPaused(this.parentSceneKey)) this.scene.stop(this.parentSceneKey);
+    super.exitSoloStage();
   }
 
   protected override finishStage(victory: boolean): void {

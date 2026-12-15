@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
 import { TitleScene } from './scenes/TitleScene';
 import { LobbyScene } from './scenes/LobbyScene';
+import { ArenaScene } from './scenes/ArenaScene';
 import { Stage1Scene } from './scenes/Stage1Scene';
 import { Stage2AScene } from './scenes/Stage2AScene';
 import { Stage2BScene } from './scenes/Stage2BScene';
@@ -36,6 +37,7 @@ const config: Phaser.Types.Core.GameConfig = {
     TitleScene,
     LobbyScene,
     Stage1Scene,
+    ArenaScene,
     Stage2AScene,
     Stage2BScene,
     Stage3Scene,

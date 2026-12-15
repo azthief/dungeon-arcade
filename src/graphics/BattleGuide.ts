@@ -1,0 +1,123 @@
+import Phaser from 'phaser';
+import { getClassSkill } from '../data/skills';
+import type { Player } from '../entities/Player';
+import { drawHudPlate, UI_FONT } from '../systems/BattleHud';
+
+/** Single-screen guide. The backdrop also prevents clicks from reaching quick slots below it. */
+export function battleGuide(
+  scene: Phaser.Scene,
+  player: Player,
+  solo: boolean,
+  arena: boolean,
+  close: () => void,
+  exit: () => void
+) {
+  const cls = player.classDef;
+  const layout = scene.add.container(480, 270).setScrollFactor(0).setDepth(7900).setVisible(false);
+  layout.add(scene.add.rectangle(0, 0, 976, 560, 0x070511, 0.81).setInteractive());
+  const border = scene.add.graphics();
+  drawHudPlate(border, -443, -251, 886, 502);
+  border.fillStyle(0xae845f, 0.4).fillRect(0, -189, 1, 387).fillRect(-418, 201, 836, 1);
+  layout.add(border);
+  const label = (x: number, y: number, msg: string, size: number, color: string, limit: number, bold = false) => {
+    const t = scene.add
+      .text(x, y, msg, {
+        fontFamily: UI_FONT,
+        fontSize: size + 'px',
+        resolution: 2,
+        fontStyle: bold ? 'bold' : 'normal',
+        color,
+      })
+      .setOrigin(0, 0.5);
+    if (t.width > limit) t.setScale(limit / t.width);
+    layout.add(t);
+    return t;
+  };
+  const category = (x: number, y: number, msg: string) => {
+    border.fillStyle(0x473044, 0.66).fillRect(x, y - 13, 396, 26);
+    border.fillStyle(0xe4b66e).fillRect(x, y - 13, 3, 26);
+    label(x + 12, y, msg, 15, '#ffda90', 375, true);
+  };
+  const row = (x: number, y: number, key: string, action: string) => {
+    label(x + 5, y, key, 14, '#8bdef5', 104, true);
+    label(x + 118, y, action, 14, '#f4e0cf', 277);
+  };
+  const line = (x: number, y: number, msg: string, color = '#eedac6') => label(x + 5, y, msg, 14, color, 390);
+  const left = -417,
+    right = 21;
+  label(left, -216, arena ? '90초 투기장' : '전투 수첩', 23, '#ffe09d', 195, true);
+  label(
+    -231,
+    -215,
+    solo ? '일시 정지' : '협동 플레이 중에도 전투가 계속됩니다',
+    14,
+    solo ? '#b9e6e8' : '#ff9682',
+    315,
+    true
+  );
+  label(288, -216, 'F2  화면 효과     M  음소거', 13, '#beaab7', 150);
+
+  category(left, -175, '이동과 전투');
+  row(left, -144, 'WASD  /  방향키', '이동     ·     Shift 또는 좌우 두 번으로 대시');
+  row(left, -118, 'J  /  Z', '연속 공격     ·     황금색 J에 맞춰 절명타');
+  row(left, -92, 'K  /  X  /  Space', '점프     ·     빠르게 두 번 눌러 백점프');
+  row(left, -66, 'I  /  F', '슬라이딩     ·     상단 공격과 함정 회피');
+  row(left, -40, 'L  /  C', '가드     ·     금색 느낌표에 맞춰 저스트 가드');
+  row(left, -14, 'L + J', '가까운 적을 방향키 쪽으로 던지기');
+  row(left, 12, 'U  /  V  /  ↓→ J', cls.specialNameKo + '   ·   직업 특수기');
+  row(left, 38, 'J + K', cls.megaCrashNameKo + '   ·   피격 중 탈출   HP −' + player.getMegaCrashHpCost());
+  category(left, 73, '장비와 탐색');
+  row(left, 105, '1 / 2 / 3 / 4', '단검  /  성수  /  물약  /  마법 두루마리');
+  row(left, 131, '5', '주무기 교체');
+  row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   ← → 선택   J 사용   Esc 닫기');
+  if (arena) line(left, 183, '세 무리를 돌파하고 수문장을 쓰러뜨리세요.');
+  else row(left, 183, '↑  /  E', '전투가 끝난 뒤 빛나는 비밀 문으로 입장');
+
+  category(right, -175, '일식과 묘기');
+  row(right, -144, 'R   ·   1칸', '섬광 돌파   ·   적을 관통하며 짧게 회피');
+  row(right, -118, 'L + R   ·   3칸', '특수기 재충전   ·   6초 동안 공격력 +30%');
+  line(right, -92, '근접 공격 ¼칸   ·   강공격 ½칸   ·   저스트 가드 1칸');
+  line(right, -66, '절명타로 마지막 타격의 피해를 45% 높이고 1칸 충전');
+  line(right, -40, '던진 적이 다른 적과 부딪히면 둘 다 피해를 받습니다.');
+  line(right, -14, '무피격, 6연타, 묘기를 모두 달성하면 S 등급과 50 G', '#ffdc8b');
+  line(right, 12, '묘기 조건은 저스트 가드, 절명타, 던져서 적 맞히기 중 하나');
+  line(
+    right,
+    38,
+    arena
+      ? '한 무리마다 HP 15와 일식 1칸 회복   ·   남은 초당 100점'
+      : '방어에 성공하면 무피격 보상을 유지할 수 있습니다.'
+  );
+  category(right, 73, cls.nameKo + '   ◆   ' + cls.passiveNameKo);
+  line(right, 104, cls.passiveSummaryKo, cls.accentHex);
+  line(right, 130, cls.combatTraitKo);
+  if (arena) {
+    line(right, 156, '전투 중에만 시간이 흐릅니다. 같은 조건으로 다시 도전해 보세요.');
+    line(right, 182, '이 브라우저에 지역과 직업별 최고 점수를 저장합니다.');
+  } else {
+    for (const [idx, id] of (['stun_strike', 'rising_launcher'] as const).entries()) {
+      const skill = getClassSkill(cls.id, id);
+      line(right, 156 + idx * 26, '상점 비급    ' + skill.nameKo + '     ·     ' + skill.commandKo, '#d7c0eb');
+    }
+  }
+
+  const resume = scene.add
+    .rectangle(0, 225, 208, 32, 0x6a412b)
+    .setStrokeStyle(1, 0xf3c686)
+    .setInteractive({ useHandCursor: true })
+    .on('pointerdown', close);
+  layout.add(resume);
+  label(-73, 225, '계속하기     [ H  /  Esc ]', 15, '#ffe5a6', 160, true);
+  if (solo) {
+    const quit = label(310, 226, '영웅 선택으로', 14, '#e9b2a8', 112, true).setInteractive({ useHandCursor: true });
+    const reset = () => quit.setText('영웅 선택으로');
+    quit.on('pointerout', reset);
+    quit.on('pointerdown', () => {
+      if (quit.text === '영웅 선택으로') {
+        quit.setText('포기하려면 한 번 더');
+        scene.time.delayedCall(3000, reset);
+      } else exit();
+    });
+  }
+  return layout;
+}

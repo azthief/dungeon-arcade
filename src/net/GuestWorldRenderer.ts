@@ -1,10 +1,12 @@
+import { showAward } from '../graphics/ArcadeHud';
+import { spinBody } from '../systems/ArcadeCombat';
 import { usesBossSprite } from '../graphics/boss/Pose';
 import { BossArtwork } from '../graphics/boss/BossArtwork';
 import { drawStrikeCue } from '../graphics/StrikeCue';
 import { showImpact } from '../graphics/Impact';
 import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
-import { WEAPON_MAP } from '../data/weapons';
+import { FieldPickup } from '../entities/PropAndPickup';
 import { ProjectileKind } from '../entities/Projectile';
 import { TelegraphStrikeStyle } from '../entities/BossBase';
 import {
@@ -27,7 +29,7 @@ import {
   WorldSnapshot,
 } from './CoopProtocol';
 import { soundEngine } from '../audio/SoundEngine';
-import { resolveFighterSprite, resolvePickupVisual } from '../assets/AssetManifest';
+import { resolveFighterSprite } from '../assets/AssetManifest';
 
 interface GuestPlayerPuppet {
   slot: number;
@@ -69,6 +71,7 @@ interface GuestPlayerPuppet {
 }
 
 interface GuestEnemyPuppet {
+  spin?: number;
   strikeMs?: number;
   id: number;
   sprite: Phaser.GameObjects.Sprite;
@@ -143,16 +146,10 @@ interface GuestProjPuppet {
 }
 
 interface GuestPickupPuppet {
-  id: number;
-  sprite: Phaser.GameObjects.Image;
-  shadow: Phaser.GameObjects.Image;
-  glow?: Phaser.GameObjects.Arc;
+  item: FieldPickup;
   targetX: number;
   targetGroundY: number;
   targetZ: number;
-  x: number;
-  groundY: number;
-  z: number;
 }
 
 const PROJ_TEX_MAP: Record<ProjectileKind, string> = {
@@ -606,7 +603,8 @@ export class GuestWorldRenderer {
           e.sprite.setAngle(0);
         }
       }
-      e.sprite.setDepth(e.groundY + 10);
+      if (e.spin !== undefined) spinBody(e.sprite, e.spin);
+      e.sprite.setDepth(e.groundY + (e.spin !== undefined ? 20 : 10));
 
       if (!e.knockdown && !e.isFloating && e.z <= 2 && e.motionAction === 'walk' && speedPx > 38) {
         e.dustTimer -= dtMs;
@@ -696,13 +694,11 @@ export class GuestWorldRenderer {
     }
 
     for (const pk of this.pickups.values()) {
-      pk.x += (pk.targetX - pk.x) * lerp;
-      pk.groundY += (pk.targetGroundY - pk.groundY) * lerp;
-      pk.z += (pk.targetZ - pk.z) * lerp;
-      const py = Math.round(pk.groundY - pk.z);
-      pk.sprite.setPosition(Math.round(pk.x), py).setDepth(pk.groundY + 8);
-      pk.shadow.setPosition(Math.round(pk.x), Math.round(pk.groundY)).setDepth(pk.groundY - 1);
-      pk.glow?.setPosition(Math.round(pk.x), py - 16).setDepth(pk.groundY + 7);
+      const { item } = pk;
+      item.x += (pk.targetX - item.x) * lerp;
+      item.groundY += (pk.targetGroundY - item.groundY) * lerp;
+      item.z += (pk.targetZ - item.z) * lerp;
+      item.render(dtSec);
     }
   }
 
@@ -949,6 +945,7 @@ export class GuestWorldRenderer {
       puppet.targetGroundY = es.groundY;
       puppet.targetZ = es.z;
       puppet.facing = es.facing;
+      puppet.spin = es.spin;
       puppet.strikeMs = es.strikeMs;
       puppet.knockdown = es.knockdown;
       puppet.animSuffix = es.animState ?? this.extractAnimSuffix(es.animKey);
@@ -1122,42 +1119,9 @@ export class GuestWorldRenderer {
       seen.add(pk.id);
       let puppet = this.pickups.get(pk.id);
       if (!puppet) {
-        let fallbackKey = 'pickup_gold';
-        if (pk.type === 'weapon' && pk.weaponId) {
-          fallbackKey = WEAPON_MAP[pk.weaponId]?.iconKey ?? 'icon_weapon_storm';
-        } else if (pk.type === 'meat') fallbackKey = 'pickup_meat';
-        else if (pk.type === 'scroll') fallbackKey = 'pickup_scroll';
-        else if (pk.type === 'dagger_pack') fallbackKey = 'pickup_dagger_pack';
-        else if (pk.type === 'holy_water_pack') fallbackKey = 'pickup_holy_water_pack';
-
-        const resolvedPickup = resolvePickupVisual(this.scene, pk.type, fallbackKey, pk.type === 'weapon' ? 1.2 : 1.0);
-        const shadow = this.scene.add
-          .image(pk.x, pk.groundY, 'fx_shadow')
-          .setScale(pk.type === 'weapon' ? 0.66 : 0.54)
-          .setAlpha(0.74);
-        let glow: Phaser.GameObjects.Arc | undefined;
-        if (pk.type === 'weapon' && pk.weaponId) {
-          const wDef = WEAPON_MAP[pk.weaponId];
-          glow = this.scene.add
-            .circle(pk.x, pk.groundY - pk.z - 16, 22, wDef.rarityColor, 0.28)
-            .setStrokeStyle(2, wDef.rarityColor, 0.85);
-        }
-        const sprite = this.scene.add
-          .image(pk.x, pk.groundY - pk.z, resolvedPickup.textureKey)
-          .setOrigin(resolvedPickup.originX, resolvedPickup.originY)
-          .setScale(resolvedPickup.scale);
-        puppet = {
-          id: pk.id,
-          sprite,
-          shadow,
-          glow,
-          targetX: pk.x,
-          targetGroundY: pk.groundY,
-          targetZ: pk.z,
-          x: pk.x,
-          groundY: pk.groundY,
-          z: pk.z,
-        };
+        const item = new FieldPickup(this.scene, pk.type, pk.x, pk.groundY, pk);
+        item.z = pk.z;
+        puppet = { item, targetX: pk.x, targetGroundY: pk.groundY, targetZ: pk.z };
         this.pickups.set(pk.id, puppet);
       }
       puppet.targetX = pk.x;
@@ -1167,9 +1131,7 @@ export class GuestWorldRenderer {
 
     for (const [id, puppet] of Array.from(this.pickups.entries())) {
       if (!seen.has(id)) {
-        puppet.sprite.destroy();
-        puppet.shadow.destroy();
-        puppet.glow?.destroy();
+        puppet.item.destroy();
         this.pickups.delete(id);
       }
     }
@@ -1254,9 +1216,12 @@ export class GuestWorldRenderer {
       case 'eclipse':
         this.hooks.onEclipse(ev);
         break;
+      case 'award':
+        showAward(this.scene, ev.result);
+        break;
       case 'impact':
         showImpact(this.scene, ev.hit);
-        soundEngine.playImpact(ev.hit.kind);
+        soundEngine.playImpact(ev.hit.kind, (ev.hit.x - this.scene.cameras.main.scrollX) / this.scene.cameras.main.width - 0.5);
         break;
       case 'sparks':
         this.hooks.onHitSparks(ev.x, ev.y, ev.color, ev.count);
@@ -1371,9 +1336,7 @@ export class GuestWorldRenderer {
       pr.shadow.destroy();
     }
     for (const pk of this.pickups.values()) {
-      pk.sprite.destroy();
-      pk.shadow.destroy();
-      pk.glow?.destroy();
+      pk.item.destroy();
     }
     for (const g of this.firePools.values()) g.destroy();
     for (const g of this.sanctuaryZones.values()) g.destroy();

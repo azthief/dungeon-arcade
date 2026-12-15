@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ClassId, EnemyType } from '../types/game';
 import { PixelCanvas } from './PixelRenderer';
+import { lootTextures, treasureSheet } from './StageTreasure';
 
 interface CharacterPalette {
   outline: string;
@@ -2128,151 +2129,10 @@ function createGothicSecretDoorSheet(): HTMLCanvasElement {
 }
 
 function generatePropsAndPickups(scene: Phaser.Scene): void {
-  // Chest (2 frames: 32x32 virtual @ 2x)
-  const chest = new PixelCanvas(64, 32, 2);
-  // Frame 0: closed gothic ironbound chest
-  chest.outlinedRect(5, 11, 22, 16, '#5c341d', '#140a08');
-  chest.rect(5, 11, 22, 5, '#7a4728');
-  chest.rect(5, 15, 22, 2, '#2a222b');
-  chest.rect(8, 11, 3, 16, '#878b99');
-  chest.rect(21, 11, 3, 16, '#878b99');
-  chest.outlinedRect(14, 15, 4, 5, '#f2c14e', '#1a0e08');
-  // Frame 1: smashed planks
-  chest.rect(36, 22, 10, 4, '#5c341d');
-  chest.rect(47, 20, 11, 4, '#7a4728');
-  chest.rect(40, 24, 14, 3, '#3b2012');
-  chest.rect(43, 21, 3, 3, '#f2c14e');
-  registerCanvasSpriteSheet(scene, 'prop_chest', chest.canvas, 64, 64);
-
-  // Urn (2 frames: 28x32 virtual @ 2x)
-  const urn = new PixelCanvas(56, 32, 2);
-  // Frame 0: gothic cathedral urn
-  const pot = urn.ctx;
-  const jade = pot.createLinearGradient(10, 0, 46, 0);
-  jade.addColorStop(0, '#23202e');
-  jade.addColorStop(0.28, '#9bb6c7');
-  jade.addColorStop(0.56, '#4a586f');
-  jade.addColorStop(0.85, '#222639');
-  jade.addColorStop(1, '#646373');
-  pot.strokeStyle = '#100b16';
-  pot.lineWidth = 2;
-  pot.fillStyle = jade;
-  const profile = new Path2D('M18 13H38L35 23C55 35 39 49 37 54H19C17 49 1 35 21 23Z');
-  pot.fill(profile);
-  pot.stroke(profile);
-  for (const [y, w] of [[13,23],[21,17],[33,33],[39,31],[53,22]]) {
-    pot.fillStyle = '#80512e';
-    pot.fillRect(28-w/2,y,w,3);
-    pot.fillStyle = '#e1b673';
-    pot.fillRect(28-w/2,y,w,1);
-  }
-  pot.fillStyle = '#ad213d';
-  pot.fill(new Path2D('M28 29L34 36L28 44L22 36Z'));
-  pot.fillStyle = '#ffd487';
-  pot.fill(new Path2D('M28 32L31 36L28 40L25 36Z'));
-  // Frame 1: broken pottery shards
-  urn.rect(34, 23, 6, 3, '#6e6575');
-  urn.rect(42, 24, 7, 3, '#857b8f');
-  urn.rect(38, 21, 5, 3, '#b3344b');
-  registerCanvasSpriteSheet(scene, 'prop_urn', urn.canvas, 56, 64);
-
-  // Pickups (20x20 virtual @ 2x = 40x40)
-  // Gold
-  const gold = new PixelCanvas(20, 20, 2);
-  gold.circle(10, 11, 6, '#1c0f08');
-  gold.circle(10, 11, 5, '#d49a2a');
-  gold.circle(9, 10, 4, '#ffe169');
-  gold.rect(9, 8, 2, 5, '#b87616');
-  registerCanvasTexture(scene, 'pickup_gold', gold.canvas);
-
-  // Roast Meat (classic arcade heal!)
-  const meat = new PixelCanvas(22, 20, 2);
-  meat.outlinedRect(3, 9, 5, 3, '#f5ecd8', '#1a0c0a');
-  meat.circle(12, 10, 6, '#1a0c0a');
-  meat.circle(12, 10, 5, '#a83c28');
-  meat.circle(13, 9, 3, '#db6a3b');
-  meat.rect(11, 8, 4, 2, '#f5b076');
-  registerCanvasTexture(scene, 'pickup_meat', meat.canvas);
-
-  // Magic Scroll
-  const scroll = new PixelCanvas(20, 20, 2);
-  scroll.outlinedRect(5, 4, 10, 12, '#edd9ad', '#180c14');
-  scroll.outlinedRect(4, 3, 12, 2, '#c4903d', '#180c14');
-  scroll.outlinedRect(4, 15, 12, 2, '#c4903d', '#180c14');
-  scroll.rect(7, 8, 6, 4, '#a64dff');
-  scroll.rect(9, 7, 2, 6, '#f2d9ff');
-  registerCanvasTexture(scene, 'pickup_scroll', scroll.canvas);
-  registerCanvasTexture(scene, 'icon_scroll', scroll.canvas);
-
-  // Throwing Dagger icon & pack
-  const dagger = new PixelCanvas(20, 20, 2);
-  dagger.line(4, 15, 15, 4, '#140b10', 4);
-  dagger.line(5, 14, 15, 4, '#dce6f2', 2);
-  dagger.line(6, 11, 10, 15, '#c9933b', 2);
-  registerCanvasTexture(scene, 'icon_dagger', dagger.canvas);
-  registerCanvasTexture(scene, 'pickup_dagger_pack', dagger.canvas);
-
-  // Holy Water Flask icon & pack
-  const holy = new PixelCanvas(20, 20, 2);
-  holy.outlinedRect(8, 3, 4, 4, '#b8d7f5', '#101420');
-  holy.circle(10, 12, 6, '#101420');
-  holy.circle(10, 12, 5, '#2b82d9');
-  holy.circle(10, 13, 3, '#7ae7ff');
-  holy.px(8, 10, '#ffffff');
-  registerCanvasTexture(scene, 'icon_holy_water', holy.canvas);
-  registerCanvasTexture(scene, 'pickup_holy_water_pack', holy.canvas);
-
-  // Healing Potion icon
-  const potion = new PixelCanvas(20, 20, 2);
-  potion.outlinedRect(8, 3, 4, 4, '#d9b589', '#1c090e');
-  potion.circle(10, 12, 6, '#1c090e');
-  potion.circle(10, 12, 5, '#c41f3b');
-  potion.circle(10, 13, 3, '#ff6b81');
-  potion.px(8, 10, '#ffffff');
-  registerCanvasTexture(scene, 'icon_potion', potion.canvas);
-
-  // Weapon Icons (20x20 virtual @ 2x = 40x40)
-  const makeWeaponIcon = (
-    key: string,
-    bladeOuter: string,
-    bladeInner: string,
-    guardColor: string,
-    auraColor?: string
-  ) => {
-    const wc = new PixelCanvas(20, 20, 2);
-    if (auraColor) {
-      wc.circle(11, 9, 7, auraColor);
-    }
-    wc.line(4, 16, 16, 4, '#120810', 4);
-    wc.line(5, 15, 16, 4, bladeOuter, 2);
-    wc.line(7, 13, 15, 5, bladeInner, 1);
-    wc.line(5, 10, 10, 15, '#120810', 3);
-    wc.line(5, 10, 10, 15, guardColor, 2);
-    wc.rect(3, 15, 3, 3, '#6e4526');
-    registerCanvasTexture(scene, key, wc.canvas);
-  };
-
-  makeWeaponIcon('icon_weapon_iron', '#c8d4e3', '#ffffff', '#d4a44c');
-  makeWeaponIcon('icon_weapon_flame', '#ff6e26', '#fff299', '#e6b03c', 'rgba(255, 96, 32, 0.35)');
-  makeWeaponIcon('icon_weapon_storm', '#52e0ff', '#ffffff', '#8fa8ff', 'rgba(72, 224, 255, 0.35)');
-  makeWeaponIcon('icon_weapon_eclipse', '#ff295e', '#f2b8ff', '#ffd066', 'rgba(196, 36, 104, 0.4)');
-
-  // Skill Tome Icons (20x20 virtual @ 2x)
-  const stunTome = new PixelCanvas(20, 20, 2);
-  stunTome.outlinedRect(3, 3, 14, 14, '#5e2c18', '#140808');
-  stunTome.rect(5, 5, 10, 10, '#8f461d');
-  stunTome.rect(9, 5, 2, 10, '#ffe266');
-  stunTome.rect(5, 9, 10, 2, '#ffe266');
-  stunTome.circle(10, 10, 3, '#fff7b8');
-  registerCanvasTexture(scene, 'icon_skill_stun', stunTome.canvas);
-
-  const launchTome = new PixelCanvas(20, 20, 2);
-  launchTome.outlinedRect(3, 3, 14, 14, '#1b3554', '#0b101c');
-  launchTome.rect(5, 5, 10, 10, '#2a5682');
-  launchTome.line(10, 14, 10, 5, '#8cf2ff', 2);
-  launchTome.line(6, 9, 10, 5, '#ffffff', 2);
-  launchTome.line(14, 9, 10, 5, '#ffffff', 2);
-  registerCanvasTexture(scene, 'icon_skill_launcher', launchTome.canvas);
+  registerCanvasSpriteSheet(scene, 'prop_chest', treasureSheet('chest'), 64, 64);
+  registerCanvasSpriteSheet(scene, 'prop_grand_chest', treasureSheet('grand'), 76, 64);
+  registerCanvasSpriteSheet(scene, 'prop_urn', treasureSheet('urn'), 56, 64);
+  for (const [key, canvas] of lootTextures()) registerCanvasTexture(scene, key, canvas);
 
   // High-detail Dark-Fantasy Gothic Stone Arch Secret Door (3 frames: 140x146 each)
   // Frame 0: Active/Enterable (glowing gold/crimson runes + twin sconce glow + subtle seam portal light)
@@ -2300,26 +2160,6 @@ function generatePropsAndPickups(scene: Phaser.Scene): void {
   if (scene.textures.exists('fx_soft_glow')) {
     scene.textures.get('fx_soft_glow').setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
-
-  // Grand Treasure Chest for Secret Rooms (2 frames: 38x32 virtual @ 2x = 76x64)
-  const gChest = new PixelCanvas(76, 32, 2);
-  // Frame 0: closed gilded crimson-gem chest
-  gChest.outlinedRect(4, 9, 30, 19, '#7a3c1c', '#180a08');
-  gChest.rect(4, 9, 30, 6, '#a35224');
-  gChest.rect(4, 14, 30, 2, '#f2c14e');
-  gChest.rect(7, 9, 4, 19, '#f2c14e');
-  gChest.rect(27, 9, 4, 19, '#f2c14e');
-  gChest.outlinedRect(16, 13, 6, 7, '#ffe47a', '#241008');
-  gChest.rect(18, 15, 2, 3, '#ff2e63');
-  // Frame 1: opened chest overflowing with gold & light
-  gChest.outlinedRect(42, 15, 30, 13, '#7a3c1c', '#180a08');
-  gChest.outlinedRect(43, 5, 28, 8, '#a35224', '#180a08');
-  gChest.rect(44, 12, 26, 5, '#ffe46b');
-  gChest.rect(48, 10, 18, 4, '#fff8c4');
-  gChest.rect(45, 15, 4, 13, '#f2c14e');
-  gChest.rect(65, 15, 4, 13, '#f2c14e');
-  gChest.rect(55, 17, 4, 4, '#ff2e63');
-  registerCanvasSpriteSheet(scene, 'prop_grand_chest', gChest.canvas, 76, 64);
 
   // Secret Sanctuary Background (480x270 virtual @ 2x = 960x540)
   const sr = new PixelCanvas(480, 270, 2);

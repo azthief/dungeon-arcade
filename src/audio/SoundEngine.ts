@@ -3,26 +3,11 @@ import type { ClassId } from '../types/game';
 import type { ImpactKind } from '../graphics/Impact';
 import type { AudioManifestSection, SfxId } from '../assets/AssetManifest';
 import { resolvePublicAssetUrl } from '../assets/AssetManifest';
+import { CombatAudio, type CombatCue } from './CombatAudio';
+import { ArcadeMusic } from './ArcadeMusic';
+import type { BgmTrack, Intensity, Track } from './Score';
 
-export type BgmTrack =
-  | 'none'
-  | 'title'
-  | 'stage'
-  | 'boss'
-  | 'stage2a'
-  | 'boss2a'
-  | 'stage2b'
-  | 'boss2b'
-  | 'stage3'
-  | 'boss3'
-  | 'stage4'
-  | 'boss4'
-  | 'stage5'
-  | 'boss5'
-  | 'shop'
-  | 'secret'
-  | 'victory'
-  | 'ending';
+export type { BgmTrack } from './Score';
 
 interface ExternalBgmConfig {
   url: string;
@@ -43,12 +28,12 @@ class SoundEngine {
   private muted = false;
   private voices?: HeroVoices;
   private currentTrack: BgmTrack = 'none';
-  private stepTimer: number | null = null;
-  private stepIndex = 0;
+  private music?: ArcadeMusic;
+  private combat?: CombatAudio;
 
   // External audio override state (automatic silent fallback to Web Audio synth on error)
-  private externalBgmConfigs = new Map<Exclude<BgmTrack, 'none'>, ExternalBgmConfig>();
-  private failedBgmTracks = new Set<Exclude<BgmTrack, 'none'>>();
+  private externalBgmConfigs = new Map<Track, ExternalBgmConfig>();
+  private failedBgmTracks = new Set<Track>();
   private activeExternalBgm: HTMLAudioElement | null = null;
   private activeExternalBgmVolume = 0.65;
   private externalBgmPendingUnlock = false;
@@ -77,7 +62,7 @@ class SoundEngine {
     if (audio.bgm) {
       for (const [track, entry] of Object.entries(audio.bgm)) {
         if (!entry?.enabled || !entry.path?.trim()) continue;
-        this.externalBgmConfigs.set(track as Exclude<BgmTrack, 'none'>, {
+        this.externalBgmConfigs.set(track as Track, {
           url: resolvePublicAssetUrl(entry.path),
           volume: Math.max(0, Math.min(1, entry.volume ?? 0.65)),
           loop: entry.loop ?? track !== 'victory',
@@ -172,7 +157,8 @@ class SoundEngine {
 
   public unlock(): void {
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
@@ -182,7 +168,18 @@ class SoundEngine {
       this.bgmGain.gain.value = 0.26;
       this.sfxGain.gain.value = 0.55;
       this.bgmGain.connect(this.masterGain);
-      this.sfxGain.connect(this.masterGain);
+      this.combat = new CombatAudio(this.ctx, this.sfxGain);
+      this.music = new ArcadeMusic(this.ctx, this.bgmGain);
+      this.music.muted = this.muted;
+      // Catch simultaneous area-hit and spell peaks on the effects bus.
+      // Speech and the score keep their existing gains and voice ducking.
+      const limiter = this.ctx.createDynamicsCompressor();
+      limiter.threshold.value = -7;
+      limiter.knee.value = 5;
+      limiter.ratio.value = 8;
+      limiter.attack.value = 0.002;
+      limiter.release.value = 0.095;
+      this.sfxGain.connect(limiter).connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
       this.voices = new HeroVoices(this.ctx, this.masterGain, this.bgmGain, this.sfxGain);
 
@@ -216,6 +213,7 @@ class SoundEngine {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    if (this.music) this.music.muted = this.muted;
     if (this.muted) this.voices?.stop();
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.02);
@@ -228,7 +226,7 @@ class SoundEngine {
   }
 
   public playBgm(track: BgmTrack): void {
-    if (this.currentTrack === track && (this.stepTimer !== null || this.activeExternalBgm !== null)) return;
+    if (this.currentTrack === track && (this.music?.track === track || this.activeExternalBgm !== null)) return;
     this.stopBgm();
     this.currentTrack = track;
     if (track === 'none') return;
@@ -253,8 +251,8 @@ class SoundEngine {
         this.externalBgmPendingUnlock = false;
         audio.pause();
         audio.src = '';
-        if (this.currentTrack === track && this.stepTimer === null) {
-          this.startSynthBgm(track);
+        if (this.currentTrack === track) {
+          this.music?.start(track);
         }
       };
 
@@ -263,6 +261,7 @@ class SoundEngine {
       if (playPromise) {
         playPromise.catch((err: unknown) => {
           const name = (err as { name?: string })?.name;
+          if (this.activeExternalBgm !== audio) return;
           if (name === 'NotAllowedError') {
             // Autoplay blocked before gesture; resume automatically on next unlock()
             this.externalBgmPendingUnlock = true;
@@ -274,309 +273,15 @@ class SoundEngine {
       return;
     }
 
-    this.startSynthBgm(track);
+    this.music?.start(track);
   }
 
-  private startSynthBgm(track: Exclude<BgmTrack, 'none'>): void {
-    this.stepIndex = 0;
-
-    // Dark fantasy harmonic minor / phrygian arcade sequences (MIDI note numbers)
-    const configs: Record<
-      Exclude<BgmTrack, 'none'>,
-      {
-        bpm: number;
-        lead: number[];
-        bass: number[];
-        arp: number[];
-        leadWave?: OscillatorType;
-        leadFilter?: number;
-        arpWave?: OscillatorType;
-        drums?: 'none' | 'stage' | 'boss' | 'crypt' | 'organ' | 'foundry' | 'eclipse' | 'metal';
-      }
-    > = {
-      title: {
-        bpm: 102,
-        lead: [62, 0, 65, 69, 68, 0, 65, 64, 62, 0, 61, 64, 65, 0, 64, 61],
-        bass: [38, 38, 0, 38, 41, 41, 0, 41, 37, 37, 0, 37, 38, 0, 45, 0],
-        arp: [50, 53, 57, 53, 50, 53, 56, 53, 49, 52, 57, 52, 50, 53, 57, 62],
-        drums: 'none',
-      },
-      stage: {
-        bpm: 136,
-        lead: [64, 0, 67, 71, 72, 71, 67, 64, 66, 0, 67, 69, 67, 66, 63, 0, 64, 67, 71, 76, 75, 71, 67, 66, 64, 0, 63, 64, 67, 66, 64, 0],
-        bass: [40, 40, 47, 40, 40, 40, 48, 47, 43, 43, 50, 43, 39, 39, 47, 39, 40, 40, 47, 40, 45, 45, 52, 45, 47, 47, 42, 47, 40, 40, 39, 39],
-        arp: [52, 55, 59, 64, 52, 55, 60, 59, 55, 59, 62, 59, 51, 54, 59, 63],
-        drums: 'stage',
-      },
-      boss: {
-        bpm: 162,
-        lead: [62, 63, 62, 0, 69, 68, 65, 63, 62, 65, 68, 70, 69, 0, 65, 62, 74, 73, 74, 70, 69, 68, 65, 63, 62, 63, 65, 68, 69, 65, 63, 61],
-        bass: [38, 38, 38, 39, 38, 38, 41, 39, 38, 38, 38, 44, 45, 45, 41, 38, 38, 38, 50, 38, 41, 41, 44, 41, 45, 45, 44, 41, 38, 39, 37, 37],
-        arp: [50, 53, 56, 62, 50, 53, 58, 62, 51, 55, 58, 63, 49, 52, 57, 61],
-        leadWave: 'sawtooth',
-        drums: 'boss',
-      },
-      // Stage 2A: Catacombs — eerie phrygian-diminished crypt theme
-      stage2a: {
-        bpm: 124,
-        lead: [57, 0, 58, 61, 64, 0, 63, 61, 58, 0, 57, 56, 57, 0, 61, 0, 64, 0, 65, 64, 61, 58, 57, 0, 56, 57, 58, 61, 60, 58, 57, 0],
-        bass: [33, 33, 0, 34, 33, 33, 40, 34, 33, 33, 0, 39, 40, 40, 34, 33, 33, 33, 45, 33, 38, 38, 41, 38, 37, 37, 40, 37, 33, 33, 32, 32],
-        arp: [57, 60, 64, 69, 58, 61, 64, 70, 57, 60, 63, 69, 56, 59, 64, 68],
-        leadWave: 'triangle',
-        leadFilter: 1350,
-        arpWave: 'sine',
-        drums: 'crypt',
-      },
-      // Stage 2A Boss: Ossian, Arch-Lich of Bones — frantic necromantic baroque synth
-      boss2a: {
-        bpm: 166,
-        lead: [69, 70, 69, 64, 72, 70, 69, 68, 69, 72, 76, 75, 72, 0, 69, 64, 77, 76, 75, 72, 76, 72, 70, 69, 68, 69, 70, 72, 75, 72, 70, 68],
-        bass: [33, 33, 45, 33, 34, 34, 46, 34, 33, 33, 40, 33, 32, 32, 44, 32, 33, 33, 45, 33, 36, 36, 48, 36, 39, 39, 44, 39, 33, 34, 32, 32],
-        arp: [57, 61, 64, 69, 58, 61, 65, 70, 57, 60, 64, 69, 56, 59, 63, 68],
-        leadWave: 'sawtooth',
-        leadFilter: 1950,
-        arpWave: 'square',
-        drums: 'boss',
-      },
-      // Stage 2B: Crimson Cloister — solemn gothic pipe-organ anthem
-      stage2b: {
-        bpm: 132,
-        lead: [62, 65, 69, 0, 70, 69, 67, 65, 64, 67, 70, 0, 69, 67, 65, 64, 62, 69, 74, 0, 73, 74, 76, 74, 70, 69, 67, 65, 64, 65, 62, 0],
-        bass: [38, 38, 45, 38, 34, 34, 41, 34, 36, 36, 43, 36, 33, 33, 40, 33, 38, 38, 45, 38, 41, 41, 48, 41, 39, 39, 43, 39, 37, 37, 38, 38],
-        arp: [50, 57, 62, 57, 46, 53, 58, 53, 48, 55, 60, 55, 45, 52, 57, 61],
-        leadWave: 'sawtooth',
-        leadFilter: 1450,
-        arpWave: 'triangle',
-        drums: 'organ',
-      },
-      // Stage 2B Boss: Archbishop Carmilla — aristocratic crimson opera frenzy
-      boss2b: {
-        bpm: 170,
-        lead: [74, 0, 73, 74, 77, 76, 74, 70, 69, 70, 74, 73, 69, 0, 67, 65, 74, 77, 81, 79, 77, 76, 74, 73, 74, 70, 69, 67, 65, 64, 65, 61],
-        bass: [38, 38, 50, 38, 38, 38, 46, 45, 34, 34, 46, 34, 33, 33, 45, 33, 38, 38, 50, 38, 41, 41, 53, 41, 43, 43, 46, 43, 45, 45, 37, 37],
-        arp: [50, 53, 57, 62, 58, 53, 50, 53, 49, 52, 57, 61, 50, 57, 62, 65],
-        leadWave: 'sawtooth',
-        leadFilter: 2200,
-        arpWave: 'triangle',
-        drums: 'boss',
-      },
-      // Stage 3: Blood Foundry — heavy industrial metallic forge march
-      stage3: {
-        bpm: 138,
-        lead: [55, 0, 56, 55, 58, 0, 61, 60, 58, 56, 55, 0, 53, 55, 58, 0, 60, 0, 61, 60, 58, 56, 55, 0, 56, 58, 61, 60, 58, 56, 55, 0],
-        bass: [31, 31, 38, 31, 32, 32, 39, 32, 31, 31, 37, 31, 30, 30, 36, 30, 31, 31, 43, 31, 34, 34, 41, 34, 32, 32, 39, 32, 31, 32, 30, 30],
-        arp: [43, 46, 50, 55, 44, 48, 51, 56, 43, 46, 49, 55, 42, 46, 50, 54],
-        leadWave: 'sawtooth',
-        leadFilter: 1550,
-        arpWave: 'square',
-        drums: 'foundry',
-      },
-      // Stage 3 Boss: Ignis, The Ironblood Colossus — thunderous molten anvil metal frenzy
-      boss3: {
-        bpm: 168,
-        lead: [60, 61, 60, 55, 63, 61, 60, 58, 60, 63, 66, 65, 63, 0, 60, 55, 67, 66, 67, 63, 61, 60, 58, 56, 55, 58, 60, 63, 65, 63, 61, 59],
-        bass: [31, 31, 31, 32, 31, 31, 34, 32, 31, 31, 37, 31, 32, 32, 38, 31, 31, 31, 43, 31, 34, 34, 46, 34, 36, 36, 43, 36, 31, 32, 30, 30],
-        arp: [43, 46, 50, 55, 44, 47, 51, 56, 46, 49, 53, 58, 42, 46, 49, 55],
-        leadWave: 'sawtooth',
-        leadFilter: 2150,
-        arpWave: 'sawtooth',
-        drums: 'foundry',
-      },
-      // Stage 4: Tempest Spire Bridge — high-altitude gale & lightning gothic rush
-      stage4: {
-        bpm: 150,
-        lead: [64, 67, 71, 0, 72, 71, 67, 66, 64, 0, 71, 74, 76, 74, 71, 69, 76, 0, 79, 78, 76, 72, 71, 67, 66, 69, 71, 74, 72, 71, 67, 0],
-        bass: [40, 40, 47, 40, 36, 36, 43, 36, 35, 35, 42, 35, 39, 39, 47, 39, 40, 40, 52, 40, 43, 43, 50, 43, 41, 41, 48, 41, 39, 39, 40, 40],
-        arp: [52, 55, 59, 64, 48, 52, 55, 60, 47, 51, 54, 59, 52, 59, 64, 67],
-        leadWave: 'square',
-        leadFilter: 2100,
-        arpWave: 'triangle',
-        drums: 'stage',
-      },
-      // Stage 4 Boss: Vesper, The Storm Wyrm — soaring dragon battle metal
-      boss4: {
-        bpm: 172,
-        lead: [76, 74, 71, 76, 79, 78, 76, 71, 72, 74, 76, 79, 78, 74, 71, 67, 76, 79, 83, 81, 79, 76, 74, 72, 71, 74, 78, 76, 74, 71, 69, 67],
-        bass: [40, 40, 40, 52, 36, 36, 36, 48, 38, 38, 38, 50, 35, 35, 47, 35, 40, 40, 52, 40, 43, 43, 55, 43, 45, 45, 48, 45, 47, 47, 39, 39],
-        arp: [52, 59, 64, 67, 60, 64, 67, 72, 59, 63, 66, 71, 52, 59, 64, 71],
-        leadWave: 'sawtooth',
-        leadFilter: 2350,
-        arpWave: 'square',
-        drums: 'metal',
-      },
-      // Stage 5: Throne of the Eclipse — grand final-assault gothic symphony
-      stage5: {
-        bpm: 144,
-        lead: [62, 0, 65, 69, 70, 69, 65, 64, 62, 0, 69, 73, 74, 73, 70, 69, 74, 0, 77, 76, 74, 70, 69, 65, 64, 67, 70, 69, 65, 64, 61, 0],
-        bass: [38, 38, 45, 38, 34, 34, 41, 34, 33, 33, 40, 33, 37, 37, 45, 37, 38, 38, 50, 38, 41, 41, 48, 41, 39, 39, 46, 39, 37, 37, 38, 38],
-        arp: [50, 53, 57, 62, 46, 50, 53, 58, 45, 49, 52, 57, 50, 57, 62, 65],
-        leadWave: 'sawtooth',
-        leadFilter: 1850,
-        arpWave: 'triangle',
-        drums: 'eclipse',
-      },
-      // Final Boss: Ashvael, Sovereign of the Blood Eclipse — Pipe Organ + High-Tempo Metal
-      boss5: {
-        bpm: 176,
-        lead: [74, 73, 74, 69, 77, 76, 74, 70, 69, 73, 76, 77, 76, 73, 69, 64, 74, 77, 81, 82, 81, 77, 76, 74, 73, 76, 79, 77, 76, 74, 73, 69],
-        bass: [38, 38, 38, 50, 34, 34, 34, 46, 33, 33, 33, 45, 37, 37, 45, 37, 38, 38, 50, 38, 41, 41, 53, 41, 43, 43, 46, 43, 45, 45, 37, 37],
-        arp: [50, 57, 62, 65, 58, 62, 65, 70, 57, 61, 64, 69, 50, 57, 62, 69],
-        leadWave: 'sawtooth',
-        leadFilter: 2400,
-        arpWave: 'square',
-        drums: 'metal',
-      },
-      // Wandering Merchant Shop & Branch Route Select — warm gothic campfire lute
-      shop: {
-        bpm: 98,
-        lead: [62, 0, 65, 69, 67, 0, 65, 64, 62, 0, 60, 62, 64, 0, 62, 0],
-        bass: [38, 0, 45, 0, 41, 0, 45, 0, 36, 0, 43, 0, 38, 0, 45, 0],
-        arp: [50, 57, 62, 57, 53, 57, 60, 57, 48, 55, 60, 55, 50, 57, 62, 57],
-        leadWave: 'triangle',
-        leadFilter: 1500,
-        arpWave: 'sine',
-        drums: 'none',
-      },
-      // Secret Chamber Ambush — tense occult sanctum synth
-      secret: {
-        bpm: 146,
-        lead: [64, 67, 70, 0, 69, 67, 64, 63, 64, 0, 71, 70, 67, 64, 63, 0, 76, 75, 71, 70, 67, 64, 63, 64, 67, 0, 70, 69, 67, 63, 64, 0],
-        bass: [40, 40, 47, 40, 46, 46, 40, 40, 43, 43, 50, 43, 39, 39, 46, 39],
-        arp: [52, 55, 58, 64, 51, 54, 58, 63, 52, 55, 59, 64, 54, 58, 61, 66],
-        leadWave: 'sawtooth',
-        leadFilter: 1750,
-        arpWave: 'triangle',
-        drums: 'crypt',
-      },
-      victory: {
-        bpm: 120,
-        lead: [62, 66, 69, 74, 73, 74, 76, 0, 78, 76, 74, 73, 74, 0, 0, 0],
-        bass: [38, 0, 45, 0, 43, 0, 45, 0, 47, 0, 45, 0, 38, 45, 50, 0],
-        arp: [50, 54, 57, 62, 55, 59, 62, 67, 57, 61, 64, 69, 50, 54, 57, 62],
-        drums: 'none',
-      },
-      // True Ending — Triumphant Dawn over Citadel of the Blood Eclipse (D Major / Lydian)
-      ending: {
-        bpm: 108,
-        lead: [62, 0, 66, 69, 74, 0, 73, 71, 69, 0, 66, 67, 69, 0, 0, 0, 71, 0, 74, 76, 78, 0, 76, 74, 73, 0, 74, 76, 74, 0, 0, 0],
-        bass: [38, 0, 45, 0, 42, 0, 47, 0, 43, 0, 50, 0, 45, 0, 52, 0, 47, 0, 54, 0, 43, 0, 50, 0, 45, 0, 52, 0, 38, 0, 45, 0],
-        arp: [50, 54, 57, 62, 54, 57, 62, 66, 55, 59, 62, 67, 57, 61, 64, 69],
-        leadWave: 'triangle',
-        leadFilter: 2200,
-        arpWave: 'sine',
-        drums: 'none',
-      },
-    };
-
-    const cfg = configs[track];
-    const stepMs = (60 / cfg.bpm / 2) * 1000;
-
-    const tick = () => {
-      if (!this.ctx || !this.bgmGain || this.muted) {
-        this.stepIndex++;
-        return;
-      }
-      if (this.ctx.state !== 'running') return;
-
-      const now = this.ctx.currentTime;
-      const i = this.stepIndex++;
-      const leadNote = cfg.lead[i % cfg.lead.length];
-      const bassNote = cfg.bass[i % cfg.bass.length];
-      const arpNote = cfg.arp[i % cfg.arp.length];
-
-      if (leadNote > 0) {
-        const wave = cfg.leadWave ?? 'square';
-        const filterHz = cfg.leadFilter ?? 1600;
-        this.playSynthNote(this.midiToFreq(leadNote), now, (stepMs / 1000) * 0.85, wave, 0.14, this.bgmGain, filterHz);
-        // Gothic pipe-organ fifth & octave harmonic layers for Stage 2B, Stage 4, Boss 4, and True Ending
-        if (track === 'stage2b' && i % 2 === 0) {
-          this.playSynthNote(this.midiToFreq(leadNote - 12), now, (stepMs / 1000) * 0.9, 'triangle', 0.08, this.bgmGain, 900);
-        } else if (track === 'stage4' || track === 'stage5') {
-          this.playSynthNote(this.midiToFreq(leadNote - 12), now, (stepMs / 1000) * 0.92, 'triangle', 0.09, this.bgmGain, 1100);
-        } else if (track === 'boss4' || track === 'boss5') {
-          // Layered pipe-organ octave + fifth over heavy metal lead
-          this.playSynthNote(this.midiToFreq(leadNote - 12), now, (stepMs / 1000) * 0.9, 'square', 0.08, this.bgmGain, 1300);
-          if (i % 2 === 0) {
-            this.playSynthNote(this.midiToFreq(leadNote + 7), now, (stepMs / 1000) * 0.7, 'triangle', 0.055, this.bgmGain, 2600);
-          }
-        } else if (track === 'ending') {
-          this.playSynthNote(this.midiToFreq(leadNote + 12), now, (stepMs / 1000) * 0.95, 'sine', 0.06, this.bgmGain, 2800);
-        }
-      }
-      if (bassNote > 0) {
-        this.playSynthNote(this.midiToFreq(bassNote), now, (stepMs / 1000) * 0.9, 'sawtooth', 0.22, this.bgmGain, 420);
-      }
-      if (arpNote > 0 && (track !== 'victory' || i < 14)) {
-        const arpWave = cfg.arpWave ?? 'triangle';
-        this.playSynthNote(this.midiToFreq(arpNote), now, (stepMs / 1000) * 0.45, arpWave, 0.09, this.bgmGain, 2400);
-      }
-
-      // Arcade percussion
-      const drums = cfg.drums ?? 'none';
-      if (drums === 'stage' || drums === 'boss') {
-        if (i % 4 === 0) {
-          this.playDrumKick(now, 0.18, this.bgmGain);
-        } else if (i % 4 === 2) {
-          this.playDrumSnare(now, 0.09, this.bgmGain);
-        } else if (drums === 'boss' && i % 2 === 1) {
-          this.playHiHat(now, 0.04, this.bgmGain);
-        }
-      } else if (drums === 'crypt') {
-        if (i % 4 === 0) {
-          this.playDrumKick(now, 0.15, this.bgmGain);
-        } else if (i % 8 === 6) {
-          this.playDrumSnare(now, 0.07, this.bgmGain);
-        } else if (i % 4 === 2) {
-          this.playHiHat(now, 0.035, this.bgmGain);
-        }
-      } else if (drums === 'organ') {
-        if (i % 4 === 0) {
-          this.playDrumKick(now, 0.19, this.bgmGain);
-        } else if (i % 4 === 2) {
-          this.playDrumSnare(now, 0.08, this.bgmGain);
-        } else if (i % 8 === 7) {
-          this.playHiHat(now, 0.04, this.bgmGain);
-        }
-      } else if (drums === 'foundry') {
-        if (i % 4 === 0 || (track === 'boss3' && i % 8 === 3)) {
-          this.playDrumKick(now, 0.24, this.bgmGain);
-        }
-        if (i % 4 === 2) {
-          this.playDrumSnare(now, 0.1, this.bgmGain);
-          this.playAnvilClang(now, track === 'boss3' ? 0.095 : 0.07, this.bgmGain);
-        } else if (i % 2 === 1) {
-          this.playHiHat(now, 0.04, this.bgmGain);
-        }
-      } else if (drums === 'eclipse') {
-        if (i % 4 === 0 || i % 8 === 5) {
-          this.playDrumKick(now, 0.23, this.bgmGain);
-        }
-        if (i % 4 === 2) {
-          this.playDrumSnare(now, 0.11, this.bgmGain);
-        } else if (i % 2 === 1) {
-          this.playHiHat(now, 0.045, this.bgmGain);
-        }
-      } else if (drums === 'metal') {
-        // Double-bass pedal metal kick + crisp snare + rapid hi-hat
-        if (i % 2 === 0 || i % 8 === 3 || i % 8 === 7) {
-          this.playDrumKick(now, 0.24, this.bgmGain);
-        }
-        if (i % 4 === 2) {
-          this.playDrumSnare(now, 0.13, this.bgmGain);
-        }
-        this.playHiHat(now, i % 2 === 0 ? 0.05 : 0.032, this.bgmGain);
-      }
-    };
-
-    tick();
-    this.stepTimer = window.setInterval(tick, stepMs);
+  public setBattleIntensity(level: Intensity): void {
+    if (this.music) this.music.intensity = level;
   }
 
   public stopBgm(): void {
-    if (this.stepTimer !== null) {
-      window.clearInterval(this.stepTimer);
-      this.stepTimer = null;
-    }
+    this.music?.stop();
     if (this.activeExternalBgm) {
       this.activeExternalBgm.pause();
       this.activeExternalBgm.currentTime = 0;
@@ -585,10 +290,6 @@ class SoundEngine {
     }
     this.externalBgmPendingUnlock = false;
     this.currentTrack = 'none';
-  }
-
-  private midiToFreq(midi: number): number {
-    return 440 * Math.pow(2, (midi - 69) / 12);
   }
 
   private playSynthNote(
@@ -655,160 +356,35 @@ class SoundEngine {
     noise.start(startTime);
   }
 
-  private playAnvilClang(startTime: number, volume: number, dest: AudioNode): void {
-    if (!this.ctx) return;
-    // Metallic inharmonic partial cluster resembling a blacksmith hammer striking an iron anvil
-    const freqs = [880, 1342, 2110];
-    freqs.forEach((f, idx) => {
-      if (!this.ctx) return;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = idx === 0 ? 'triangle' : 'square';
-      osc.frequency.setValueAtTime(f, startTime);
-      gain.gain.setValueAtTime(volume / (idx + 1), startTime);
-      gain.gain.exponentialRampToValueAtTime(0.0005, startTime + 0.16);
-      osc.connect(gain);
-      gain.connect(dest);
-      osc.start(startTime);
-      osc.stop(startTime + 0.18);
-    });
-  }
-
-  private playHiHat(startTime: number, volume: number, dest: AudioNode): void {
-    if (!this.ctx) return;
-    const bufferSize = Math.floor(this.ctx.sampleRate * 0.03);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
-    }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = 5000;
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(volume, startTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, startTime + 0.03);
-    noise.connect(filter);
-    filter.connect(gain);
-    gain.connect(dest);
-    noise.start(startTime);
-  }
-
   // ==================== SFX ====================
 
-  public playSwing(pitch = 1.0): void {
-    if (this.tryPlayExternalSfx('swing', pitch)) return;
+  private playCombat(cue: CombatCue, override?: SfxId, pitch = 1, pan = 0): void {
     this.unlock();
-    if (!this.ctx || !this.sfxGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    const bufferSize = Math.floor(this.ctx.sampleRate * 0.09);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
-    }
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(950 * pitch, now);
-    filter.frequency.exponentialRampToValueAtTime(320 * pitch, now + 0.085);
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.sfxGain);
-    src.start(now);
+    if (this.muted || !this.combat?.accept(cue)) return;
+    if (override && this.tryPlayExternalSfx(override, pitch)) return;
+    this.combat.play(cue, pitch, pan);
+  }
+
+  public playSwing(pitch = 1.0): void {
+    this.playCombat('swing', 'swing', pitch * (0.97 + Math.random() * 0.06));
   }
 
   public playHit(heavy = false): void {
     this.playImpact(heavy ? 'heavy' : 'light');
   }
 
-  private impactNoise?: AudioBuffer;
-  private lastImpact = -1;
-
-  public playImpact(kind: ImpactKind): void {
-    this.unlock();
-    const ctx = this.ctx;
-    const out = this.sfxGain;
-    if (!ctx || !out || this.muted) return;
-    const now = ctx.currentTime;
-    const big = kind === 'heavy' || kind === 'finish';
-    if (!big && now - this.lastImpact < 0.032) return;
-    this.lastImpact = now;
+  public playImpact(kind: ImpactKind, pan = 0): void {
     if (kind === 'block') {
-      this.playGuard();
+      this.playGuard(false, pan);
       return;
     }
-    const pitch = (0.97 + Math.random() * 0.06) * (kind === 'combo' ? 1.13 : 1);
-    if (this.tryPlayExternalSfx(big ? 'hit_heavy' : 'hit', pitch)) return;
-
-    // Fast attack, falling body resonance and a slightly delayed low-end thump.
-    const body = ctx.createOscillator();
-    const amp = ctx.createGain();
-    const duration = big ? 0.205 : 0.112;
-    body.type = 'triangle';
-    body.frequency.setValueAtTime((big ? 295 : 390) * pitch, now);
-    body.frequency.exponentialRampToValueAtTime((big ? 94 : 146) * pitch, now + 0.024);
-    body.frequency.exponentialRampToValueAtTime(big ? 42 : 68, now + duration);
-    amp.gain.setValueAtTime(0, now);
-    amp.gain.linearRampToValueAtTime(big ? 0.64 : 0.43, now + 0.002);
-    amp.gain.exponentialRampToValueAtTime(0.001, now + duration);
-    body.connect(amp).connect(out);
-    body.start(now);
-    body.stop(now + duration);
-    if (big) this.playDrumKick(now + 0.027, kind === 'finish' ? 0.51 : 0.37, out);
-
-    // Reuse the noise sample across hits. Shape its bright crack down into a short crunch.
-    if (!this.impactNoise) {
-      this.impactNoise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * 0.3), ctx.sampleRate);
-      const data = this.impactNoise.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = 2 * Math.random() - 1;
-    }
-    const noise = ctx.createBufferSource();
-    noise.buffer = this.impactNoise;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(7600 * pitch, now);
-    filter.frequency.exponentialRampToValueAtTime(520, now + duration * 0.64);
-    const crack = ctx.createGain();
-    crack.gain.setValueAtTime(big ? 0.58 : 0.38, now);
-    crack.gain.exponentialRampToValueAtTime(0.001, now + duration);
-    noise.connect(filter).connect(crack).connect(out);
-    noise.start(now, Math.random() * 0.072, duration);
-    if (kind === 'finish') this.playAnvilClang(now + 0.012, 0.068, out);
+    const big = kind === 'heavy' || kind === 'finish';
+    this.playCombat(kind, big ? 'hit_heavy' : 'hit', 0.96 + Math.random() * 0.08, pan);
   }
 
-  private lastGuardMs = -Infinity;
-
-  public playGuard(parry = false): void {
-    const nowMs = performance.now();
-    if (!parry && nowMs - this.lastGuardMs < 30) return;
-    this.lastGuardMs = nowMs;
-    if (parry && this.tryPlayExternalSfx('parry')) return;
-    if (!parry && this.tryPlayExternalSfx('guard')) return;
-    this.unlock();
-    if (!this.ctx || !this.sfxGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    const freqs = parry ? [980, 1480, 2120] : [520, 780];
-    freqs.forEach((f, idx) => {
-      if (!this.ctx || !this.sfxGain) return;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(f, now + idx * 0.018);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.72, now + 0.18);
-      gain.gain.setValueAtTime(0.18, now + idx * 0.018);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
-      osc.connect(gain);
-      gain.connect(this.sfxGain);
-      osc.start(now + idx * 0.018);
-      osc.stop(now + 0.22);
-    });
+  public playGuard(parry = false, pan = 0): void {
+    const cue = parry ? 'parry' : 'guard';
+    this.playCombat(cue, cue, parry ? 1 : 0.97 + Math.random() * 0.06, pan);
   }
 
   public playJump(): void {
@@ -1058,48 +634,11 @@ class SoundEngine {
   }
 
   public playBossSlam(): void {
-    if (this.tryPlayExternalSfx('boss_slam')) return;
-    this.unlock();
-    if (!this.ctx || !this.sfxGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    this.playDrumKick(now, 0.55, this.sfxGain);
-    this.playDrumSnare(now + 0.02, 0.42, this.sfxGain);
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(110, now);
-    osc.frequency.exponentialRampToValueAtTime(28, now + 0.38);
-    gain.gain.setValueAtTime(0.35, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
-    osc.connect(gain);
-    gain.connect(this.sfxGain);
-    osc.start(now);
-    osc.stop(now + 0.42);
+    this.playCombat('slam', 'boss_slam', 0.94 + Math.random() * 0.1);
   }
 
   public playBossRoar(): void {
-    if (this.tryPlayExternalSfx('boss_roar')) return;
-    this.unlock();
-    if (!this.ctx || !this.sfxGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const osc2 = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc2.type = 'square';
-    osc.frequency.setValueAtTime(150, now);
-    osc.frequency.exponentialRampToValueAtTime(52, now + 0.65);
-    osc2.frequency.setValueAtTime(156, now);
-    osc2.frequency.exponentialRampToValueAtTime(48, now + 0.65);
-    gain.gain.setValueAtTime(0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
-    osc.connect(gain);
-    osc2.connect(gain);
-    gain.connect(this.sfxGain);
-    osc.start(now);
-    osc2.start(now);
-    osc.stop(now + 0.72);
-    osc2.stop(now + 0.72);
+    this.playCombat('roar', 'boss_roar', 0.91 + Math.random() * 0.16);
   }
 
   public playGoChime(): void {
@@ -1243,7 +782,15 @@ class SoundEngine {
     const notes = [523, 659, 784, 1046, 1318];
     notes.forEach((f, idx) => {
       if (!this.ctx || !this.sfxGain) return;
-      this.playSynthNote(f, now + idx * 0.075, idx === notes.length - 1 ? 0.38 : 0.14, 'square', 0.15, this.sfxGain, 3400);
+      this.playSynthNote(
+        f,
+        now + idx * 0.075,
+        idx === notes.length - 1 ? 0.38 : 0.14,
+        'square',
+        0.15,
+        this.sfxGain,
+        3400
+      );
     });
   }
 
@@ -1260,43 +807,7 @@ class SoundEngine {
   }
 
   public playBodyThud(heavy = true): void {
-    this.unlock();
-    if (!this.ctx || !this.sfxGain || this.muted) return;
-    const now = this.ctx.currentTime;
-    // Heavy grounded body slam thud on knockdown floor impact
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(heavy ? 128 : 98, now);
-    osc.frequency.exponentialRampToValueAtTime(34, now + (heavy ? 0.18 : 0.11));
-    gain.gain.setValueAtTime(heavy ? 0.44 : 0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.2 : 0.12));
-    osc.connect(gain);
-    gain.connect(this.sfxGain);
-    osc.start(now);
-    osc.stop(now + (heavy ? 0.22 : 0.14));
-
-    // Low-passed muffled stone floor dust impact noise
-    const dur = heavy ? 0.15 : 0.09;
-    const bufferSize = Math.floor(this.ctx.sampleRate * dur);
-    const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < bufferSize; i++) {
-      const t = i / bufferSize;
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 1.8);
-    }
-    const noise = this.ctx.createBufferSource();
-    noise.buffer = buffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(heavy ? 520 : 380, now);
-    const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(heavy ? 0.34 : 0.18, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    noise.connect(filter);
-    filter.connect(nGain);
-    nGain.connect(this.sfxGain);
-    noise.start(now);
+    this.playCombat(heavy ? 'land' : 'bounce', undefined, 0.94 + Math.random() * 0.12);
   }
 
   public preloadVoices(classId: ClassId): void {

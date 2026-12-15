@@ -233,126 +233,19 @@
     ctx.rotate(angDeg * DEG);
     ctx.scale(scale, scale);
 
-    if (type === 'paladin_sword') {
-      // Pommel & grip
-      drawTaperedLimb(ctx, -10, 0, 2, 0, 2.5, 2.5, ['#8b3a44', '#5a1e28', '#2a0d12'], 1.8);
-      drawEllipseShaded(ctx, -12, 0, 3.8, 3.8, 0, ['#ffe89e', '#cfa042', '#6b4c14'], 1.8);
-      // Golden crossguard
-      drawPoly(ctx, [[0, -11], [6, -13], [8, 0], [6, 13], [0, 11], [2, 0]], '#e2b54c', INK, 2.0);
-      // Fuller steel blade with warm divine specular
-      const bg = ctx.createLinearGradient(6, -5, 6, 5);
-      bg.addColorStop(0, '#ffffff');
-      bg.addColorStop(0.45, '#cfd8e4');
-      bg.addColorStop(0.55, '#7e8ba0');
-      bg.addColorStop(1, '#dce4f0');
-      drawPoly(ctx, [[6, -5.2], [46, -3.5], [56, 0], [46, 3.5], [6, 5.2]], bg, INK, 2.2);
-      // Gold spine fuller
-      ctx.beginPath();
-      ctx.moveTo(8, 0);
-      ctx.lineTo(42, 0);
-      ctx.strokeStyle = '#ffd978';
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-    } else if (type === 'mercenary_axe') {
-      // Long heavy iron-bound haft
-      drawTaperedLimb(ctx, -20, 0, 44, 0, 3.2, 3.6, ['#8d6448', '#5c3c28', '#2b1a10'], 2.2);
-      drawEllipseShaded(ctx, -22, 0, 4.2, 3.8, 0, ['#a2aab6', '#616975', '#2a2f38'], 1.8);
-      // Massive double-bladed bloody executioner axe head
-      const ag = ctx.createLinearGradient(26, -24, 48, 24);
-      ag.addColorStop(0, '#eef3fa');
-      ag.addColorStop(0.45, '#8c94a3');
-      ag.addColorStop(1, '#3b3e4a');
-      // Upper crescent blade
-      drawPoly(
-        ctx,
-        [
-          [24, -4],
-          [26, -16],
-          [38, -24],
-          [48, -16],
-          [46, -4],
-        ],
-        ag,
-        INK,
-        2.3
-      );
-      // Lower crescent blade
-      drawPoly(
-        ctx,
-        [
-          [24, 4],
-          [26, 16],
-          [38, 24],
-          [48, 16],
-          [46, 4],
-        ],
-        ag,
-        INK,
-        2.3
-      );
-      // Crimson blood smears on edge
-      ctx.strokeStyle = '#b81d2a';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(35, -22);
-      ctx.lineTo(46, -14);
-      ctx.moveTo(35, 22);
-      ctx.lineTo(46, 14);
-      ctx.stroke();
-      // Top spike & collar
-      drawPoly(ctx, [[42, -5], [55, 0], [42, 5]], '#b8c0cc', INK, 2.0);
-      drawPoly(ctx, [[22, -6], [42, -6], [42, 6], [22, 6]], '#535866', INK, 2.0);
-    } else if (type === 'witchhunter_rapier') {
-      // Swept silver basket hilt
-      drawTaperedLimb(ctx, -10, 0, 2, 0, 2.2, 2.2, ['#6d4c3b', '#442d22', '#20130e'], 1.6);
-      ctx.strokeStyle = '#d4dde8';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(0, 0, 7.5, -Math.PI * 0.72, Math.PI * 0.72);
-      ctx.stroke();
-      drawPoly(ctx, [[1, -10], [4, -10], [4, 10], [1, 10]], '#c8d4e0', INK, 1.8);
-      // Gleaming long slender silver rapier blade
-      const rg = ctx.createLinearGradient(4, -2.5, 4, 2.5);
-      rg.addColorStop(0, '#ffffff');
-      rg.addColorStop(0.5, '#c2e4ff');
-      rg.addColorStop(1, '#5f768c');
-      drawPoly(ctx, [[4, -2.6], [56, -1.1], [64, 0], [56, 1.1], [4, 2.6]], rg, INK, 1.8);
-    } else if (type === 'witchhunter_crossbow') {
-      // Compact wrist crossbow
-      drawTaperedLimb(ctx, -6, 0, 18, 0, 3.0, 2.6, ['#785038', '#4d3020', '#23140c'], 1.8);
-      // Steel bow limbs
-      ctx.strokeStyle = '#b4c4d4';
-      ctx.lineWidth = 3.0;
-      ctx.beginPath();
-      ctx.moveTo(12, -13);
-      ctx.quadraticCurveTo(18, 0, 12, 13);
-      ctx.stroke();
-      // Silver bolt loaded
-      ctx.strokeStyle = '#9ceeff';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(2, 0);
-      ctx.lineTo(25, 0);
-      ctx.stroke();
-    } else if (type === 'cleric_mace') {
-      // Long oak & iron-banded shaft
-      drawTaperedLimb(ctx, -16, 0, 34, 0, 2.6, 3.0, ['#8e6446', '#5a3a26', '#281810'], 2.0);
-      // Gold collar
-      drawPoly(ctx, [[26, -5], [34, -5], [34, 5], [26, 5]], '#e5be58', INK, 1.8);
-      // Heavy spiked steel morning star head
-      const mx = 42;
-      drawGlow(ctx, mx, 0, 18, 'rgba(255,214,102,0.55)', 0.55);
-      for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI) / 4;
-        const sx = mx + Math.cos(a) * 16;
-        const sy = Math.sin(a) * 16;
-        const b1x = mx + Math.cos(a - 0.25) * 9;
-        const b1y = Math.sin(a - 0.25) * 9;
-        const b2x = mx + Math.cos(a + 0.25) * 9;
-        const b2y = Math.sin(a + 0.25) * 9;
-        drawPoly(ctx, [[b1x, b1y], [sx, sy], [b2x, b2y]], '#d8e0ea', INK, 1.7);
-      }
-      drawEllipseShaded(ctx, mx, 0, 10.5, 10.5, 0, ['#eef4fa', '#7f8a98', '#333842'], 2.2);
+    if (type === 'paladin_sword' || type === 'mercenary_axe' || type === 'witchhunter_rapier' ||
+        type === 'witchhunter_crossbow' || type === 'cleric_mace') {
+      drawHeroWeapon(ctx, type, angDeg, hx, hy, scale);
+    } else if (type === 'mirror_sabre' || type === 'thief_hook') {
+      const mirror = type === 'mirror_sabre';
+      const steel = bossEnamel(ctx, ['#ffffff','#b9ecff','#5992c4','#243561'], -6, 12);
+      drawTaperedLimb(ctx,-10,0,3,0,2.6,2.8,['#ccb990','#542d35','#170e20'],1.6);
+      drawPoly(ctx,mirror
+        ? [[2,-4],[31,-4],[49,-10],[42,-2],[32,3],[2,4]]
+        : [[2,-4],[23,-3],[31,-10],[30,1],[24,5],[2,4]],steel,INK,2);
+      drawPoly(ctx,[[4,-1],[mirror?40:24,-3],[6,2]],mirror?'#44eaff':'#ffad4d',null);
+      drawPoly(ctx,[[0,-10],[9,-13],[5,-2],[9,11],[2,8]],bossEnamel(ctx,gilt,-8,18),INK,1.8);
+      drawEllipseShaded(ctx,4,0,3.5,3.5,0,mirror?['#ffffff','#28edff','#20519c']:gilt,1);
     } else if (type === 'skeleton_sword') {
       drawTaperedLimb(ctx, -8, 0, 2, 0, 2.2, 2.2, ['#6b4f3a', '#443022', '#20150e'], 1.8);
       drawPoly(ctx, [[0, -9], [4, -9], [4, 9], [0, 9]], '#8f7b64', INK, 1.8);
@@ -518,19 +411,18 @@
     ctx.scale(scale, scale);
 
     if (type === 'paladin_shield') {
-      const sg = ctx.createLinearGradient(-12, -18, 12, 18);
-      sg.addColorStop(0, '#dce4ee');
-      sg.addColorStop(0.5, '#8690a0');
-      sg.addColorStop(1, '#464c58');
-      drawPoly(ctx, [[-11, -18], [11, -18], [13, 2], [0, 22], [-13, 2]], sg, '#d8ac4c', 3.4);
-      // Outer ink border
-      drawPoly(ctx, [[-12, -19], [12, -19], [14, 2], [0, 23], [-14, 2]], null, INK, 2.2);
-      // Golden sunburst cross
-      ctx.fillStyle = '#f2c85d';
-      ctx.strokeStyle = '#5c3c10';
-      ctx.lineWidth = 1.4;
-      drawPoly(ctx, [[-2.5, -13], [2.5, -13], [2.5, 15], [-2.5, 15]], '#f2c85d', '#5c3c10', 1.3);
-      drawPoly(ctx, [[-9, -5], [9, -5], [9, 0], [-9, 0]], '#f2c85d', '#5c3c10', 1.3);
+      drawSolarShield(ctx);
+    } else if (type === 'mirror_shield') {
+      const rim = bossEnamel(ctx, ['#ffffc4','#fab557','#ae6526','#794652'], -26, 50);
+      drawPoly(ctx, [[-17,-13],[-9,-25],[0,-29],[13,-24],[20,-6],[16,13],[1,30],[-16,14]],rim,INK,2.7);
+      const glass = ctx.createLinearGradient(-11,-20,11,16);
+      ['#123c78','#57cdff','#f8ffff','#5fa5dc','#183775','#39b6fc'].forEach((c,i)=>glass.addColorStop(i/5,c));
+      drawPoly(ctx, [[-14,-10],[-7,-21],[0,-24],[11,-19],[15,-5],[12,10],[1,23],[-12,11]],glass,INK,2);
+      drawPoly(ctx, [[-11,4],[-11,-4],[7,-20],[10,-17]],'#efffff',null);
+      drawPoly(ctx, [[-6,16],[11,-3],[11,2],[-5,17]],'#91fff8',null);
+      drawPoly(ctx, [[-9,-1],[-3,-4],[0,-14],[3,-5],[10,-2],[3,1],[1,12],[-2,2]],'#e8ffff','#194b85',1.4);
+      drawGlow(ctx,0,-2,14,'#5dfcfe',0.72);
+      for (const x of [-14,16]) drawEllipseShaded(ctx,x,0,2.6,4,0,moonsteel,1.2);
     } else if (type === 'skeleton_shield') {
       drawEllipseShaded(ctx, 0, 0, 12, 15, 0, ['#8e6a4a', '#5a3d28', '#2a1a10'], 2.4);
       ctx.strokeStyle = '#7e8692';
@@ -546,7 +438,9 @@
       sg.addColorStop(1, '#181820');
       drawPoly(ctx, [[-11, -18], [11, -18], [13, 2], [0, 21], [-13, 2]], sg, '#c2263c', 3.2);
       drawPoly(ctx, [[-12, -19], [12, -19], [14, 2], [0, 22], [-14, 2]], null, INK, 2.2);
+      drawPoly(ctx,[[-11,-16],[2,-12],[11,-16],[3,-6],[0,12],[-4,0]],bossEnamel(ctx,['#ff726b','#aa163d','#510f22'],-17,24),INK,1.6);
       drawPoly(ctx, [[0, -10], [6, 0], [0, 10], [-6, 0]], '#d82842', INK, 1.6);
+      drawPoly(ctx, [[0,-8],[3,0],[0,5],[-2,0]],'#ffbd71',null);
     }
     ctx.restore();
   }
@@ -1358,6 +1252,7 @@
 
   const HUMANOID_SPECS = {
     paladin: {
+      hero: true,
       scale: 0.92,
       thighLen: 18,
       shinLen: 19,
@@ -1366,17 +1261,17 @@
       forearmLen: 15,
       shoulderW: 12.5,
       pelvisW: 9.5,
-      legR: [6.4, 5.2, 4.5],
+      legR: [6.4, 5.2, 4.0],
       armR: [5.6, 4.6, 4.1],
-      armorLight: '#e4ecf6',
-      armorMid: '#929db0',
-      armorDark: '#424a58',
-      backArmorLight: '#a6b0c0',
-      backArmorMid: '#626b7c',
-      backArmorDark: '#2e3440',
-      trimColor: '#efc45c',
-      clothColors: ['#c82e3f', '#881928', '#420c14'],
-      capeColors: ['#a62434', '#6a1420', '#32090f'],
+      armorLight: '#fffefa',
+      armorMid: '#afc6e1',
+      armorDark: '#354169',
+      backArmorLight: '#899ebc',
+      backArmorMid: '#515b82',
+      backArmorDark: '#21223b',
+      trimColor: '#ffca54',
+      clothColors: ['#ff5345', '#b21633', '#5b1126'],
+      capeColors: ['#f14447', '#a31336', '#510d26'],
       headType: 'paladin_helm',
       weapon: 'paladin_sword',
       offhand: 'paladin_shield',
@@ -1386,6 +1281,7 @@
       magicColor: 'rgba(255,220,104,0.85)',
     },
     mercenary: {
+      hero: true,
       scale: 0.95,
       thighLen: 18,
       shinLen: 18,
@@ -1394,21 +1290,21 @@
       forearmLen: 15,
       shoulderW: 14.2,
       pelvisW: 10.5,
-      legR: [7.0, 5.5, 4.7],
+      legR: [7.0, 5.5, 4.0],
       armR: [6.6, 5.3, 4.5],
-      armorLight: '#b0b6c2',
-      armorMid: '#646976',
-      armorDark: '#2d3038',
-      backArmorLight: '#828894',
-      backArmorMid: '#484c58',
-      backArmorDark: '#20222a',
+      armorLight: '#e3e4ed',
+      armorMid: '#697388',
+      armorDark: '#342c3b',
+      backArmorLight: '#ad9c9c',
+      backArmorMid: '#54404a',
+      backArmorDark: '#2e1f2c',
       skinLight: '#eab892',
       skinMid: '#be825e',
       skinDark: '#72462e',
       bareArms: true,
-      trimColor: '#d04040',
-      clothColors: ['#82523a', '#523222', '#28160f'],
-      capeColors: ['#a2262f', '#64161c', '#2e090d'],
+      trimColor: '#e8523b',
+      clothColors: ['#e16134', '#9a312a', '#510f23'],
+      capeColors: ['#d74731', '#772234', '#390f20'],
       headType: 'mercenary_head',
       weapon: 'mercenary_axe',
       offhand: null,
@@ -1419,6 +1315,7 @@
       magicColor: 'rgba(255,74,34,0.85)',
     },
     witchhunter: {
+      hero: true,
       scale: 0.91,
       thighLen: 19,
       shinLen: 19,
@@ -1429,15 +1326,15 @@
       pelvisW: 8.5,
       legR: [5.6, 4.5, 3.9],
       armR: [4.8, 4.0, 3.5],
-      armorLight: '#7a6252',
-      armorMid: '#4c3b32',
-      armorDark: '#261b16',
-      backArmorLight: '#5e4b40',
-      backArmorMid: '#382b24',
-      backArmorDark: '#1a120f',
-      trimColor: '#d0deec',
-      clothColors: ['#644d42', '#3e2f28', '#1e1512'],
-      capeColors: ['#543e35', '#32241f', '#17100d'],
+      armorLight: '#babfe3',
+      armorMid: '#534d7d',
+      armorDark: '#22203e',
+      backArmorLight: '#837fb5',
+      backArmorMid: '#423557',
+      backArmorDark: '#211835',
+      trimColor: '#a3e6fc',
+      clothColors: ['#66639b', '#382e55', '#171931'],
+      capeColors: ['#7364a7', '#453569', '#1e1739'],
       headType: 'witchhunter_hat',
       weapon: 'witchhunter_rapier',
       offhand: 'witchhunter_crossbow',
@@ -1447,6 +1344,7 @@
       magicColor: 'rgba(110,224,255,0.85)',
     },
     cleric: {
+      hero: true,
       scale: 0.91,
       thighLen: 18,
       shinLen: 19,
@@ -1457,15 +1355,15 @@
       pelvisW: 9,
       legR: [5.6, 4.6, 3.9],
       armR: [4.9, 4.0, 3.5],
-      armorLight: '#585262',
-      armorMid: '#302b38',
-      armorDark: '#17141d',
-      backArmorLight: '#443e4c',
-      backArmorMid: '#24202c',
-      backArmorDark: '#110e16',
-      trimColor: '#f6d064',
-      clothColors: ['#3c3446', '#221d2a', '#100c14'],
-      capeColors: ['#342b3e', '#1e1726', '#0e0a12'],
+      armorLight: '#a38acb',
+      armorMid: '#554177',
+      armorDark: '#241a3f',
+      backArmorLight: '#937bbb',
+      backArmorMid: '#47355e',
+      backArmorDark: '#1b142c',
+      trimColor: '#ffcc63',
+      clothColors: ['#8d60cc', '#453271', '#211437'],
+      capeColors: ['#825bc0', '#483279', '#22173f'],
       headType: 'cleric_veil',
       weapon: 'cleric_mace',
       offhand: 'cleric_censer',
@@ -1475,6 +1373,7 @@
       magicColor: 'rgba(216,152,255,0.88)',
     },
     skeleton: {
+      regular: true,
       scale: 0.96,
       thighLen: 18,
       shinLen: 18,
@@ -1503,6 +1402,7 @@
       magicColor: 'rgba(180,220,255,0.7)',
     },
     cultist: {
+      regular: true,
       scale: 0.96,
       thighLen: 17,
       shinLen: 18,
@@ -1531,6 +1431,7 @@
       magicColor: 'rgba(255,46,72,0.9)',
     },
     wraith: {
+      regular: true,
       scale: 1.0,
       thighLen: 16,
       shinLen: 18,
@@ -1558,7 +1459,29 @@
       slashInner: '#e0fffc',
       magicColor: 'rgba(72,255,240,0.88)',
     },
+    mirror_knight: {
+      regular: true,
+      scale: 1.04, thighLen: 19, shinLen: 19, torsoLen: 26, upperArmLen: 16, forearmLen: 15,
+      shoulderW: 14, pelvisW: 10, legR: [6.6, 5.4, 4.8], armR: [6.2, 5.4, 4.5],
+      armorLight: '#e7feff', armorMid: '#689fd0', armorDark: '#263158',
+      backArmorLight: '#a6b8ce', backArmorMid: '#47689f', backArmorDark: '#231a3b',
+      trimColor: '#ffcd71', clothColors: ['#549cd6', '#265595', '#112445'],
+      capeColors: ['#9cd5ee', '#365398', '#161e50'],
+      headType: 'mirror_helm', weapon: 'mirror_sabre', offhand: 'mirror_shield',
+      slashOuter: 'rgba(56,224,255,0.87)', slashInner: '#edfaff', magicColor: 'rgba(103,245,255,0.8)',
+    },
+    shadow_thief: {
+      regular: true,
+      scale: 0.92, thighLen: 18, shinLen: 18, torsoLen: 23, upperArmLen: 14, forearmLen: 14,
+      shoulderW: 10, pelvisW: 8, legR: [5.6, 4.8, 3.8], armR: [4.5, 3.8, 3.6], hunchBias: 12,
+      armorLight: '#ae76d7', armorMid: '#543767', armorDark: '#271733',
+      backArmorLight: '#79558a', backArmorMid: '#372045', backArmorDark: '#20162a',
+      trimColor: '#eab552', clothColors: ['#9d467f', '#651d53', '#33133a'], capeColors: null,
+      headType: 'thief_hood', weapon: 'thief_hook', offhand: null,
+      slashOuter: 'rgba(241,158,88,0.85)', slashInner: '#fff5b4', magicColor: 'rgba(255,214,76,0.85)',
+    },
     crimson_knight: {
+      regular: true,
       scale: 1.07,
       thighLen: 19,
       shinLen: 19,
@@ -1587,6 +1510,7 @@
       magicColor: 'rgba(255,44,72,0.85)',
     },
     ghoul: {
+      regular: true,
       scale: 0.94,
       thighLen: 17,
       shinLen: 17,
@@ -1888,91 +1812,439 @@
     ctx.restore();
   }
 
+  // Heroes use flat shadow planes and sharp highlights to keep faces and
+  // heraldry readable in a 128px frame, even over a lit background.
+  function jewel(ctx, x, y, r, color, rim = '#f5c766') {
+    drawPoly(ctx, [[x,y-r*1.35],[x+r,y],[x,y+r*1.35],[x-r,y]], color, rim, 1.2);
+    drawPoly(ctx, [[x-r*0.65,y],[x,y-r],[x,y+0.3]], '#fffcf1', null);
+  }
+
+  function drawHeroFace(ctx, type) {
+    const p = (pts, fill, edge = null, weight = 1.5) => drawPoly(ctx, pts, fill, edge, weight);
+    if (type === 'paladin_helm') {
+      // Fluted sallet, drawn over the trailing horsehair crest.
+      p([[-11,6],[-10,-6],[-6,-12],[1,-14],[8,-11],[11,-4],[10,7],[3,10],[-3,7]], '#465071', INK, 2);
+      p([[-10,-2],[-8,-8],[-4,-12],[3,-12],[8,-8],[9,-5],[-3,-5],[-7,2]], '#98b0d2');
+      p([[-9,-4],[-6,-10],[0,-12],[3,-11],[-4,-8]], '#fffef4');
+      p([[-2,-15],[4,-14],[9,-6],[5,-5]], '#ec9e38', '#4c2c26', 1);
+      p([[-2,-15],[2,-14],[7,-6],[4,-7]], '#fff7b5');
+      p([[-4,-6],[12,-4],[10,5],[6,8],[-3,5]], '#141126');
+      p([[0,-3],[11,-2],[7,0],[3,0]], '#54ceff');
+      p([[4,-2],[11,-2],[6,-0.5]], '#f6ffff');
+      p([[-2,-8],[12,-5],[13,-3],[-3,-5]], '#ffd86a', '#6a371d', 0.8);
+      p([[-3,-1],[7,2],[11,0],[10,7],[5,10],[-3,6]], '#bccce6', INK, 1.1);
+      p([[7,2],[11,0],[10,7],[5,10]], '#627197');
+      p([[-2,0],[7,2],[6,4],[-2,2]], '#f8ffff');
+      for (let x=0; x<=4; x+=2) p([[x,2],[x+1,2.5],[x+1,7],[x,6]], '#273252');
+      p([[-12,3],[-5,-4],[-4,4],[-10,5]], '#a3b3da');
+      jewel(ctx,-5,-4,2.7,'#b01e34');
+      return;
+    }
+
+    const merc = type === 'mercenary_head';
+    const hunter = type === 'witchhunter_hat';
+    if (merc) {
+      p([[-10,5],[-10,-3],[-14,-5],[-9,-6],[-12,-13],[-5,-11],[-6,-15],[2,-13],[8,-12],[11,-6],[8,2],[2,8]],
+        '#48212a', INK, 1.9);
+      p([[-9,-11],[-4,-8],[4,-11],[0,-12],[-6,-10]], '#b46a3f');
+      p([[-11,-5],[-8,-8],[-6,-5],[-2,-8],[-5,-1],[-9,1]], '#774136');
+    } else if (hunter) {
+      // Silver hair fans out under the brim.
+      p([[-7,-7],[-13,-1],[-14,5],[-21,10],[-16,10],[-19,15],[-8,12],[-5,16],[4,6],[5,-4]], '#767aa9', INK, 1.7);
+      p([[-10,-2],[-14,6],[-18,9],[-11,7],[-7,1],[-10,10],[-3,4],[-3,-4]], '#d6ecff');
+      p([[-13,4],[-11,-1],[-7,-4],[-10,2]], '#fffdfa');
+    } else {
+      p([[-16,13],[-13,-5],[-8,-13],[1,-16],[9,-11],[12,-5],[9,6],[12,12],[0,9]], '#332855', INK, 2);
+      p([[-14,9],[-10,-5],[-7,-11],[1,-14],[-5,-6],[-7,4]], '#6a5896');
+      p([[-6,-5],[4,-10],[10,-4],[9,5],[4,10],[-4,9]], '#ffebca', INK, 1.1);
+    }
+
+    // Three-quarter profile, cast shadow under the brow and a single lit eye.
+    const cheek = merc ? '#e69960' : '#ffcd9c';
+    p([[-6,-5],[8,-6],[10,-2],[9,0],[11,2],[9,3],[8,7],[4,9],[-1,7],[-6,1]], merc ? '#96503f' : '#c57469', INK, 1.25);
+    p([[0,-5],[9,-4],[9,0],[10,2],[8,3],[8,6],[5,8],[0,4]], cheek);
+    p([[1,1],[7,2],[5,4],[2,4]], merc ? '#ffc88b' : '#ffead1');
+    p([[1,-2],[4,-2],[8,-1],[7,1],[3,1]], INK);
+    p([[2,-1.5],[5,-1],[5,0.6],[3,0.5]], '#fffdee');
+    p([[5,-1],[6.6,-1],[6.6,1],[5,1]], merc ? '#431c10' : '#1a6175');
+    p([[1,-4],[8,-2],[8,-0.7],[4,-1.7]], '#491524');
+    p([[5,5],[9,4],[8,5.5],[6,6]], '#792133');
+
+    if (merc) {
+      p([[-9,-7],[-2,-9],[10,-8],[10,-4],[0,-5],[-10,-3]], '#bd192c', INK, 1.2);
+      p([[-8,-6],[-1,-8],[9,-7],[-1,-6]], '#ff7445');
+      p([[-5,-2],[-1,1],[0,5],[4,4],[9,6],[7,10],[1,11],[-5,8],[-7,1]], '#462129', INK, 1.1);
+      p([[-3,4],[1,7],[7,7],[2,9]], '#824430');
+      p([[-7,-2],[-4,-3],[-3,2],[-6,2]], '#f1a670', '#552b2b', 1);
+      p([[0,0],[2,0],[0,4]], '#aa4338');
+    } else if (hunter) {
+      p([[-7,-5],[4,-6],[-1,0],[-4,7],[-7,10],[-5,3],[-10,6]], '#e3edff', '#394269', 0.9);
+      p([[-9,3],[-4,7],[9,6],[6,11],[-3,13],[-10,9]], '#a11940', INK, 1.3);
+      p([[-8,5],[0,8],[8,7],[-1,10]], '#ff5558');
+      p([[-10,-6],[-7,-17],[-3,-19],[6,-17],[9,-6]], '#312b53', INK, 1.8);
+      p([[-8,-12],[-7,-16],[-3,-18],[5,-16],[-2,-16]], '#9689c2');
+      p([[-9,-10],[1,-10],[8,-9],[9,-6],[-10,-6]], '#a61945');
+      p([[-20,-7],[-11,-6],[-4,-7],[8,-6],[20,-3],[9,-3],[-3,-4],[-17,-3]], '#3f3963', INK, 1.6);
+      p([[-19,-7],[-13,-6],[-4,-7],[16,-4],[-6,-5],[-13,-5]], '#bcbdee');
+      jewel(ctx,1,-8,2.5,'#20b4d1','#fff1a0');
+    } else {
+      p([[-5,-5],[2,-10],[9,-7],[10,-4],[5,-6],[1,-3],[-3,1],[-3,7],[-6,3]], '#4a2530');
+      p([[-12,10],[-8,-6],[-3,-11],[2,-14],[9,-10],[12,-4],[4,-8],[-1,-4],[-6,8]], '#cc8733', INK, 1.1);
+      p([[-10,6],[-7,-6],[1,-12],[10,-7],[2,-10],[-5,-4]], '#fff39b');
+      p([[-10,6],[-6,-6],[1,-10],[6,-9],[-1,-7],[-4,3]], '#372757');
+      jewel(ctx,1,-10,3.1,'#b548fa');
+      jewel(ctx,-6,1,1.8,'#9c42de');
+    }
+  }
+
+  // The sheet only has room for 128px including the cape, so the hem lifts
+  // and fans out with the wind instead of disappearing below the floor.
+  function drawHeroCape(ctx, spec, sk, pose, floor) {
+    const s = spec.scale, x = sk.torsoEnd.x - 6*s, y = sk.torsoEnd.y + 2*s;
+    const wind = (pose.capeWind || 125) * DEG, wave = pose.capeWave || 0;
+    const length = spec.coatTail ? 42 : 47;
+    const a = Math.max((3-x)/s+8, Math.min(-12, Math.cos(wind)*length + Math.sin(wave)*4));
+    const b = Math.min((floor-y)/s-9, Math.sin(wind)*length + Math.cos(wave)*3);
+    const dx = Math.sin(wind)*10, dy = -Math.cos(wind)*11;
+    const fold = a*0.53 - 4 + 4*Math.sin(wave), swing = b*0.5 + 4*Math.cos(wave);
+    const [light, mid, shade] = spec.capeColors;
+    const p = (pts, color, stroke = null, w = 1.3) => drawPoly(ctx, pts, color, stroke, w);
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.scale(s,s);
+    // Lift the outer edge and layer folds behind the silhouette.
+    const tail = Math.max((3-x)/s, a-dx);
+    const low = Math.min((floor-y)/s-1, b+dy);
+    p([[6,0],[fold+10,swing+6],[a+dx,low],[a+2,b+dy*0.65],[a-2,b],[tail,b-dy],
+      [fold-8,swing-8],[-6,-4]], shade, INK, 2);
+    p([[-6,-4],[fold-8,swing-8],[tail,b-dy],[a+2,b],[fold+2,swing+4],[4,6]], mid);
+    p([[-5,-4],[fold-7,swing-8],[tail,b-dy],[fold-4,swing-3],[3,1]], light);
+    p([[0,2],[fold-3,swing],[tail+4,b-dy+2],[fold-6,swing-2]], shade);
+    p([[-1,6],[fold+4,swing+2],[a+dx-1,low-3],[a+2,b]], mid);
+    if (!spec.bareArms) {
+      p([[tail+2,b-dy-2],[a+3,b-2],[a+dx,low-6],[a+2,b+0.5],[tail+1,b-dy]], spec.trimColor);
+      p([[tail+1,b-dy-1],[fold-7,swing-8],[-5,-4],[fold-6,swing-6]], spec.trimColor);
+    }
+    ctx.restore();
+  }
+
+  // The cuirass follows the spine. The tabard hangs from a separate pivot
+  // at the belt so the running and airborne silhouettes stay open.
+  function drawHeroCostume(ctx, spec, sk, wave) {
+    const p = (pts, color, stroke = null, w = 1.25) => drawPoly(ctx, pts, color, stroke, w);
+    const paladin = spec.headType === 'paladin_helm';
+    const { x, y } = sk.torsoEnd;
+    const trim = spec.trimColor;
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(Math.atan2(x-sk.pelvis.x, sk.pelvis.y-y));
+    ctx.scale(spec.scale,spec.scale);
+    if (paladin) {
+      // Tapered silver breastplate with a gilded central ridge.
+      p([[-11,0],[12,0],[14,10],[10,18],[1,22],[-10,17]], '#687caf', INK, 1.8);
+      p([[1,2],[11,2],[13,9],[8,14],[0,12]], '#f2f7ff');
+      p([[10,2],[13,8],[8,15],[7,17]], '#abbde0');
+      for (let i=0;i<2;i++) {
+        const dy = i*4;
+        p([[-9,10+dy],[4,14+dy],[11,10+dy],[10,14+dy],[4,18+dy],[-9,14+dy]], '#9db3d2', '#222544', 1);
+      }
+      p([[2,2],[5,5],[11,3],[8,7],[5,17]], '#ffce58', '#60341b', 1);
+    } else if (spec.bareArms) {
+      // Quilted oxblood leather and a studded baldric over the far shoulder.
+      p([[-11,2],[12,1],[15,9],[10,22],[-9,21]], '#582833', INK, 1.6);
+      p([[1,3],[12,4],[13,8],[4,12],[0,10]], '#ae573a');
+      p([[-8,19],[10,1],[14,4],[-4,23]], '#40202b', INK);
+      for (let i=0;i<4;i++) {
+        const u = 10-i*4, v = 5+i*4;
+        p([[u,v-1],[u+1.6,v],[u,v+1.5],[u-1.5,v]], '#ffcf73');
+      }
+      p([[-10,-6],[6,-5],[13,-1],[9,6],[6,3],[-8,7]], '#a51431', INK);
+      p([[-8,-3],[6,1],[12,-1],[8,3]], '#ff4b3e');
+    } else if (spec.coatTail) {
+      p([[-9,1],[9,1],[11,7],[7,20],[10,28],[-9,27]], '#2d2845', INK);
+      p([[2,1],[9,6],[5,12],[0,8]], '#95213d');
+      p([[12,0],[10,8],[4,17],[7,8],[5,6]], '#bfc8ef');
+      for (let i=0; i<3; i++) {
+        const t = 13+i*3;
+        p([[-3,t],[4,t-1],[4,t+1],[-3,t+1]], '#c68d53');
+      }
+    } else {
+      p([[-8,1],[9,1],[11,7],[7,18],[10,27],[-9,27]], '#3d3266', INK);
+      p([[1,3],[9,0],[5,16],[-5,22]], '#f5e6db');
+      p([[-8,3],[0,10],[8,4],[6,18],[2,22],[-4,17]], '#7a55b2', '#2c183b', 1.3);
+      p([[-6,2],[2,9],[10,2],[7,9],[2,13]], '#ffc45f');
+      jewel(ctx,3,13,3.8,'#9c2ae5');
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(sk.pelvis.x, sk.pelvis.y);
+    ctx.scale(spec.scale,spec.scale);
+    const flap = Math.sin(wave)*3;
+    const [light, mid, shade] = spec.clothColors;
+    const drop = spec.robeSkirt ? 20 : 14;
+    p([[-9,0],[7,1],[8+flap,drop-2],[3+flap,drop+2],[-8+flap,drop-3]], mid, INK, 1.5);
+    p([[-1,1],[5,3],[5+flap,drop-1],[1+flap,drop-5]], light);
+    p([[0,2],[-4+flap,drop-1],[1+flap,drop-5]], shade);
+    p([[-6+flap,drop-5],[3+flap,drop-1],[8+flap,drop-5],[8+flap,drop-2],[3+flap,drop+2],[-7+flap,drop-3]], trim);
+    if (paladin || spec.robeSkirt) {
+      p([[1,4],[4,4],[3+flap,drop-3]], '#ffdb73');
+      p([[-1,6],[6,6],[5,8],[0,8]], '#ffdb73');
+    }
+    p([[-11,-4],[3,-2],[10,-4],[10,1],[3,4],[-11,2]], '#543131', INK, 1.6);
+    p([[-9,-3],[2,-1],[1,0],[-9,-1]], '#ba7a51');
+    jewel(ctx,4,0,3.5,spec.robeSkirt ? '#ad50f6' : spec.coatTail ? '#1596ba' : '#bd2134');
+    ctx.restore();
+  }
+
+  function drawHeroShoulder(ctx, spec, sk) {
+    const p = (pts, color, stroke = null, w = 1.3) => drawPoly(ctx, pts, color, stroke, w);
+    const { armorDark: dark, armorMid: mid, armorLight: light, trimColor: trim } = spec;
+    ctx.save();
+    ctx.translate(sk.frontShJ.x,sk.frontShJ.y);
+    ctx.scale(spec.scale,spec.scale);
+    if (spec.bareArms) {
+      // Stacked iron plates, leather binding and a pair of curved fangs.
+      p([[-13,4],[-12,-4],[-5,-9],[3,-8],[9,-1],[7,6],[0,9]], '#6c4239', INK, 2);
+      for (let i=0; i<2; i++) {
+        const x = -12+i*6, y = -3-i*3;
+        p([[x,y],[x-5,y-7],[x+6,y-2]], '#e7cc9b', INK);
+      }
+      p([[-13,1],[-10,-5],[-5,-7],[3,-6],[8,0],[2,5],[-3,4]], mid, INK);
+      p([[-12,-1],[-6,-6],[2,-5],[-4,-3]], light);
+      p([[-11,0],[-4,2],[6,1],[2,6]], dark);
+      for (let i=-1; i<=1; i++) drawEllipseShaded(ctx,-3+i*7,4-i*i*1.5,1.8,1.8,0,['#fffbc2','#e69942','#814135'],0.7);
+      p([[-9,6],[-1,8],[7,5],[3,10],[-2,11]], '#dd3530', INK, 1);
+    } else if (spec.coatTail) {
+      // Folded scarf and a wing-shaped shoulder clasp.
+      p([[-14,7],[-11,-4],[-4,-8],[4,-6],[7,2],[0,10]], '#5c2346', INK, 1.8);
+      p([[-13,5],[-8,-5],[0,-6],[-7,-2]], '#d23c55');
+      p([[-14,-1],[-7,1],[0,-2],[6,2],[0,9],[-9,7],[-4,5],[-11,4]], '#7989b9', INK);
+      p([[-12,-1],[-2,2],[-5,3]], '#f3fdff');
+      p([[-9,4],[0,4],[-3,6]], '#d1e5ff');
+      jewel(ctx,1,1,3.8,'#209db9','#e3f8ff');
+    } else if (spec.robeSkirt) {
+      p([[-14,5],[-9,-6],[-2,-9],[5,-4],[7,5],[-2,10]], '#342454', INK, 1.6);
+      p([[-11,2],[-7,-5],[0,-7],[-6,-1]], '#9b83db');
+      p([[-14,2],[-3,6],[7,2],[6,6],[-2,10],[-14,6]], trim, INK);
+      p([[-13,2],[-2,6],[-7,6]], '#fffdd9');
+      p([[-10,-2],[-2,-4],[6,-2],[-2,3]], trim);
+      jewel(ctx,-2,-2,4.4,'#a141ec','#fff09e');
+    } else {
+      p([[-15,4],[-11,-5],[-6,-9],[3,-8],[9,-2],[8,5],[0,10]], dark, INK, 1.9);
+      p([[-14,3],[-9,-6],[-5,-8],[3,-7],[7,-2],[-1,2]], mid);
+      p([[-13,1],[-9,-5],[-5,-7],[2,-6],[-6,-3]], light);
+      p([[-16,0],[-3,5],[8,0],[8,4],[0,9],[-16,4]], trim, '#2c1c28');
+      p([[-14,1],[-1,6],[7,1],[-1,8]], '#fff7ba');
+      p([[-11,-1],[0,-4],[7,-2],[1,1],[-2,5],[-4,1]], '#fff4ad', '#713a17', 1.1);
+      jewel(ctx,-1,-2,3.6,'#d21937');
+    }
+    ctx.restore();
+  }
+
+
+  function drawHeroBoot(ctx, spec, ankle, colors, tilt) {
+    const [light, mid, dark] = colors;
+    ctx.save();
+    ctx.translate(ankle.x,ankle.y);
+    ctx.rotate(tilt*DEG);
+    ctx.scale(spec.scale,spec.scale);
+    drawPoly(ctx,[[-6,-6],[4,-6],[6,-2],[11,0],[11,4],[-5,4]],dark,INK,1.8);
+    drawPoly(ctx,[[-5,-5],[3,-5],[5,-2],[10,0],[6,1],[-5,0]],mid,null);
+    drawPoly(ctx,[[-5,-6],[4,-6],[5,-4],[-5,-4]],spec.trimColor,INK,0.8);
+    drawPoly(ctx,[[5,-2],[10,0],[6,1],[3,0]],light,null);
+    drawPoly(ctx,[[-3,-3],[0,-3],[1,-1],[-3,-1]],light,null);
+    ctx.restore();
+  }
+
+  // Match a pose's reach to the available frame by foreshortening the
+  // animated prop along its axis. Never move the hand or change the rig.
+  function drawHeroWeapon(ctx, type, angle, hx, hy, s) {
+    const p = (pts, color, edge = null, weight = 1.3) => drawPoly(ctx, pts, color, edge, weight);
+    const axe = type === 'mercenary_axe', mace = type === 'cleric_mace';
+    const rapier = type === 'witchhunter_rapier', bow = type === 'witchhunter_crossbow';
+    const length = bow ? 26 : rapier ? 58 : 54;
+    const sin = Math.sin(angle * DEG), cos = Math.cos(angle * DEG);
+    const extent = (origin, dir) => dir > 0 ? (126-origin)/s : (origin-2)/s;
+    const reach = Math.min(extent(hx,cos)/Math.abs(cos), extent(hy,sin)/Math.abs(sin));
+    let depth = Math.min(1, reach/length);
+    // Wide heads must clear the corners of a frame as well as its tip.
+    const half = axe ? 20 : mace ? 14 : bow ? 12 : 4;
+    const width = Math.min(1, Math.sqrt(depth)*1.08);
+    if (axe || mace || bow) {
+      const d = bow ? 15 : axe ? 47 : 48;
+      depth = Math.max(0.25, Math.min(depth,
+        (extent(hx,cos)-half*width*Math.abs(sin))/(d*Math.abs(cos)),
+        (extent(hy,sin)-half*width*Math.abs(cos))/(d*Math.abs(sin))));
+    }
+    ctx.save();
+    ctx.scale(depth,width);
+    if (axe || mace || bow) {
+      const len = bow ? 16 : mace ? 31 : 38;
+      p([[-14,-2.8],[len,-3],[len,3],[-14,2.8]], '#693927', INK, 2);
+      p([[-14,-2],[len,-2],[len,-0.3],[-14,0]], '#d99051');
+      if (!bow) {
+        for (const x of [-13,10,15,21]) p([[x,-3],[x+3,-3],[x+1,3],[x-2,3]], '#f3b65e', '#57303b', 0.9);
+      }
+    } else {
+      p([[-14,-2],[4,-2],[4,2],[-14,2]], '#a22e3d', INK, 1.8);
+      drawEllipseShaded(ctx,-13,0,3.6,3.6,0,['#fffcd6','#e8a940','#784435'],1.6);
+    }
+
+    if (axe) {
+      for (const side of [-1,1]) {
+        ctx.save();
+        ctx.scale(1,side);
+        p([[22,3],[29,11],[25,19],[34,18],[43,13],[47,6],[43,2]], '#566484', INK, 2.2);
+        p([[26,17],[34,14],[41,10],[46,5],[43,12],[35,18],[25,20]], '#dfe8ff', INK, 1.1);
+        p([[26,18],[38,13],[32,18]], '#fffced');
+        p([[29,6],[35,12],[42,5],[34,8]], '#d8372a');
+        ctx.restore();
+      }
+      p([[40,-5],[54,0],[40,5]], '#d1dae4', INK);
+      p([[20,-5],[30,-5],[34,-8],[42,-4],[42,4],[34,8],[30,5],[20,5]], '#333549', INK, 1.8);
+      p([[21,-4],[32,-4],[29,-1],[21,-2]], '#bac7d9');
+      jewel(ctx,34,0,4.5,'#f33a20');
+    } else if (mace) {
+      // Gilded reliquary with a faceted amethyst.
+      p([[21,-5],[33,-5],[33,5],[21,5],[25,0]], '#d17f38', INK);
+      p([[22,-4],[33,-4],[29,-1]], '#fff9b5');
+      ctx.translate(40,0);
+      for (let i=0; i<8; i++) {
+        p([[-5,-7],[0,-14],[5,-7]], i%2 ? '#f9df88' : '#fffdd9', '#422032', 1.2);
+        ctx.rotate(Math.PI/4);
+      }
+      drawEllipseShaded(ctx,0,0,9.5,9.5,0,['#ffe49d','#cb7828','#7e3c2a'],1.6);
+      drawEllipseShaded(ctx,0,0,7.3,7.3,0,['#f6c5ff','#9342e1','#3e245d'],1.2);
+      p([[-6,0],[-2,-2],[0,-6],[2,-2],[6,0],[2,2],[0,6],[-2,2]], '#fff5e3');
+    } else if (bow) {
+      p([[10,-12],[17,-7],[19,0],[17,7],[10,12],[14,4],[14,-4]], '#86a6cd', INK);
+      p([[2,-1],[21,-1],[20,-3],[26,0],[20,3],[21,1],[2,1]], '#8bfbff');
+      jewel(ctx,13,0,2.5,'#24749b','#fff4be');
+    } else {
+      const wide = rapier ? 3 : 5;
+      const base = rapier ? '#6cd5fb' : '#93a3d2';
+      p([[3,-wide],[length-9,-wide*.6],[length,0],[length-9,wide*.6],[3,wide]], base, INK, 1.9);
+      p([[5,-wide],[length-9,-wide*.6],[length,0],[4,0]], '#f6fffe');
+      p([[6,0],[length-12,0],[15,1.5]], rapier ? '#5bb0e4' : '#fff083');
+      p([[5,wide],[length-8,wide*.6],[length,0],[length-11,1.5]], '#d6e5ff');
+      if (rapier) {
+        p([[-11,2],[-6,7],[2,8],[7,3],[5,9],[-2,11],[-8,8]], '#b8e7fc', INK);
+        p([[1,-10],[5,-10],[5,-4],[11,0],[6,4],[3,10],[-1,9],[1,0]], '#b7c9f0', INK);
+        jewel(ctx,5,0,3.6,'#067cba','#e0feff');
+      } else {
+        p([[-1,-12],[4,-13],[8,-6],[14,0],[8,6],[4,13],[-1,12],[2,5],[1,0],[2,-5]], '#e5a337', INK, 1.7);
+        p([[0,-11],[4,-11],[7,-5],[13,0],[6,-2]], '#fff8bf');
+        jewel(ctx,6,0,4,'#c41839','#ffdf71');
+      }
+    }
+    ctx.restore();
+
+    // The gloved hand stays the same size through the swing.
+    drawEllipseShaded(ctx,-3,0,5.6,5,0, axe || bow ?
+      ['#cc8151','#723734','#2b1526'] : ['#e6edff','#697bb4','#30324a'], 1.5);
+    p([[-6,-1],[0,-2],[-1,0],[-5,1]], axe || bow ? '#ffc97d' : '#f5f7ff');
+    p([[-5,2],[0,1],[-2,4]], '#34213d');
+  }
+
+  function drawSolarShield(ctx) {
+    const p = (pts, color, edge = null, w = 1.4) => drawPoly(ctx, pts, color, edge, w);
+    p([[-14,-15],[0,-20],[14,-15],[13,4],[0,22],[-13,4]], '#db953d', INK, 2);
+    p([[-12,-14],[0,-18],[12,-14],[11,3],[0,18],[-11,3]], '#445585', '#fff29b', 1.3);
+    p([[-10,-12],[0,-16],[0,16],[-10,2]], '#9fb9e0');
+    p([[-10,-11],[-1,-14],[-10,-6]], '#fffdfa');
+    for (const dir of [-1,1]) {
+      ctx.save();
+      ctx.scale(dir,1);
+      p([[0,-6],[10,-9],[8,-5],[3,-2],[10,-3],[8,0],[0,3]], '#ffc14d', '#703326', 1.2);
+      p([[3,-6],[10,-9],[7,-6]], '#fff6c9');
+      ctx.restore();
+    }
+    p([[0,-16],[4,-10],[2,-5],[3,7],[0,16],[-3,7],[-2,-5],[-4,-10]], '#ffdf79', '#74331d');
+    jewel(ctx,0,-3,4.8,'#e6243e','#fff5ad');
+  }
+
+  function drawFallenHero(ctx, spec, frameW, frameH) {
+    const s = spec.scale;
+    const cx = frameW / 2, y = frameH - 15;
+    const armor = [spec.armorLight, spec.armorMid, spec.armorDark];
+    drawEllipseShaded(ctx,cx-7,y+7,41*s,6*s,0,spec.capeColors,1.8);
+    const sk = {
+      torsoEnd: { x: cx-18*s, y },
+      frontShJ: { x: cx-13*s, y: y+1 },
+      pelvis: { x: cx+8*s, y }
+    };
+    for (const front of [false,true]) {
+      const knee = { x: cx+25*s, y: front ? y-8 : y };
+      const ankle = { x: cx+(front ? 39 : 45)*s, y: y+8 };
+      const colors = front ? armor : [spec.backArmorLight,spec.backArmorMid,spec.backArmorDark];
+      drawTaperedLimb(ctx,sk.pelvis.x,y,knee.x,knee.y,6*s,5*s,colors,2);
+      drawTaperedLimb(ctx,knee.x,knee.y,ankle.x,ankle.y,5*s,4*s,colors,2);
+      if (front) drawBracer(ctx,spec,knee,ankle,4.5);
+      drawHeroBoot(ctx,spec,ankle,colors,0);
+    }
+    drawTaperedLimb(ctx,sk.torsoEnd.x,y,sk.pelvis.x,y,10*s,8*s,armor,1.6);
+    ctx.save();
+    ctx.translate(0,y);
+    ctx.scale(1,0.56);
+    ctx.translate(0,-y);
+    drawHeroCostume(ctx,spec,sk,0);
+    ctx.restore();
+    drawHead(ctx,spec.headType,cx-31*s,frameH-(spec.coatTail ? 20 : spec.robeSkirt ? 18 : 16),-82,s*0.92);
+    drawTaperedLimb(ctx,cx-13*s,y,cx+1,y+3,5*s,4*s,armor,2);
+    drawHeroShoulder(ctx,spec,sk);
+    const lift = spec.bareArms ? 20 : spec.robeSkirt ? 14 : 10;
+    drawWeapon(ctx,spec.weapon,cx-4*s,y+1,-Math.atan2(lift-8,34)/DEG,s*0.85);
+    if (spec.offhand === 'paladin_shield') drawShield(ctx,spec.offhand,cx+12*s,y-1,83,s*0.8);
+  }
+
   function drawHead(ctx, headType, hx, hy, pitchDeg, scale = 1) {
     ctx.save();
     ctx.translate(hx, hy);
     ctx.rotate(pitchDeg * DEG);
     ctx.scale(scale, scale);
 
-    if (headType === 'paladin_helm') {
-      // Sculpted steel great-sallet helm with gold brow filigree & dark visor slits
-      drawEllipseShaded(ctx, 0, -2, 10, 11.5, 0, ['#eef4fa', '#8e98aa', '#3c4352'], 2.4);
-      // Crest ridge
-      drawPoly(ctx, [[-2, -14], [4, -13], [6, -6], [-2, -9]], '#e6bc54', INK, 1.8);
-      // Angled face visor
-      drawPoly(ctx, [[1, -6], [11.5, -2], [10, 7], [1, 8]], '#b6c0ce', INK, 2.0);
-      // Gold visor brow
-      ctx.strokeStyle = '#f0c65a';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(0, -6);
-      ctx.lineTo(11, -3);
-      ctx.stroke();
-      // Visor eye slit & breather slots
-      ctx.fillStyle = '#12080f';
-      ctx.fillRect(3, -3.5, 7, 2.2);
-      ctx.fillStyle = '#84edff';
-      ctx.fillRect(5, -3, 4.5, 1.2);
-      ctx.fillStyle = '#12080f';
-      for (let i = 0; i < 3; i++) ctx.fillRect(3 + i * 2.4, 1, 1.2, 4.5);
-    } else if (headType === 'mercenary_head') {
-      // Rugged bearded mercenary warrior face
-      drawEllipseShaded(ctx, 0, -1, 9.5, 10.5, 0, ['#ecc09a', '#ba815c', '#6e442c'], 2.2);
-      // Spiky dark brown hair
-      drawPoly(
-        ctx,
-        [[-10, -2], [-11, -9], [-6, -13], [1, -14], [7, -11], [10, -6], [4, -6], [-3, -7], [-7, -2]],
-        '#3d271c',
-        INK,
-        2.0
-      );
-      drawPoly(ctx, [[-10,-7], [9,-6], [9,-4], [-10,-3]], '#d52b38', INK, 0.8);
-      // Full rugged beard
-      drawPoly(ctx, [[-5, 2], [2, 3], [9.5, 2], [9, 8.5], [3, 11.5], [-4, 8]], '#321f16', INK, 1.9);
-      // Fierce brow & eye
-      ctx.fillStyle = '#160b0a';
-      ctx.fillRect(2, -4, 5, 1.8);
-      ctx.fillStyle = '#fff0dd';
-      ctx.fillRect(4, -2, 2.5, 1.8);
-    } else if (headType === 'witchhunter_hat') {
-      // Face + dark scarf
-      drawEllipseShaded(ctx, 0, 0, 8.5, 9.5, 0, ['#f0c8a8', '#c48f6c', '#744c36'], 2.0);
-      // Dark hair tail behind
-      drawPoly(ctx, [[-8, -2], [-15, 4], [-12, 9], [-5, 4]], '#2c1e1c', INK, 1.8);
-      // Fierce eye under hat brim
-      ctx.fillStyle = '#140a0e';
-      ctx.fillRect(3, -1.5, 4, 2);
-      // Dark scarf around chin/neck
-      drawPoly(ctx, [[-8, 5], [9, 4], [7, 11], [-7, 11]], '#282026', INK, 2.0);
-      // Wide-brimmed gothic inquisitor hat
-      drawPoly(ctx, [[-19, -4], [19, -2], [14, -7], [-14, -7]], '#3a2b24', INK, 2.2);
-      drawPoly(ctx, [[-9, -6], [-7, -17], [6, -16], [9, -5]], '#4a3830', INK, 2.2);
-      // Hat band & silver buckle
-      drawPoly(ctx, [[-8.5, -7], [8.5, -6.5], [8.5, -9.5], [-8.5, -10]], '#6e4934', INK, 1.4);
-      drawPoly(ctx, [[1, -10.5], [5.5, -10.5], [5.5, -6.5], [1, -6.5]], '#dbe4ee', INK, 1.4);
-    } else if (headType === 'cleric_veil') {
-      // Black-and-gold nun veil hood + white wimple + stern face
-      drawPoly(ctx, [[-12, -2], [-10, -13], [4, -14], [10, -6], [7, 10], [-14, 12]], '#241e2c', '#e6be58', 2.2);
-      drawPoly(ctx, [[-12, -2], [-10, -13], [4, -14], [10, -6], [7, 10], [-14, 12]], null, INK, 2.2);
-      // White wimple framing face
-      drawEllipseShaded(ctx, 1, 0, 8.5, 9.5, 0, ['#f8f2e8', '#d8cfc4', '#9e958a'], 1.8);
-      // Face
-      drawEllipseShaded(ctx, 3, 0, 6.5, 7.5, 0, ['#f7d2b8', '#d29e7e', '#8e604a'], 1.6);
-      // Determined eyes
-      ctx.fillStyle = '#1c1018';
-      ctx.fillRect(3.5, -2.5, 4.2, 1.8);
-      ctx.fillStyle = '#7c2838';
-      ctx.fillRect(5, 3, 3, 1.4);
+    if (headType === 'paladin_helm' || headType === 'mercenary_head' ||
+        headType === 'witchhunter_hat' || headType === 'cleric_veil') {
+      drawHeroFace(ctx, headType);
+    } else if (headType === 'mirror_helm') {
+      const silver = bossEnamel(ctx,['#ffffff','#b6eafb','#628ec6','#25335a'],-16,29);
+      drawPoly(ctx,[[-12,-5],[-9,-14],[1,-19],[10,-12],[14,2],[9,12],[0,15],[-10,6]],silver,INK,2.1);
+      drawPoly(ctx,[[-7,-5],[4,-2],[13,-7],[14,1],[7,6],[-4,1]],INK);
+      drawPoly(ctx,[[0,-2],[7,0],[13,-4],[8,2],[2,1]],'#68faff',null);
+      drawGlow(ctx,6,0,9,'#35dfff',0.64);
+      drawPoly(ctx,[[-13,-3],[-24,-20],[-13,-16],[-15,-27],[0,-9],[-4,4]],silver,INK,1.8);
+      drawPoly(ctx,[[-18,-17],[-8,-11],[-13,-21],[-4,-10],[-8,-5]],'#ffffff',null);
+      drawPoly(ctx,[[-4,-10],[1,-24],[6,-15],[7,-3],[0,-7]],bossEnamel(ctx,gilt,-22,16),INK,1.5);
+      drawEllipseShaded(ctx,-7,-4,4,5,0,gilt,1.5);
+      for(let i=1;i<4;i++)drawPoly(ctx,[[i*3,5],[i*3+1.6,4],[i*3,11]],'#172144',null);
+    } else if (headType === 'thief_hood') {
+      drawPoly(ctx,[[-16,6],[-14,-5],[-20,-8],[-10,-17],[1,-19],[11,-9],[15,4],[7,11],[-7,12]],
+        bossEnamel(ctx,['#dba0ef','#735698','#2d2243','#170e23'],-17,28),INK,2.4);
+      drawPoly(ctx,[[-5,-5],[6,-12],[12,-5],[13,8],[4,12],[-6,4]],'#20152b',INK,1.7);
+      drawPoly(ctx,[[-13,-5],[-1,-16],[14,-8],[6,-9]],'#eda850',INK,1.2);
+      drawPoly(ctx,[[-3,-4],[6,-1],[12,-6],[10,0],[5,2],[0,0]],'#ffd35c',null);
+      drawGlow(ctx,5,-1,7,'#ff9f19',0.56);
+      drawPoly(ctx,[[-12,3],[3,4],[14,0],[11,10],[0,15],[-9,11]],bossEnamel(ctx,['#fe8b68','#ba2a51','#410f31'],2,12),INK,1.9);
+      drawPoly(ctx,[[-5,6],[9,3],[-3,9]],'#fc956a',null);
+      drawEllipseShaded(ctx,-9,0,3,4,0,gilt,1.1);
     } else if (headType === 'skeleton_skull') {
       // Ivory skull with sunken eye sockets & grinning jaw
       drawEllipseShaded(ctx, 0, -3, 9.5, 10, 0, ['#f6eedc', '#cbbda0', '#70634e'], 2.2);
       drawPoly(ctx, [[-3, 3], [8.5, 3], [7.5, 10], [-2, 9.5]], '#dfd2b8', INK, 2.0);
+      drawPoly(ctx,[[-10,0],[-14,-11],[-8,-16],[2,-18],[12,-11],[9,-8],[-2,-6],[-3,3]],
+        bossEnamel(ctx,['#e0d2bd','#9a6847','#403141'],-18,18),INK,2);
+      drawPoly(ctx,[[-12,-6],[5,-11],[10,-10],[9,-7],[-12,-3]],'#e6b365',INK,1.2);
       // Hollow sockets & nasal cavity
       ctx.fillStyle = '#12080f';
       ctx.beginPath();
       ctx.ellipse(2, -3, 2.5, 3, 0, 0, Math.PI * 2);
       ctx.ellipse(7.5, -3, 2.0, 2.8, 0, 0, Math.PI * 2);
       ctx.fill();
+      drawGlow(ctx,5,-2,6,'#ff5240',0.65);
+      ctx.fillStyle='#ff9e62';
+      ctx.fillRect(1,-3,2,2);
+      ctx.fillRect(7,-3,2,2);
       // Teeth lines
       ctx.strokeStyle = '#12080f';
       ctx.lineWidth = 1.4;
@@ -1985,6 +2257,10 @@
     } else if (headType === 'cultist_hood') {
       // Pointed crimson cultist hood with void black face & glowing red eyes
       drawPoly(ctx, [[-12, 8], [-11, -7], [-2, -16], [10, -7], [11, 8]], '#7c182a', INK, 2.4);
+      drawPoly(ctx,[[-13,1],[-19,-10],[-17,-22],[-1,-19],[9,-11],[-3,-11]],
+        bossEnamel(ctx,['#ff6468','#bb2140','#500d27'],-23,19),INK,2);
+      drawPoly(ctx,[[-13,-16],[-6,-23],[0,-13],[-7,-6]],bossEnamel(ctx,gilt,-24,18),INK,1.5);
+      drawPoly(ctx,[[-10,-15],[-6,-20],[-4,-13],[-7,-11]],'#cf1343',null);
       // Gold occult edge
       ctx.strokeStyle = '#e0ae52';
       ctx.lineWidth = 1.8;
@@ -2004,6 +2280,9 @@
     } else if (headType === 'wraith_hood') {
       // Tattered spectral abyssal teal hood with glowing cyan eyes
       drawPoly(ctx, [[-13, 9], [-12, -8], [-4, -17], [10, -8], [11, 8]], '#26444c', INK, 2.4);
+      drawPoly(ctx,[[-14,8],[-23,-14],[-10,-10],[-6,-26],[12,-9],[4,-6],[-6,-1]],
+        bossEnamel(ctx,['#c2fbff','#5c94a6','#2b2753'],-26,29),INK,2);
+      drawPoly(ctx,[[-14,-9],[-6,-1],[-8,-16],[5,-9],[-4,-6],[-8,4]],'#6dfce8',null);
       drawEllipseShaded(ctx, 3, 0, 7, 8.5, 0, ['#0d181c', '#050a0c', '#020406'], 1.5);
       drawGlow(ctx, 2, -2, 7, '#42fff0', 0.95);
       drawGlow(ctx, 7.5, -2, 7, '#42fff0', 0.95);
@@ -2018,6 +2297,9 @@
       // Curved steel horns
       drawPoly(ctx, [[-6, -9], [-13, -19], [-8, -22], [-2, -11]], '#d4c8b4', INK, 2.0);
       drawPoly(ctx, [[4, -9], [11, -19], [6, -22], [1, -11]], '#d4c8b4', INK, 2.0);
+      drawPoly(ctx,[[-12,-10],[-5,-16],[1,-12],[8,-14],[14,-6],[3,1],[-7,-3]],
+        bossEnamel(ctx,['#ff984d','#ec2938','#620e2d'],-16,20),INK,1.8);
+      drawPoly(ctx,[[-6,-2],[1,2],[10,0],[7,11],[1,15],[-6,6]],bossEnamel(ctx,moonsteel,-3,18),INK,1.6);
       // Crimson visor cross
       ctx.fillStyle = '#12080f';
       ctx.fillRect(1, -3, 9, 2.4);
@@ -2027,6 +2309,9 @@
       // Cadaverous pale hunched ghoul head with pointed ears & fanged mouth
       drawEllipseShaded(ctx, 1, -2, 9.5, 10, 0, ['#d2dacb', '#939e8c', '#4a5248'], 2.2);
       drawPoly(ctx, [[-7, -4], [-13, -9], [-7, 0]], '#9aa494', INK, 1.8);
+      drawPoly(ctx,[[-11,5],[-20,-12],[-10,-7],[-14,-19],[-2,-13],[3,-18],[8,-11],[4,-7],[-4,-5]],
+        bossEnamel(ctx,['#e4cebd','#62846f','#23413c'],-19,24),INK,1.8);
+      drawPoly(ctx,[[-4,-8],[10,-5],[11,-2],[2,-1]],'#1a2432',INK,1.3);
       // Glowing pale eyes
       drawGlow(ctx, 3, -4, 5.5, '#f2ff8c', 0.88);
       drawGlow(ctx, 8, -4, 5.5, '#f2ff8c', 0.88);
@@ -2171,14 +2456,12 @@
     ctx.save();
     ctx.translate(hand.x, hand.y);
     ctx.rotate(angDeg * DEG);
+    ctx.scale(scale, scale);
+    drawEllipseShaded(ctx,1,0,6,7,0,['#deedcb','#779878','#35483c'],1.6);
     for (let i = -1; i <= 1; i++) {
-      ctx.beginPath();
-      ctx.moveTo(0, i * 2.5 * scale);
-      ctx.quadraticCurveTo(6 * scale, i * 4 * scale, 12 * scale, (i * 3.5 + 2) * scale);
-      ctx.strokeStyle = '#9c1c28';
-      ctx.lineWidth = 2.4 * scale;
-      ctx.lineCap = 'round';
-      ctx.stroke();
+      const y=i*5;
+      drawPoly(ctx,[[2,y-2],[11,y-2],[20,y+2+i*2],[12,y+1],[4,y+3]],
+        bossEnamel(ctx,['#fff4ce','#e69a60','#8f2432'],y-4,8),INK,1.2);
     }
     ctx.restore();
   }
@@ -2288,7 +2571,7 @@
     if (spec.weapon && spec.weapon !== 'ghoul_claws') {
       drawWeapon(ctx, spec.weapon, cx - 4 * s, groundY - 5 * s, 4, s * 0.85);
     }
-    if (spec.offhand === 'paladin_shield' || spec.offhand === 'skeleton_shield' || spec.offhand === 'crimson_shield') {
+    if (spec.offhand === 'paladin_shield' || spec.offhand === 'skeleton_shield' || spec.offhand === 'crimson_shield' || spec.offhand === 'mirror_shield') {
       drawShield(ctx, spec.offhand, cx + 10 * s, groundY - 8 * s, 72, s * 0.85);
     }
   }
@@ -2386,6 +2669,76 @@
     ctx.restore();
   }
 
+  function drawSquadAttire(ctx, id, spec, sk, pose) {
+    const silver = id === 'mirror_knight', thief = id === 'shadow_thief';
+    const priest = id === 'cultist', spirit = id === 'wraith';
+    const trim = spirit ? '#70ffec' : silver ? '#8aefff' : spec.trimColor;
+    const tint = [spec.armorLight, spec.armorMid, spec.armorDark];
+    const wave = Math.sin(pose.capeWave || 0);
+    const poly = (pts, fill, width = 1.7) => drawPoly(ctx, pts, fill, width ? INK : null, width);
+    ctx.save();
+    ctx.translate(sk.pelvis.x, sk.pelvis.y);
+    ctx.scale(spec.scale, spec.scale);
+    if (thief) {
+      // Gold pouch with a tied neck, bouncing independently of the legs.
+      ctx.rotate(0.12 * wave);
+      poly([[-20,-10],[-9,-12],[-14,-6],[-6,5],[-9,15],[-20,17],[-27,9],[-24,0],[-18,-5]],
+        bossEnamel(ctx,['#ffcb7b','#ac572d','#522235'],-7,23),2);
+      poly([[-24,5],[-18,-2],[-11,6],[-17,13]],bossEnamel(ctx,gilt,0,14));
+      poly([[-20,-6],[-12,-9],[-11,-6],[-19,-3]],'#ffdc78',1);
+    } else if (priest || spirit) {
+      const hem = spirit ? 29 : 33;
+      const col = spirit ? ['#417b91','#1b3b51','#110f24'] : ['#de3552','#841337','#220e28'];
+      poly([[-9,-2],[7,-3],[15,hem-7],[7,hem-12],[4,hem],[-4,hem-6],[-19,hem-1],[-16,12]],
+        bossEnamel(ctx,col,-4,38));
+      poly([[-3,0],[5,-2],[8,hem-17],[2,hem-7],[-4,hem-15]],bossEnamel(ctx,gilt,-5,36),1.4);
+      poly([[-1,1],[3,0],[4,hem-15],[2,hem-11]],col[1],0);
+      if (spirit) {
+        for (let i=0;i<3;i++) {
+          const px=-16-i*5, py=4+i*8;
+          poly([[px,py],[px-16-wave*5,py-7],[px-9,py+3],[px-23,py+6]],'#72fff2',0);
+          drawGlow(ctx,px-9,py,9,'#22edee',0.65);
+        }
+      }
+    } else if (id === 'ghoul') {
+      poly([[-10,-4],[6,-4],[11,8],[4,5],[2,17],[-5,8],[-16,13],[-12,4],[-18,1]],bossEnamel(ctx,['#ca7652','#812638','#3c1838'],-4,21));
+    } else {
+      poly([[-9,0],[8,-3],[5,23],[-2,16],[-10,20],[-5,5]],bossEnamel(ctx,spec.clothColors,0,22));
+      poly([[-7,1],[7,-1],[4,19],[1,14],[4,3]],trim,0);
+      for (let i=1;i>=0;i--) {
+        const y=i*5;
+        poly([[-10,-3+y],[0,y],[-2,7+y],[-15,5+y]],bossEnamel(ctx,tint,y-3,10));
+      }
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(sk.torsoEnd.x,sk.torsoEnd.y);
+    ctx.rotate(Math.atan2(sk.torsoEnd.x-sk.pelvis.x,sk.pelvis.y-sk.torsoEnd.y));
+    ctx.scale(spec.scale,spec.scale);
+    if (thief) {
+      poly([[-1,0],[-20,-6],[-37,-3],[-52,-13+wave*7],[-47,-4],[-57,-1+wave*7],[-37,5],[-25,0],[-14,10]],
+        bossEnamel(ctx,['#ff7a7c','#d13357','#640e3b'],-10,18));
+      poly([[-16,-3],[-38,0],[-45,-5],[-33,-4]],'#ffcb82',0);
+      poly([[-11,5],[-16,-6],[5,0],[15,-2],[12,9],[6,13]],bossEnamel(ctx,['#ff9c73','#cf2856','#580f33'],-1,15));
+    } else if (id === 'ghoul') {
+      for (let i=0;i<4;i++) {
+        const y=i*5;
+        poly([[-8,y],[-20+i*2,y-9],[-13,y+4],[1,y+7],[8,y+3]],bossEnamel(ctx,['#cef1c9','#7f9989','#3c4651'],y-5,13));
+        poly([[-8,y+1],[-2,y+3],[8,y+2],[3,y+6]],'#7effb1',0);
+      }
+    } else {
+      const mantle = priest ? ['#ffe294','#c33852','#560b30'] : spirit ? ['#9cfff9','#396589','#14132d'] : tint;
+      poly([[-13,7],[-17,-13],[0,-1],[11,-8],[13,7],[4,15]],bossEnamel(ctx,mantle,-12,28),2);
+      poly([[-13,-9],[-1,1],[9,-5],[5,4],[-2,6]],trim,0);
+      poly([[2,8],[9,1],[14,8],[8,16]],bossEnamel(ctx,gilt,1,14),1.3);
+      poly([[5,8],[9,4],[12,8],[8,12]],spirit||silver?'#67fffd':'#ff3957',0);
+    }
+    poly([[-13,19],[3,23],[11,19],[10,26],[2,30],[-12,25]],bossEnamel(ctx,['#aa7257','#6f4640','#2d1922'],16,12));
+    poly([[0,24],[6,20],[11,24],[6,30]],bossEnamel(ctx,gilt,21,10),1.2);
+    ctx.restore();
+  }
+
   function renderHumanoidFrame(ctx, id, pose, frameW, frameH) {
     const boss = ['boss_malakor', 'boss_carmilla', 'boss_ashvael'].includes(id);
     const dressed = ['paladin', 'mercenary', 'witchhunter', 'cleric', 'crimson_knight'].includes(id);
@@ -2393,12 +2746,13 @@
     const s = spec.scale;
 
     if (pose.isDown) {
-      drawHumanoidDownFrame(ctx, spec, frameW, frameH);
+      if (spec.hero) drawFallenHero(ctx, spec, frameW, frameH);
+      else drawHumanoidDownFrame(ctx, spec, frameW, frameH);
       return;
     }
 
     // First compute skeleton at nominal origin to solve exact ground-foot alignment!
-    const nominalX = frameW * (boss ? 0.5 : 0.44);
+    const nominalX = frameW * (boss || spec.regular ? 0.5 : 0.44);
     const nominalY = frameH * 0.58;
     const probe = computeHumanoidSkeleton(spec, pose, nominalX, nominalY);
     const targetBottomY = frameH - 2 + (pose.airborneOffset || 0) * s;
@@ -2466,7 +2820,9 @@
     }
 
     // 4. Flowing Cape / Duster Coat back layer
-    if (spec.capeColors) {
+    if (spec.hero) {
+      drawHeroCape(ctx, spec, sk, pose, frameH - 2);
+    } else if (spec.capeColors) {
       drawFlowingCape(
         ctx,
         sk.torsoEnd.x - 5 * s,
@@ -2496,7 +2852,11 @@
       } else if (spec.offhand === 'ghoul_claws') {
         drawGhoulClawHand(ctx, sk.backHandJ, pose.backElbow, s);
       } else if (spec.offhand && spec.offhand.endsWith('_shield')) {
-        drawShield(ctx, spec.offhand, sk.backHandJ.x + 2 * s, sk.backHandJ.y + 2 * s, -8, s);
+        const shieldY = sk.backHandJ.y + (spec.hero && pose.isSlide ? -3 : 2) * s;
+        drawShield(ctx, spec.offhand, sk.backHandJ.x + 2 * s, shieldY, -8, s);
+      } else if (spec.hero && spec.bareArms) {
+        drawBracer(ctx, spec, sk.backElJ, sk.backHandJ, spec.armR[1]);
+        drawEllipseShaded(ctx,sk.backHandJ.x,sk.backHandJ.y,5*s,5*s,0,['#c57846','#773222','#321624'],1.6);
       }
     }
 
@@ -2504,7 +2864,8 @@
     if (!spec.isFloatingWraith) {
       drawTaperedLimb(ctx, sk.backHipJ.x, sk.backHipJ.y, sk.backKneeJ.x, sk.backKneeJ.y, spec.legR[0] * s, spec.legR[1] * s, backLegColors, 2.3);
       drawTaperedLimb(ctx, sk.backKneeJ.x, sk.backKneeJ.y, sk.backAnkleJ.x, sk.backAnkleJ.y, spec.legR[1] * s, spec.legR[2] * s, backLegColors, 2.3);
-      drawBoot(ctx, sk.backAnkleJ, 0, s, backLegColors);
+      if (spec.hero) drawHeroBoot(ctx, spec, sk.backAnkleJ, backLegColors, 0);
+      else drawBoot(ctx, sk.backAnkleJ, 0, s, backLegColors);
     }
 
     // 7. Floating Spectral Lower Robe (Wraith & Ossian)
@@ -2530,8 +2891,9 @@
         drawEllipseShaded(ctx, sk.frontKneeJ.x + 1 * s, sk.frontKneeJ.y, 4.2 * s, 4.6 * s, 0, ['#eef4fa', spec.armorMid, spec.armorDark], 1.8);
       }
       drawTaperedLimb(ctx, sk.frontKneeJ.x, sk.frontKneeJ.y, sk.frontAnkleJ.x, sk.frontAnkleJ.y, spec.legR[1] * s, spec.legR[2] * s, frontLegColors, 2.4);
-      if (dressed || boss) drawBracer(ctx, spec, sk.frontKneeJ, sk.frontAnkleJ, spec.legR[1]);
-      drawBoot(ctx, sk.frontAnkleJ, pose.isSlide ? -30 : 0, s, frontLegColors);
+      if (dressed || boss || id === 'mirror_knight' || id === 'shadow_thief') drawBracer(ctx, spec, sk.frontKneeJ, sk.frontAnkleJ, spec.legR[1]);
+      if (spec.hero) drawHeroBoot(ctx, spec, sk.frontAnkleJ, frontLegColors, pose.isSlide ? -30 : 0);
+      else drawBoot(ctx, sk.frontAnkleJ, pose.isSlide ? -30 : 0, s, frontLegColors);
     }
 
     // 9. Pelvis, Skirt / Tabard & Sculpted Torso Armor
@@ -2551,7 +2913,7 @@
     );
 
     // Sculpted Gothic Cuirass / Gorget Mantle for armored heroes & bosses
-    if (spec.heavyCuirass) {
+    if (spec.heavyCuirass && !spec.hero) {
       const mx = (sk.torsoEnd.x + sk.pelvis.x) * 0.5;
       const my = (sk.torsoEnd.y + sk.pelvis.y) * 0.5;
       drawPoly(
@@ -2632,7 +2994,7 @@
     }
 
     // Front Surcoat / Tabard & Belt
-    if (!spec.isGhoul && !spec.furnaceChest) {
+    if (!spec.isGhoul && !spec.furnaceChest && !spec.hero) {
       const tx = (sk.torsoEnd.x + sk.pelvis.x) * 0.5 + 2 * s;
       const ty = (sk.torsoEnd.y + sk.pelvis.y) * 0.5;
       drawPoly(
@@ -2670,7 +3032,9 @@
       1.5
     );
 
+    if (spec.regular) drawSquadAttire(ctx, id, spec, sk, pose);
     if (boss) drawBossRegalia(ctx, id, spec, sk, pose);
+    if (spec.hero) drawHeroCostume(ctx, spec, sk, pose.capeWave || 0);
     if (dressed) drawMantle(ctx, id, sk, spec, pose);
     // 10. Head / Helm / Hat / Crown
     drawHead(ctx, spec.headType, sk.head.x, sk.head.y, pose.headPitch || 0, s);
@@ -2701,8 +3065,9 @@
     }
     drawTaperedLimb(ctx, sk.frontElJ.x, sk.frontElJ.y, sk.frontHandJ.x, sk.frontHandJ.y, spec.armR[1] * s, spec.armR[2] * s, frontArmColors, 2.3);
 
-    if (dressed || boss) {
+    if (dressed || boss || id === 'mirror_knight' || id === 'shadow_thief' || id === 'wraith' || id === 'cultist') {
       if (boss) drawBossPauldron(ctx, id, spec, sk);
+      else if (spec.hero) drawHeroShoulder(ctx, spec, sk);
       else drawPauldron(ctx, sk, spec);
       drawBracer(ctx, spec, sk.frontElJ, sk.frontHandJ, spec.armR[1]);
     }
@@ -2860,11 +3225,28 @@
     // Muscular obsidian wolf torso
     drawTaperedLimb(ctx, chest.x, chest.y, rump.x, rump.y, 13.5, 10.5, litFur, 2.6);
 
+    // Black scales turn with the galloping spine.
+    ctx.save();
+    ctx.translate(st.bx,st.by);
+    ctx.rotate(rad);
+    for(let i=-2;i<=1;i++){
+      const x=i*9;
+      drawPoly(ctx,[[x+4,-10],[x-8,-17],[x-5,-4],[x+6,9],[x+8,-2]],
+        bossEnamel(ctx,['#ffc870','#9e4044','#432039','#171421'],-14,22),INK,1.6);
+      drawPoly(ctx,[[x-4,-10],[x+5,-6],[x+6,3]],'#ff5919',null);
+    }
+    ctx.restore();
     // Near legs (front-side brighter)
     [fLeg1, bLeg1].forEach((lg) => {
       drawTaperedLimb(ctx, lg.hip.x, lg.hip.y, lg.k.x, lg.k.y, 6.8, 4.8, litFur, 2.3);
       drawTaperedLimb(ctx, lg.k.x, lg.k.y, lg.p.x, lg.p.y, 4.8, 3.6, litFur, 2.3);
+      drawEllipseShaded(ctx,lg.hip.x,lg.hip.y,9,11,-0.2,['#ab7771','#493049','#251830'],1.8);
+      drawPoly(ctx,[[lg.hip.x-9,lg.hip.y-6],[lg.hip.x+3,lg.hip.y-10],[lg.hip.x+1,lg.hip.y-2],[lg.hip.x+5,lg.hip.y+2]],'#ed5422',INK,1.3);
       drawEllipseShaded(ctx, lg.p.x + 3.5, lg.p.y + 1, 6, 3.4, 0, litFur, 2.0);
+      for (let i=0;i<2;i++){
+        const x=lg.p.x+i*4, y=lg.p.y;
+        drawPoly(ctx,[[x,y],[x+5,y-1],[x+8,y+5],[x+2,y+3]],'#ffdc96',INK,1);
+      }
     });
 
     // Snarling Wolf Head + Articulated Fanged Jaw
@@ -2891,6 +3273,13 @@
     drawPoly(ctx, [[headX + 16, headY + 3], [headX + 18, headY + 8], [headX + 20, headY + 3]], '#fff4dc', INK, 1.0);
     drawPoly(ctx, [[jawTip.x - 4, jawTip.y], [jawTip.x - 2, jawTip.y - 5], [jawTip.x, jawTip.y]], '#fff4dc', INK, 1.0);
 
+    ctx.save();
+    ctx.translate(headX,headY);
+    drawPoly(ctx,[[-13,9],[-22,1],[-13,-1],[-25,-16],[-13,-11],[-14,-24],[-5,-13],[5,-12],[13,-4],[5,2],[-4,0],[-3,10]],
+      bossEnamel(ctx,['#faaa50','#9d3b41','#39213e','#17101f'],-19,30),INK,2);
+    drawPoly(ctx,[[-15,-10],[-3,-7],[-7,-15],[11,-4],[-1,-5],[-8,-1]],'#ffb041',null);
+    drawPoly(ctx,[[0,-8],[12,-5],[6,-1]],INK);
+    ctx.restore();
     // Blazing crimson demonic eye
     drawGlow(ctx, headX + 6, headY - 3, 7, '#ff2626', 0.95);
     ctx.fillStyle = '#ffd69c';
@@ -2945,7 +3334,7 @@
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(ax, ay);
-      ctx.scale(dir * foldScale, 1);
+      ctx.scale(dir * foldScale, flapDeg <= -45 ? 0.72 : 1);
       ctx.rotate(flapDeg * DEG);
 
       // Articulated upper arm -> wing wrist claw -> 3 finger ribs
@@ -2975,6 +3364,10 @@
       ctx.lineWidth = 2.4;
       ctx.stroke();
 
+      // The three bright chambers change shape along with the wing bones.
+      drawPoly(ctx,[[39,-17],[61,-10],[52,-8],[51,6]],'#b31f46',null);
+      drawPoly(ctx,[[37,-16],[48,8],[40,4],[34,16]],'#9c1843',null);
+      drawPoly(ctx,[[34,-13],[28,11],[17,1]],'#631e45',null);
       // Crimson veins & wing finger bones
       ctx.strokeStyle = '#c82848';
       ctx.lineWidth = 1.8;
@@ -2986,6 +3379,7 @@
       });
       drawTaperedLimb(ctx, 0, 0, elbow.x, elbow.y, 4.2, 3.4, ['#584c56', '#322a34', '#161218'], 2.0);
       drawTaperedLimb(ctx, elbow.x, elbow.y, wrist.x, wrist.y, 3.4, 2.8, ['#584c56', '#322a34', '#161218'], 2.0);
+      drawEllipseShaded(ctx,wrist.x,wrist.y,5,5,0,gilt,1.6);
       // Thumb claw at wrist
       drawPoly(ctx, [[wrist.x - 2, wrist.y], [wrist.x + 2, wrist.y - 10], [wrist.x + 6, wrist.y - 2]], '#dfd2bc', INK, 1.5);
       ctx.restore();
@@ -3017,6 +3411,11 @@
     drawPoly(ctx, [[-4, -14], [-13, -32], [2, -19]], '#483a44', INK, 2.0);
     drawPoly(ctx, [[5, -14], [14, -32], [11, -15]], '#5e4a56', INK, 2.0);
     drawEllipseShaded(ctx, 6, -11, 11, 10, 0, ['#645662', '#362c36', '#18121a'], 2.3);
+    drawPoly(ctx,[[-7,-5],[-23,-24],[-8,-19],[-16,-34],[5,-22],[13,-32],[18,-21],[18,-14],[7,-8]],
+      bossEnamel(ctx,['#e87579','#883257','#311633'],-29,23),INK,1.8);
+    drawPoly(ctx,[[-10,-23],[0,-17],[1,-12]],'#ff5364',null);
+    drawPoly(ctx,[[-4,3],[7,5],[15,0],[9,14],[2,18]],bossEnamel(ctx,gilt,1,15),INK,1.4);
+    drawPoly(ctx,[[0,6],[7,8],[12,5],[5,15]],'#eb194a',null);
     // Glowing red vampire eyes
     drawGlow(ctx, 7, -14, 6, '#ff2644', 0.95);
     drawGlow(ctx, 13, -14, 6, '#ff2644', 0.95);
@@ -3072,6 +3471,11 @@
       const cols = darkSide ? ['#362826', '#1e1414', '#0c080a'] : ['#56423e', '#2c2020', '#120c0e'];
       drawTaperedLimb(ctx, ax, ay, kneeX, kneeY, 4.4, 3.4, cols, 2.0);
       drawTaperedLimb(ctx, kneeX, kneeY, footX, footY, 3.4, 1.8, cols, 2.0);
+      if (!darkSide) {
+        const side = footX > ax ? 1 : -1;
+        drawPoly(ctx,[[kneeX-side*4,kneeY+5],[kneeX+side*3,kneeY-12],[kneeX+side*6,kneeY+2],[footX,footY]],
+          bossEnamel(ctx,['#ffe4c1','#ba6751','#5e3044','#29213b'],kneeY-8,40),INK,1.5);
+      }
       // Glowing molten joint ring at knee!
       drawEllipseShaded(ctx, kneeX, kneeY, 3.4, 3.4, 0, ['#fff096', '#ff8c20', '#a62608'], 1.2);
     }
@@ -3114,6 +3518,12 @@
     // Big rounded obsidian abdomen with blazing lava cracks!
     drawGlow(ctx, -18, -12, 36, 'rgba(255,112,24,0.72)', 0.74);
     drawEllipseShaded(ctx, -18, -12, 28, 24, -0.18, ['#6c5652', '#382628', '#160c10'], 2.8);
+    for(let i=0;i<3;i++){
+      const x=-38+i*13;
+      drawPoly(ctx,[[x-6,-13],[x,-40+i*2],[x+13,-28],[x+10,-12],[x,-1]],
+        bossEnamel(ctx,['#ffd684','#a5493b','#632434','#1a132e'],-40,40),INK,2);
+      drawPoly(ctx,[[x,-33],[x+11,-24],[x+6,-22],[x+2,-17]],'#ff6c17',null);
+    }
     // Glowing magma fissure veins on abdomen
     ctx.strokeStyle = '#ff9c28';
     ctx.lineWidth = 3.6;
@@ -3134,6 +3544,9 @@
     // Cephalothorax (head-chest)
     drawEllipseShaded(ctx, 14, -2, 17, 13, 0.1, ['#705a56', '#3a2a2c', '#180f12'], 2.5);
 
+    drawPoly(ctx,[[-1,0],[-8,-18],[6,-13],[6,-24],[15,-16],[29,-20],[31,-9],[26,-4],[11,-3],[4,8]],
+      bossEnamel(ctx,['#ffdc80','#bf4b3b','#542336','#211326'],-25,27),INK,2);
+    drawPoly(ctx,[[5,-11],[15,-8],[30,-17],[28,-7],[14,0]],INK,null);
     // 6 glowing orange arachnid eyes!
     const eyes = [
       [21, -7, 2.8],
@@ -3193,15 +3606,19 @@
     { id: 'witchhunter', kind: 'hero', frameW: 128, frameH: 128 },
     { id: 'cleric', kind: 'hero', frameW: 128, frameH: 128 },
     // Regular Humanoid Enemies (4) — 12 frames @ 128x128
-    { id: 'skeleton', kind: 'enemy', frameW: 128, frameH: 128 },
-    { id: 'cultist', kind: 'enemy', frameW: 128, frameH: 128 },
-    { id: 'wraith', kind: 'enemy', frameW: 128, frameH: 128 },
-    { id: 'crimson_knight', kind: 'enemy', frameW: 128, frameH: 128 },
+    // Leave transparent room on both sides for the full attack arc and a
+    // small strip beneath the soles for the dropped gear on the down frame.
+    { id: 'mirror_knight', kind: 'enemy', frameW: 240, frameH: 148, floorY: 128 },
+    { id: 'shadow_thief', kind: 'enemy', frameW: 240, frameH: 148, floorY: 128 },
+    { id: 'skeleton', kind: 'enemy', frameW: 240, frameH: 148, floorY: 128 },
+    { id: 'cultist', kind: 'enemy', frameW: 240, frameH: 148, floorY: 128 },
+    { id: 'wraith', kind: 'enemy', frameW: 240, frameH: 148, floorY: 128 },
+    { id: 'crimson_knight', kind: 'enemy', frameW: 240, frameH: 148, floorY: 128 },
     // Beasts + Ghoul (4) — 12 frames @ 128x128
-    { id: 'ghoul', kind: 'enemy', frameW: 128, frameH: 128 },
-    { id: 'hellhound', kind: 'hellhound', frameW: 128, frameH: 128 },
-    { id: 'blood_bat', kind: 'blood_bat', frameW: 128, frameH: 128 },
-    { id: 'magma_spider', kind: 'magma_spider', frameW: 128, frameH: 128 },
+    { id: 'ghoul', kind: 'enemy', frameW: 240, frameH: 148, floorY: 128 },
+    { id: 'hellhound', kind: 'hellhound', frameW: 176, frameH: 144, floorY: 128 },
+    { id: 'blood_bat', kind: 'blood_bat', frameW: 176, frameH: 144, floorY: 128 },
+    { id: 'magma_spider', kind: 'magma_spider', frameW: 176, frameH: 144, floorY: 128 },
     // Bosses (5) — 15 frames @ 192x192
     { id: 'boss_malakor', kind: 'boss', frameW: 384, frameH: 320, columns: 5, floorY: 288 },
     { id: 'boss_ossian', kind: 'boss', frameW: 192, frameH: 192 },
@@ -3213,6 +3630,24 @@
   const heroPoses = getHeroPoses();
   const enemyPoses = getEnemyHumanoidPoses();
   const bossPoses = getBossPoses();
+
+  // A braced mirror sentinel leads with the shield even on its walking frames.
+  // The thief leans into its sprint with elbows tucked behind its center.
+  function enemyPose(id, frame) {
+    const pose = enemyPoses[frame];
+    if (pose.isDown) return pose;
+    if (id === 'mirror_knight' && frame <= 5) {
+      return { ...pose, backShoulder: 24, backElbow: -6, frontShoulder: 94, frontElbow: 48, weaponAngle: -57 };
+    }
+    if (id === 'shadow_thief' && frame <= 5) {
+      return { ...pose, torsoLean: frame < 2 ? 7 : 22, weaponAngle: -18, capeWind: 165,
+        frontShoulder: pose.frontShoulder + 25, backShoulder: pose.backShoulder + 24 };
+    }
+    if (frame === 6) return { ...pose, weaponAngle: -163 };
+    if (frame === 8) return { ...pose, weaponAngle: 32 };
+    if (id === 'crimson_knight' && frame === 9) return { ...pose, weaponAngle: -45 };
+    return pose;
+  }
 
   function renderSingleSheet(def) {
     const ss = 2; // 2x supersampling for crisp dark-fantasy illustration anti-aliasing
@@ -3242,16 +3677,16 @@
       if (def.kind === 'hero') {
         renderHumanoidFrame(hctx, def.id, heroPoses[f], def.frameW, def.frameH);
       } else if (def.kind === 'enemy') {
-        renderHumanoidFrame(hctx, def.id, enemyPoses[f], def.frameW, def.frameH);
+        renderHumanoidFrame(hctx, def.id, enemyPose(def.id, f), def.frameW, def.floorY);
       } else if (def.kind === 'boss') {
         // The last row of pixels below the floor accommodates the follow-through.
         renderHumanoidFrame(hctx, def.id, bossPoses[f], def.frameW, def.floorY ?? def.frameH);
       } else if (def.kind === 'hellhound') {
-        renderHellhoundFrame(hctx, f, def.frameW, def.frameH);
+        renderHellhoundFrame(hctx, f, def.frameW, def.floorY);
       } else if (def.kind === 'blood_bat') {
-        renderBloodBatFrame(hctx, f, def.frameW, def.frameH);
+        renderBloodBatFrame(hctx, f, def.frameW, def.floorY);
       } else if (def.kind === 'magma_spider') {
-        renderMagmaSpiderFrame(hctx, f, def.frameW, def.frameH);
+        renderMagmaSpiderFrame(hctx, f, def.frameW, def.floorY);
       }
 
       hctx.restore();
@@ -3271,11 +3706,30 @@
     };
   }
 
-  function renderPreviewContactSheet(results) {
-    // Renders a clean dark-stone gallery showing key frames of every entity so we can visually audit them!
+  function checkEnemyFrames({ canvas, id, frameW, frameH, frameCount }) {
+    // A clipped weapon or wing here also risks bleeding into its neighbour at runtime.
+    const ctx = canvas.getContext('2d');
+    for (let frame = 0; frame < frameCount; frame++) {
+      const pixels = ctx.getImageData(frame * frameW, 0, frameW, frameH).data;
+      let visible = false;
+      for (let index = 3; index < pixels.length; index += 4) {
+        if (pixels[index] < 30) continue; // Ignore faint glows and anti-aliasing.
+        const x = (index >> 2) % frameW;
+        const y = Math.floor(index / (4 * frameW));
+        if (!x || !y || x === frameW - 1 || y === frameH - 1) {
+          throw new Error(`${id} frame ${frame} touches the frame edge at ${x}, ${y}`);
+        }
+        visible = true;
+      }
+      if (!visible) throw new Error(`${id} frame ${frame} is blank`);
+    }
+  }
+
+  function renderPreviewContactSheet(results, enemiesOnly) {
+    // Keep enemy-only reviews at native resolution so thin outlines remain visible.
     const cols = 10;
-    const cellW = 136;
-    const cellH = 148;
+    const cellW = enemiesOnly ? 244 : 136;
+    const cellH = enemiesOnly ? 188 : 148;
     const pad = 12;
     const rows = results.length;
     const c = document.createElement('canvas');
@@ -3314,15 +3768,15 @@
         const fy = y0 + 22;
         ctx.fillStyle = colIdx % 2 === 0 ? '#1b1122' : '#1f1428';
         ctx.fillRect(x0 + 2, fy, cellW - 4, cellH - 24);
-        // Floor reference line (y = frameH - 2)
+        const floor = fy + cellH - (enemiesOnly ? 48 : 30);
         ctx.strokeStyle = 'rgba(255,212,102,0.35)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(x0 + 6, fy + cellH - 30);
-        ctx.lineTo(x0 + cellW - 6, fy + cellH - 30);
+        ctx.moveTo(x0 + 6, floor);
+        ctx.lineTo(x0 + cellW - 6, floor);
         ctx.stroke();
 
-        const drawSize = cellH - 30;
+        const drawSize = enemiesOnly ? r.frameW : cellH - 30;
         ctx.drawImage(
           r.canvas,
           (fIdx % r.columns) * r.frameW,
@@ -3330,7 +3784,7 @@
           r.frameW,
           r.frameH,
           x0 + (cellW - drawSize) * 0.5,
-          fy + 2 + drawSize * (1-r.floorY/r.frameW),
+          floor + 2 - drawSize * r.floorY / r.frameW,
           drawSize,
           drawSize * r.frameH/r.frameW
         );
@@ -3343,9 +3797,12 @@
     return c.toDataURL('image/png');
   }
 
-  window.__generateAllSpriteSheets = function (includePreview) {
-    const results = SHEET_DEFINITIONS.map((def) => renderSingleSheet(def));
-    const previewDataUrl = includePreview ? renderPreviewContactSheet(results) : null;
+  window.__generateAllSpriteSheets = function (includePreview, enemiesOnly = false) {
+    const results = SHEET_DEFINITIONS
+      .filter(def => !enemiesOnly || (def.kind !== 'hero' && def.kind !== 'boss'))
+      .map((def) => renderSingleSheet(def));
+    if (enemiesOnly) results.forEach(checkEnemyFrames);
+    const previewDataUrl = includePreview ? renderPreviewContactSheet(results, enemiesOnly) : null;
     return {
       sheets: results.map(({ id, kind, frameW, frameH, frameCount, columns, dataUrl }) => ({
         id,

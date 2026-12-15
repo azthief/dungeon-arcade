@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { HazardPlacement, HazardType } from '../types/game';
 import { Player } from './Player';
 import { Enemy } from './Enemy';
+import { drawChain, eruption, floorTrap, hangingFixture } from '../graphics/StageFixtures';
 import { soundEngine } from '../audio/SoundEngine';
 
 type HazardState = 'idle' | 'telegraph' | 'active';
@@ -26,7 +27,9 @@ export class StageHazard {
   private animTime = 0;
   private gfx: Phaser.GameObjects.Graphics;
   private dropGfx: Phaser.GameObjects.Graphics;
-  private chandelierY = 0;
+  private plate: Phaser.GameObjects.Image;
+  private suspended?: Phaser.GameObjects.Image;
+  private pillar?: Phaser.GameObjects.Image;
 
   constructor(scene: Phaser.Scene, def: HazardPlacement) {
     this.type = def.type;
@@ -74,21 +77,28 @@ export class StageHazard {
             ? 860
             : 680;
 
-    this.gfx = scene.add.graphics().setDepth(this.groundY - 4);
+    this.plate = floorTrap(scene, this.type, this.x, this.groundY, this.radiusX, this.radiusY);
+    this.gfx = scene.add.graphics().setDepth(306);
+    if (this.type === 'molten_slag' || this.type === 'falling_chandelier') {
+      this.suspended = hangingFixture(scene, this.type === 'molten_slag', this.x, this.groundY - 210, this.groundY + 18);
+      this.suspended.setVisible(false);
+    } else if (this.type !== 'spike_trap' && this.type !== 'lightning_strike') {
+      this.pillar = eruption(scene, this.type, this.x, this.groundY).setVisible(false);
+    }
     this.dropGfx = scene.add.graphics().setDepth(this.groundY + 26);
   }
 
-  public getNetState(): { state: HazardState; progress: number } {
+  public getNetState(): { state: HazardState; progress: number; suppressed?: boolean } {
     if (this.state === 'telegraph') {
       return { state: 'telegraph', progress: Phaser.Math.Clamp(1 - this.timerMs / this.telegraphDurationMs, 0, 1) };
     }
     if (this.state === 'active') {
       return { state: 'active', progress: Phaser.Math.Clamp(1 - this.timerMs / this.activeDurationMs, 0, 1) };
     }
-    return { state: 'idle', progress: 0 };
+    return { state: 'idle', progress: 0, suppressed: this.suppressedMs > 0 };
   }
 
-  public applyNetVisual(state: HazardState, progress: number, dtSec: number): void {
+  public applyNetVisual(state: HazardState, progress: number, dtSec: number, suppressed = false): void {
     if (!this.active) return;
     this.animTime += dtSec;
     this.state = state;
@@ -97,7 +107,7 @@ export class StageHazard {
     } else if (state === 'active') {
       this.drawActive(progress);
     } else {
-      this.drawIdle();
+      this.drawIdle(suppressed);
     }
   }
 
@@ -132,9 +142,6 @@ export class StageHazard {
     if (this.suppressedMs > 0) {
       this.suppressedMs = Math.max(0, this.suppressedMs - dtMs);
       this.drawIdle();
-      // Subtle cooling steam ring while suppressed
-      this.gfx.lineStyle(2, 0x9ef0ff, 0.55);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.9, this.radiusY * 1.8);
       return;
     }
 
@@ -163,7 +170,6 @@ export class StageHazard {
         this.state = 'active';
         this.timerMs = this.activeDurationMs;
         this.hitCooldownMs = 0;
-        this.chandelierY = 0;
         if (distToPlayer < 560) {
           if (this.type === 'falling_chandelier' || this.type === 'molten_slag') {
             soundEngine.playBossSlam();
@@ -180,13 +186,7 @@ export class StageHazard {
 
       // Hit check against any alive player (jump/backhop clears ground traps; slide i-frames evade!)
       const maxHitZ =
-        this.type === 'spike_trap'
-          ? 34
-          : this.type === 'flame_vent'
-            ? 42
-            : this.type === 'lava_geyser'
-              ? 64
-              : 54;
+        this.type === 'spike_trap' ? 34 : this.type === 'flame_vent' ? 42 : this.type === 'lava_geyser' ? 64 : 54;
       if (this.hitCooldownMs <= 0) {
         let hitAny = false;
         for (const p of alivePlayers) {
@@ -231,74 +231,27 @@ export class StageHazard {
     }
   }
 
-  private drawIdle(): void {
+  private drawIdle(suppressed = this.suppressedMs > 0): void {
     this.gfx.clear();
     this.dropGfx.clear();
-    if (this.type === 'spike_trap') {
-      this.gfx.fillStyle(0x131d2b, 0.85);
-      this.gfx.fillRect(this.x - this.radiusX, this.groundY - this.radiusY, this.radiusX * 2, this.radiusY * 2);
-      this.gfx.lineStyle(1.5, 0x3b546b, 0.85);
-      this.gfx.strokeRect(this.x - this.radiusX, this.groundY - this.radiusY, this.radiusX * 2, this.radiusY * 2);
-      // Small spike holes
-      this.gfx.fillStyle(0x070c14, 0.9);
-      for (let gx = -30; gx <= 30; gx += 20) {
-        for (let gy = -10; gy <= 10; gy += 20) {
-          this.gfx.fillCircle(this.x + gx, this.groundY + gy, 3.5);
-        }
-      }
-    } else if (this.type === 'curse_circle') {
-      this.gfx.lineStyle(1.5, 0x2e8da8, 0.4);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 2, this.radiusY * 2);
-      this.gfx.lineStyle(1, 0x6b45a8, 0.35);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.4, this.radiusY * 1.4);
-    } else if (this.type === 'flame_vent') {
-      this.gfx.fillStyle(0x2b1218, 0.85);
-      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 1.8, this.radiusY * 1.7);
-      this.gfx.lineStyle(2, 0xb87e34, 0.75);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.8, this.radiusY * 1.7);
-    } else if (this.type === 'falling_chandelier') {
-      // Faint ceiling shadow ring indicating chandelier overhead
-      this.gfx.lineStyle(1, 0xb83852, 0.25);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.5, this.radiusY * 1.5);
-    } else if (this.type === 'lava_geyser') {
-      // Cracked iron foundry magma vent glowing dimly
-      this.gfx.fillStyle(0x2a0f0a, 0.9);
-      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 1.85, this.radiusY * 1.75);
-      this.gfx.fillStyle(0xb82e0c, 0.55);
-      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 1.15, this.radiusY * 1.0);
-      this.gfx.lineStyle(2, 0x61463a, 0.85);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.85, this.radiusY * 1.75);
-    } else if (this.type === 'molten_slag') {
-      // Faint heat-scorched drop ring under overhead chain crucible
-      this.gfx.lineStyle(1.5, 0xff6e24, 0.3);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.6, this.radiusY * 1.5);
-    } else if (this.type === 'abyss_rift') {
-      // Cracked obsidian Abyss Rift seam glowing faintly crimson-violet
-      this.gfx.fillStyle(0x140622, 0.9);
-      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 1.9, this.radiusY * 1.7);
-      this.gfx.lineStyle(2, 0x9b2ce8, 0.65);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.7, this.radiusY * 1.5);
-      this.gfx.lineStyle(2, 0xff2b5e, 0.72);
-      this.gfx.lineBetween(this.x - 32, this.groundY + 2, this.x - 8, this.groundY - 4);
-      this.gfx.lineBetween(this.x - 8, this.groundY - 4, this.x + 12, this.groundY + 5);
-      this.gfx.lineBetween(this.x + 12, this.groundY + 5, this.x + 34, this.groundY - 2);
-    } else if (this.type === 'lightning_strike') {
-      // Storm-scorched rune ring on bridge flagstones
-      this.gfx.lineStyle(1.5, 0x6ce8ff, 0.36);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.65, this.radiusY * 1.5);
-      this.gfx.lineStyle(1, 0xb880ff, 0.3);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.05, this.radiusY * 0.95);
+    this.suspended?.setVisible(false);
+    this.pillar?.setVisible(false);
+    this.plate.setTint(suppressed ? 0x608dab : 0xffffff);
+    if (suppressed) {
+      // Subtle cooling steam ring while suppressed
+      this.gfx.lineStyle(2, 0x9ef0ff, 0.55);
+      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.9, this.radiusY * 1.8);
     }
   }
 
   private drawTelegraph(progress: number): void {
+    this.plate.setTint(0xffffff);
     this.gfx.clear();
     this.dropGfx.clear();
-    const pulse = 0.55 + 0.45 * Math.sin(this.animTime * 28);
+    this.pillar?.setVisible(false);
+    const pulse = 0.66 + 0.34 * Math.sin(this.animTime * 22);
 
     if (this.type === 'spike_trap') {
-      this.gfx.fillStyle(0x1f2e3d, 0.9);
-      this.gfx.fillRect(this.x - this.radiusX, this.groundY - this.radiusY, this.radiusX * 2, this.radiusY * 2);
       this.gfx.fillStyle(0x4cf0ff, 0.16 + 0.26 * progress);
       this.gfx.fillRect(this.x - this.radiusX, this.groundY - this.radiusY, this.radiusX * 2, this.radiusY * 2);
       this.gfx.lineStyle(2.5, 0xff5a6e, 0.85 * pulse);
@@ -306,7 +259,7 @@ export class StageHazard {
       // Glinting spike tips poking out
       this.gfx.fillStyle(0xd8f5ff, 0.85);
       for (let gx = -30; gx <= 30; gx += 20) {
-        for (let gy = -10; gy <= 10; gy += 20) {
+        for (let gy = -9; gy <= 9; gy += 18) {
           this.gfx.fillTriangle(
             this.x + gx - 4,
             this.groundY + gy,
@@ -321,7 +274,12 @@ export class StageHazard {
       this.gfx.fillStyle(0x28d6b4, 0.14 + 0.25 * progress);
       this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2, this.radiusY * 2);
       this.gfx.lineStyle(2.5, 0x52fff0, 0.9 * pulse);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 2 * (1.12 - progress * 0.12), this.radiusY * 2 * (1.12 - progress * 0.12));
+      this.gfx.strokeEllipse(
+        this.x,
+        this.groundY,
+        this.radiusX * 2 * (1.12 - progress * 0.12),
+        this.radiusY * 2 * (1.12 - progress * 0.12)
+      );
       this.gfx.lineStyle(1.5, 0xb875ff, 0.85);
       this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.2 * progress, this.radiusY * 1.2 * progress);
     } else if (this.type === 'flame_vent') {
@@ -334,21 +292,24 @@ export class StageHazard {
       this.gfx.fillStyle(0xff2448, 0.18 + 0.28 * progress);
       this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2, this.radiusY * 2);
       this.gfx.lineStyle(2.5, 0xffd066, 0.95 * pulse);
-      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 2 * (1.25 - progress * 0.25), this.radiusY * 2 * (1.25 - progress * 0.25));
+      this.gfx.strokeEllipse(
+        this.x,
+        this.groundY,
+        this.radiusX * 2 * (1.25 - progress * 0.25),
+        this.radiusY * 2 * (1.25 - progress * 0.25)
+      );
       // Shaking golden chandelier visible high above
       const shakeX = Math.sin(this.animTime * 45) * 4;
       const topY = this.groundY - 210 + progress * 35;
-      this.dropGfx.lineStyle(2, 0x8a6d3b, 0.85);
-      this.dropGfx.lineBetween(this.x, 0, this.x + shakeX, topY);
-      this.dropGfx.fillStyle(0xd9a441, 0.95);
-      this.dropGfx.fillRect(this.x + shakeX - 28, topY, 56, 8);
-      this.dropGfx.fillStyle(0xff425c, 0.95);
-      this.dropGfx.fillCircle(this.x + shakeX - 20, topY - 4, 4);
-      this.dropGfx.fillCircle(this.x + shakeX, topY - 6, 5);
-      this.dropGfx.fillCircle(this.x + shakeX + 20, topY - 4, 4);
+      drawChain(this.dropGfx, this.x, 0, this.x + shakeX, topY - 35);
+      this.suspended
+        ?.setVisible(true)
+        .setAlpha(1)
+        .setRotation(shakeX * 0.018)
+        .setPosition(this.x + shakeX, topY);
     } else if (this.type === 'lava_geyser') {
       // Bubbling white-hot magma buildup in iron grate
-      this.gfx.fillStyle(0xff4e14, 0.3 + 0.42 * progress);
+      this.gfx.fillStyle(0xff4e14, 0.13 + 0.35 * progress);
       this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2, this.radiusY * 1.85);
       this.gfx.fillStyle(0xffe066, 0.45 * progress * pulse);
       this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 1.1, this.radiusY * 0.95);
@@ -378,16 +339,12 @@ export class StageHazard {
       );
       const swayX = Math.sin(this.animTime * 42) * 5;
       const topY = this.groundY - 210 + progress * 32;
-      // Heavy linked iron chain
-      this.dropGfx.lineStyle(3, 0x5c5766, 0.92);
-      this.dropGfx.lineBetween(this.x, 0, this.x + swayX, topY);
-      // Glowing molten slag chunk suspended
-      this.dropGfx.fillStyle(0x3a2520, 0.95);
-      this.dropGfx.fillRect(this.x + swayX - 18, topY - 4, 36, 12);
-      this.dropGfx.fillStyle(0xff6a1a, 0.95);
-      this.dropGfx.fillCircle(this.x + swayX, topY + 12, 12 + progress * 4);
-      this.dropGfx.fillStyle(0xffe680, 0.92);
-      this.dropGfx.fillCircle(this.x + swayX, topY + 11, 6);
+      drawChain(this.dropGfx, this.x, 0, this.x + swayX, topY - 35);
+      this.suspended
+        ?.setVisible(true)
+        .setAlpha(1)
+        .setRotation(swayX * 0.018 + progress * 0.24)
+        .setPosition(this.x + swayX, topY);
     } else if (this.type === 'abyss_rift') {
       // Swirling crimson-violet Abyss Rift buildup before eruption!
       this.gfx.fillStyle(0x6e10a8, 0.28 + 0.36 * progress);
@@ -434,7 +391,7 @@ export class StageHazard {
     const fade = 1 - Math.max(0, (progress - 0.65) / 0.35);
 
     if (this.type === 'spike_trap') {
-      this.gfx.fillStyle(0x162230, 0.95);
+      this.gfx.fillStyle(0xdc273d, 0.26 * fade);
       this.gfx.fillRect(this.x - this.radiusX, this.groundY - this.radiusY, this.radiusX * 2, this.radiusY * 2);
       this.gfx.lineStyle(2, 0xff5a6e, 0.9 * fade);
       this.gfx.strokeRect(this.x - this.radiusX, this.groundY - this.radiusY, this.radiusX * 2, this.radiusY * 2);
@@ -442,7 +399,7 @@ export class StageHazard {
       // Tall razor iron spikes jutting upward
       const spikeH = 34 * (progress < 0.15 ? progress / 0.15 : fade);
       for (let gx = -30; gx <= 30; gx += 20) {
-        for (let gy = -10; gy <= 10; gy += 20) {
+        for (let gy = -9; gy <= 9; gy += 18) {
           this.dropGfx.fillStyle(0x9fb8cc, 0.98);
           this.dropGfx.fillTriangle(
             this.x + gx - 6,
@@ -463,103 +420,51 @@ export class StageHazard {
           );
         }
       }
-    } else if (this.type === 'curse_circle') {
-      this.gfx.fillStyle(0x28f0c8, 0.45 * fade);
-      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2, this.radiusY * 2);
-      this.dropGfx.fillStyle(0x4cf0ff, 0.55 * fade);
-      this.dropGfx.fillRect(this.x - this.radiusX * 0.72, this.groundY - 96, this.radiusX * 1.44, 96);
-      this.dropGfx.fillStyle(0xb875ff, 0.48 * fade);
-      this.dropGfx.fillRect(this.x - this.radiusX * 0.36, this.groundY - 122, this.radiusX * 0.72, 122);
-    } else if (this.type === 'flame_vent') {
-      this.gfx.fillStyle(0xff4a24, 0.52 * fade);
-      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2, this.radiusY * 1.8);
-      for (let i = -2; i <= 2; i++) {
-        const fh = (52 + Math.sin(this.animTime * 30 + i * 2) * 14) * fade;
-        this.dropGfx.fillStyle(i % 2 === 0 ? 0xff4526 : 0xffcf56, 0.88 * fade);
-        this.dropGfx.fillTriangle(
-          this.x + i * 14 - 11,
-          this.groundY + 4,
-          this.x + i * 14 + 11,
-          this.groundY + 4,
-          this.x + i * 14,
-          this.groundY - fh
-        );
-      }
-    } else if (this.type === 'falling_chandelier') {
-      // Rapid plunge then fiery crash ring
+    } else if (this.suspended) {
+      const molten = this.type === 'molten_slag';
       const dropT = Math.min(1, progress / 0.22);
-      this.chandelierY = this.groundY - 175 * (1 - dropT);
+      const top = molten ? 178 : 175;
+      const x = this.x,
+        y = this.groundY;
+      const py = y - top + dropT * dropT * (top - 13);
+      this.suspended
+        .setVisible(true)
+        .setPosition(x, py)
+        .setRotation(dropT * (molten ? 0.84 : -0.16))
+        .setAlpha(fade);
       if (dropT < 1) {
-        this.dropGfx.fillStyle(0xe6b85c, 0.95);
-        this.dropGfx.fillRect(this.x - 30, this.chandelierY - 10, 60, 12);
+        drawChain(this.dropGfx, x, 0, x, py - 36);
       } else {
-        this.gfx.fillStyle(0xff384c, 0.45 * fade);
-        this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2.1, this.radiusY * 2.1);
-        this.dropGfx.fillStyle(0xffb84d, 0.82 * fade);
-        this.dropGfx.fillEllipse(this.x, this.groundY - 6, this.radiusX * 1.4, 24);
-        this.dropGfx.fillStyle(0xd9a441, 0.9 * fade);
-        this.dropGfx.fillRect(this.x - 26, this.groundY - 10, 52, 8);
-      }
-    } else if (this.type === 'lava_geyser') {
-      // Towering molten lava geyser pillar!
-      const rise = progress < 0.14 ? progress / 0.14 : 1;
-      const pillarH = 136 * rise * fade;
-      this.gfx.fillStyle(0xff3814, 0.58 * fade);
-      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2.1, this.radiusY * 1.9);
-      this.dropGfx.fillStyle(0xff4a18, 0.82 * fade);
-      this.dropGfx.fillRect(this.x - this.radiusX * 0.62, this.groundY - pillarH, this.radiusX * 1.24, pillarH + 6);
-      this.dropGfx.fillStyle(0xffb836, 0.88 * fade);
-      this.dropGfx.fillRect(this.x - this.radiusX * 0.32, this.groundY - pillarH * 0.94, this.radiusX * 0.64, pillarH * 0.94 + 4);
-      this.dropGfx.fillStyle(0xfff4b0, 0.92 * fade);
-      this.dropGfx.fillRect(this.x - 8, this.groundY - pillarH * 0.8, 16, pillarH * 0.8);
-      // Erupting magma droplets at crest
-      for (let i = -2; i <= 2; i++) {
-        const dx = i * 16 + Math.sin(this.animTime * 22 + i) * 5;
-        const dy = -pillarH - Math.abs(Math.sin(this.animTime * 18 + i * 1.5)) * 18;
-        this.dropGfx.fillStyle(i % 2 === 0 ? 0xffe066 : 0xff5a1f, 0.9 * fade);
-        this.dropGfx.fillCircle(this.x + dx, this.groundY + dy, 4.5);
-      }
-    } else if (this.type === 'molten_slag') {
-      // Heavy molten slag & iron chain plunge + fiery lava splash!
-      const dropT = Math.min(1, progress / 0.22);
-      this.chandelierY = this.groundY - 178 * (1 - dropT);
-      if (dropT < 1) {
-        this.dropGfx.lineStyle(3, 0x6e6978, 0.95);
-        this.dropGfx.lineBetween(this.x, 0, this.x, this.chandelierY - 8);
-        this.dropGfx.fillStyle(0xff5214, 0.96);
-        this.dropGfx.fillCircle(this.x, this.chandelierY, 18);
-        this.dropGfx.fillStyle(0xffe882, 0.95);
-        this.dropGfx.fillCircle(this.x, this.chandelierY - 2, 9);
-      } else {
-        this.gfx.fillStyle(0xff3c14, 0.52 * fade);
-        this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2.2, this.radiusY * 2.1);
-        this.dropGfx.fillStyle(0xff9a2e, 0.85 * fade);
-        this.dropGfx.fillEllipse(this.x, this.groundY - 6, this.radiusX * 1.55, 26);
-        this.dropGfx.fillStyle(0xfff0a0, 0.9 * fade);
-        this.dropGfx.fillEllipse(this.x, this.groundY - 8, this.radiusX * 0.8, 12);
-        // Splashing molten globules
-        for (let i = -2; i <= 2; i++) {
-          const splashT = Math.min(1, (progress - 0.22) / 0.78);
-          this.dropGfx.fillStyle(0xff7424, 0.85 * fade);
-          this.dropGfx.fillCircle(this.x + i * (18 + splashT * 12), this.groundY - 10 - (1 - splashT) * 28, 4);
+        const burst = (progress - 0.22) / 0.78;
+        this.gfx.fillStyle(molten ? 0xff3c14 : 0xff384c, 0.52 * fade);
+        this.gfx.fillEllipse(x, y, this.radiusX * 2.1, this.radiusY * 2.1);
+        this.gfx.lineStyle(3, 0xffd46c, fade).strokeEllipse(x, y, this.radiusX * (1 + burst), this.radiusY * (1 + burst));
+        for (let i = 0; i < 10; i++) {
+          const dx = (i % 2 ? 1 : -1) * (8 + i * 4) * (1 + burst);
+          const dy = Math.sin(Math.PI * burst) * (22 + i * 3);
+          this.dropGfx.fillStyle(i % 3 ? 0xff9f2b : 0xffedab, fade).fillCircle(x + dx, y - 6 - dy, 2.6);
         }
       }
-    } else if (this.type === 'abyss_rift') {
-      // Towering crimson-violet Abyss Rift pillar + jagged void tendrils!
-      const rise = progress < 0.14 ? progress / 0.14 : 1;
-      const pillarH = 142 * rise * fade;
-      this.gfx.fillStyle(0x7c14c8, 0.56 * fade);
-      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2.15, this.radiusY * 1.95);
-      this.dropGfx.fillStyle(0x8c18d4, 0.78 * fade);
-      this.dropGfx.fillRect(this.x - this.radiusX * 0.65, this.groundY - pillarH, this.radiusX * 1.3, pillarH + 6);
-      this.dropGfx.fillStyle(0xff1e56, 0.88 * fade);
-      this.dropGfx.fillRect(this.x - this.radiusX * 0.34, this.groundY - pillarH * 0.95, this.radiusX * 0.68, pillarH * 0.95 + 4);
-      this.dropGfx.fillStyle(0xffe8f0, 0.92 * fade);
-      this.dropGfx.fillRect(this.x - 7, this.groundY - pillarH * 0.82, 14, pillarH * 0.82);
-      // Jagged crimson void lightning bolts along sides
-      this.dropGfx.lineStyle(2, 0xffd466, 0.88 * fade);
-      this.dropGfx.lineBetween(this.x - 24, this.groundY, this.x - 10, this.groundY - pillarH * 0.55);
-      this.dropGfx.lineBetween(this.x + 24, this.groundY, this.x + 12, this.groundY - pillarH * 0.65);
+    } else if (this.pillar) {
+      const lava = this.type === 'lava_geyser';
+      const rift = this.type === 'abyss_rift';
+      const curse = this.type === 'curse_circle';
+      const rise = Math.min(1, progress / 0.14);
+      const height = (lava || rift ? 136 : curse ? 112 : 62) * rise * fade;
+      const hue = rift ? 0xcc4ef4 : curse ? 0x53ffda : 0xff6c19;
+      this.gfx.fillStyle(hue, 0.5 * fade).fillEllipse(this.x, this.groundY, this.radiusX * 2, this.radiusY * 2);
+      const flicker = Math.sin(this.animTime * 23);
+      this.pillar
+        .setVisible(true)
+        .setAlpha(0.92 * fade)
+        .setScale(this.radiusX / 100, (height * (1 + 0.07 * flicker)) / 286);
+      this.pillar.setRotation(0.042 * flicker);
+      for (let i = -2; i <= 2; i++) {
+        const u = Math.abs(Math.sin(this.animTime * 8 + i * 1.7));
+        const dx = this.radiusX * i * 0.32 + Math.sin(this.animTime * 18 + i) * 5;
+        const py = this.groundY - height * (0.6 + 0.55 * u);
+        this.dropGfx.fillStyle(i % 2 ? hue : 0xfff2ba, fade).fillCircle(this.x + dx, py, 3.2 - u);
+      }
     } else if (this.type === 'lightning_strike') {
       // Blinding sky-to-bridge lightning column + jagged forks
       this.gfx.fillStyle(0x5ae8ff, 0.58 * fade);
@@ -589,6 +494,9 @@ export class StageHazard {
   public destroy(): void {
     if (!this.active) return;
     this.active = false;
+    this.plate.destroy();
+    this.suspended?.destroy();
+    this.pillar?.destroy();
     this.gfx.destroy();
     this.dropGfx.destroy();
   }

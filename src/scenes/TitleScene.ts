@@ -65,11 +65,13 @@ export class TitleScene extends Phaser.Scene {
     if (this.input.keyboard) {
       this.input.keyboard.enabled = true;
       this.input.keyboard.on('keydown-O', this.handleReplayKey, this);
+      this.input.keyboard.on('keydown-T', this.startArena, this);
       this.input.keyboard.on('keydown-N', this.handleCoopKey, this);
     }
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard?.off('keydown-O', this.handleReplayKey, this);
+      this.input.keyboard?.off('keydown-T', this.startArena, this);
       this.input.keyboard?.off('keydown-N', this.handleCoopKey, this);
     });
 
@@ -392,7 +394,7 @@ export class TitleScene extends Phaser.Scene {
       .text(
         width / 2,
         482,
-        '근접 공격과 저스트 가드로 일식을 충전하세요.     [R]  섬광 돌파  ·  1칸       [L + R]  일식 해방  ·  3칸',
+        '[L + J]  던지기     ·     [R]  섬광 돌파     ·     [L + R]  일식 해방          ◆          투기장의 수문장은 시작 지점에 따라 달라집니다',
         {
           fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
           color: '#c9b4a8',
@@ -400,29 +402,38 @@ export class TitleScene extends Phaser.Scene {
       )
       .setOrigin(0.5);
 
-    // Start CTA buttons: SOLO PLAY (default) + ONLINE CO-OP
-    const solo = this.add.rectangle(width/2-130, 512, 236, 32, 0xdfb770)
+    // Campaign, solo time trial and online co-op
+    const solo = this.add.rectangle(width / 2 - 252, 512, 236, 32, 0xdfb770)
       .setStrokeStyle(1, 0xffecb5).setInteractive({ useHandCursor: true })
       .on('pointerover', () => solo.setFillStyle(0xffd98f))
       .on('pointerout', () => solo.setFillStyle(0xdfb770))
       .on('pointerdown', () => this.startGame());
     this.add
-      .text(width / 2 - 130, 512, '▶    혼자 시작   [Enter]', {
+      .text(width / 2 - 252, 512, '▶    혼자 시작   [Enter]', {
         fontFamily: UI_FONT, resolution: 2, fontSize: '14.5px',
         fontStyle: 'bold',
         color: '#260f15',
       })
       .setOrigin(0.5);
 
+    const arena = this.add.rectangle(width / 2, 512, 236, 32, 0x461727)
+      .setStrokeStyle(2, 0xff8269).setInteractive({ useHandCursor: true })
+      .on('pointerover', () => arena.setFillStyle(0x812535))
+      .on('pointerout', () => arena.setFillStyle(0x461727))
+      .on('pointerdown', () => this.startArena());
+    this.add.text(width / 2, 512, '◆    90초 투기장   [T]', {
+      fontFamily: UI_FONT, resolution: 2, fontSize: '14px', fontStyle: 'bold', color: '#ffcb99',
+    }).setOrigin(0.5);
+
     const coopCtaBg = this.add
-      .rectangle(width / 2 + 130, 512, 236, 32, 0x15283d, 0.96)
+      .rectangle(width / 2 + 252, 512, 236, 32, 0x15283d, 0.96)
       .setStrokeStyle(2, 0x5cd8ff)
       .setInteractive({ useHandCursor: true })
       .on('pointerover', () => coopCtaBg.setFillStyle(0x214266, 0.98))
       .on('pointerout', () => coopCtaBg.setFillStyle(0x15283d, 0.96))
       .on('pointerdown', () => this.openCoopLobby());
     this.add
-      .text(width / 2 + 130, 512, '온라인 협동   [N]', {
+      .text(width / 2 + 252, 512, '온라인 협동   [N]', {
         fontFamily: UI_FONT, resolution: 2, fontSize: '13px',
         fontStyle: 'bold',
         color: '#a8f2ff',
@@ -620,6 +631,18 @@ export class TitleScene extends Phaser.Scene {
     const crt = Boolean(this.registry.get('crtEnabled'));
     this.crtBadge.setText(`CRT [F2]: ${crt ? 'ON' : 'OFF'}`);
     this.muteBadge.setText(`AUDIO [M]: ${soundEngine.isMuted() ? 'MUTE' : 'ON'}`);
+  }
+
+  private startArena(): void {
+    if (!this.scene.isActive('TitleScene') || this.inputGuardMs > 0) return;
+    coopManager.disconnectToSolo();
+    soundEngine.unlock();
+    soundEngine.playGoChime();
+    const id = START_STAGE_OPTIONS[this.selectedStageIdx].id;
+    this.scene.start('ArenaScene', {
+      stageId: id === 'shop' ? 'stage1' : id,
+      classId: CLASS_LIST[this.selectedIdx].id,
+    });
   }
 
   private startGame(): void {

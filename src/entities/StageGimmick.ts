@@ -6,9 +6,11 @@ import {
   StageMechanicType,
   WaveGimmickEvent,
 } from '../types/game';
+import type { NetGimmickState } from '../net/CoopProtocol';
 import { Player } from './Player';
 import { Enemy } from './Enemy';
 import { StageHazard } from './StageHazard';
+import { fixtureParts, hangingFixture, drawChain } from '../graphics/StageFixtures';
 import { soundEngine } from '../audio/SoundEngine';
 
 export interface StageGimmickCallbacks {
@@ -61,6 +63,8 @@ export class StageGimmickObject {
   private summonTimerMs = 5600;
   private gfx: Phaser.GameObjects.Graphics;
   private topGfx: Phaser.GameObjects.Graphics;
+  private parts: ReturnType<typeof fixtureParts>;
+  private lamp?: Phaser.GameObjects.Image;
   private labelTxt: Phaser.GameObjects.Text;
 
   constructor(scene: Phaser.Scene, def: GimmickPlacement) {
@@ -81,18 +85,51 @@ export class StageGimmickObject {
     };
     this.labelKo = def.labelKo ?? defaultLabels[def.type];
 
-    this.gfx = scene.add.graphics().setDepth(this.groundY - 1);
+    this.gfx = scene.add.graphics().setDepth(this.groundY - 2);
+    this.parts = fixtureParts(scene, this.type, this.x, this.groundY);
+    if (this.type === 'chandelier_drop') {
+      this.lamp = hangingFixture(scene, false, this.x + 110, this.groundY - 180, this.groundY + 1);
+    }
     this.topGfx = scene.add.graphics().setDepth(this.groundY + 24);
     this.labelTxt = scene.add
-      .text(this.x, this.groundY - 92, this.labelKo, {
-        fontSize: '10px',
+      .text(this.x, this.groundY - (this.type === 'blood_altar' ? 128 : 121), this.labelKo, {
+        fontSize: '11px',
         fontStyle: 'bold',
         color: this.type === 'blood_altar' ? '#ff8fa3' : '#ffe89c',
         stroke: '#120718',
         strokeThickness: 3,
       })
       .setOrigin(0.5)
-      .setDepth(this.groundY + 28);
+      .setDepth(this.groundY + 28)
+      .setVisible(this.type === 'blood_altar');
+    this.draw();
+  }
+
+  public getNetState(idx: number): NetGimmickState {
+    return {
+      idx, hp: this.hp, active: this.active, activated: this.activated,
+      cooldownMs: Math.round(this.cooldownMs), hitFlashMs: Math.round(this.hitFlashMs),
+    };
+  }
+
+  // Guests animate the host's state without spawning enemies or applying damage.
+  public applyNetVisual(state: NetGimmickState, dtSec: number, playerX: number): void {
+    if (!this.active) return;
+    this.hp = state.hp;
+    if (!state.active) {
+      this.destroyed = true;
+      this.destroy();
+      return;
+    }
+    this.pulseTime += dtSec;
+    this.cooldownMs = state.cooldownMs;
+    this.hitFlashMs = state.hitFlashMs;
+    if (this.type === 'soul_brazier' && state.activated && !this.activated) {
+      this.labelTxt.setText('성화 점화됨').setColor('#7ef4ff');
+    }
+    this.activated = state.activated;
+    this.updateLabel(Math.abs(this.x - playerX));
+    this.draw();
   }
 
   public isAttackable(): boolean {
@@ -156,6 +193,8 @@ export class StageGimmickObject {
         cb.onHitEnemiesInRadius(this.x, this.groundY, 200, 95, 28, 190, 170, 0xff426e, 1.2, 900);
         cb.onAddScore(500);
         this.labelTxt.setVisible(false);
+        this.parts.base.setVisible(false);
+        this.parts.part.setVisible(false);
         this.gfx.clear();
         this.topGfx.clear();
       }
@@ -240,10 +279,12 @@ export class StageGimmickObject {
     }
 
     // Auto-hint distance check for clean UI
-    const nearestDist = players.reduce(
-      (best, p) => (p.alive ? Math.min(best, Math.abs(p.x - this.x)) : best),
-      Infinity
-    );
+    const nearestDist = players.reduce((best, p) => (p.alive ? Math.min(best, Math.abs(p.x - this.x)) : best), Infinity);
+    this.updateLabel(nearestDist);
+    this.draw();
+  }
+
+  private updateLabel(nearestDist: number): void {
     const showLabel = this.type === 'blood_altar' || nearestDist < 360;
     this.labelTxt.setVisible(showLabel);
     if (showLabel && this.type !== 'soul_brazier' && this.type !== 'blood_altar') {
@@ -253,136 +294,73 @@ export class StageGimmickObject {
         this.labelTxt.setText(this.labelKo).setColor('#ffe89c');
       }
     }
-
-    this.draw();
   }
 
   private draw(): void {
     this.gfx.clear();
     this.topGfx.clear();
-    const x = this.x;
-    const y = this.groundY;
-    const pulse = 0.65 + 0.35 * Math.sin(this.pulseTime * 5.2);
-    const flash = this.hitFlashMs > 0;
+    const { x, groundY: y, pulseTime: t } = this;
+    const pulse = 0.65 + 0.35 * Math.sin(t * 5.2);
     const ready = this.cooldownMs <= 0;
-
-    // Ground shadow
-    this.gfx.fillStyle(0x000000, 0.42);
-    this.gfx.fillEllipse(x, y + 3, 52, 16);
+    const part = this.parts.part;
+    part.setTint(ready ? 0xffffff : 0x80798c);
+    if (this.hitFlashMs > 0) part.setTintFill(0xfff5ca);
 
     if (this.type === 'cathedral_bell') {
-      // Ornate gothic bell stand + hanging golden bronze bell
-      for (const dx of [-25, 25]) {
-        const post = x + dx;
-        this.gfx.fillStyle(0x17141f).fillRect(post - 5, y - 85, 10, 85);
-        this.gfx.fillStyle(0x625251).fillRect(post - 3, y - 80, 3, 80);
-        this.gfx.fillStyle(0xb39065).fillTriangle(post-5, y-85, post+5, y-85, post, y-96);
-        for (const h of [3, 9, 70, 80]) {
-          this.gfx.fillStyle(0x5c3e31).fillRect(post - 7, y - h, 14, 5);
-          this.gfx.fillStyle(0xc8a163).fillRect(post - 7, y - h, 14, 1);
-        }
-      }
-      this.gfx.fillStyle(0x301f22).fillRect(x - 32, y - 86, 64, 8);
-      this.gfx.fillStyle(0xad784c).fillRect(x - 32, y - 86, 64, 2);
-      const sway = ready ? Math.sin(this.pulseTime * 2.4) * 2.5 : Math.sin(this.pulseTime * 22) * 8;
-      const cx = x + sway;
-      const bronze = flash ? 0xffffff : ready ? 0xc38434 : 0x715542;
-      const shine = ready ? 0xffdf87 : 0x967f65;
-      const bell = this.topGfx;
-      bell.fillStyle(0x482b27).fillRect(cx-3,y-78,6,46).fillCircle(cx,y-32,6);
-      bell.fillStyle(bronze).fillCircle(cx,y-32,4).fillRoundedRect(cx-13,y-74,26,32,11);
-      bell.fillTriangle(cx-19,y-40,cx+19,y-40,cx,y-71);
-      bell.fillStyle(0x573427).fillRect(cx+6,y-69,5,25).fillEllipse(cx,y-39,40,7);
-      bell.fillStyle(shine).fillRoundedRect(cx-9,y-70,4,21,2).fillRect(cx-13,y-62,26,2);
-      bell.fillRect(cx-16,y-48,32,2).fillRect(cx-20,y-42,40,3);
-      bell.fillTriangle(cx-4,y-55,cx+4,y-55,cx,y-50).fillTriangle(cx-4,y-55,cx+4,y-55,cx,y-60);
+      // Swing from the upper loop after a strike and settle under gravity.
+      const elapsed = (7500 - this.cooldownMs) / 1000;
+      part.setRotation(Math.sin(t * 2.4) * 0.045 + 0.47 * Math.sin(elapsed * 13) * Math.exp(-elapsed * 0.88));
       if (ready) {
-        this.topGfx.lineStyle(2, 0xffe47a, 0.55 * pulse);
-        this.topGfx.strokeCircle(x, y - 54, 26 + pulse * 6);
+        const sx = x - 11 + Math.sin(t * 2) * 2;
+        this.topGfx.lineStyle(1.2, 0xfff9cb, pulse).lineBetween(sx - 5, y - 50, sx + 5, y - 50);
+        this.topGfx.lineBetween(sx, y - 56, sx, y - 44);
       }
     } else if (this.type === 'soul_brazier') {
-      // Stone pedestal + iron fire bowl
-      this.gfx.fillStyle(0x283242, 0.96);
-      this.gfx.fillRect(x - 14, y - 36, 28, 36);
-      this.gfx.fillStyle(0x45546b, 0.96);
-      this.gfx.fillRect(x - 22, y - 46, 44, 12);
-      if (this.activated) {
-        // Blazing cyan-gold sacred flame!
-        this.topGfx.fillStyle(0x4cf0ff, 0.22 + 0.12 * pulse);
-        this.topGfx.fillCircle(x, y - 60, 44 + pulse * 8);
-        this.topGfx.fillStyle(0x4cf0ff, 0.9);
-        this.topGfx.fillTriangle(x - 14, y - 44, x + 14, y - 44, x, y - 82 - pulse * 8);
-        this.topGfx.fillStyle(0xeaffff, 0.95);
-        this.topGfx.fillTriangle(x - 7, y - 44, x + 7, y - 44, x, y - 68 - pulse * 5);
-      } else {
-        this.topGfx.lineStyle(2, 0x6ce8ff, 0.7 * pulse);
-        this.topGfx.strokeEllipse(x, y - 46, 42, 14);
+      part.setVisible(this.activated).setScale(0.49 + pulse * 0.035, 0.45 + 0.1 * Math.sin(t * 11) ** 2);
+      for (let i = 0; i < 5; i++) {
+        const u = (t * 0.69 + i * 0.2) % 1;
+        const px = x + 13 * Math.sin(i * 7.5 + u * 3);
+        this.topGfx.fillStyle(0x91fff7, 1 - u).fillCircle(px, y - 47 - u * (this.activated ? 54 : 18), 1.6 - u);
       }
     } else if (this.type === 'blood_altar') {
-      // Towering crimson-obsidian Blood Altar with floating blood crystal & HP bar
-      this.gfx.fillStyle(0x240b18, 0.96);
-      this.gfx.fillRect(x - 24, y - 50, 48, 50);
-      this.gfx.lineStyle(2, 0xc92a54, 0.9);
-      this.gfx.strokeRect(x - 24, y - 50, 48, 50);
-      const bob = Math.sin(this.pulseTime * 4.5) * 6;
-      this.topGfx.fillStyle(flash ? 0xffffff : 0xff2856, 0.95);
-      this.topGfx.fillTriangle(x, y - 88 + bob, x - 14, y - 66 + bob, x + 14, y - 66 + bob);
-      this.topGfx.fillTriangle(x, y - 48 + bob, x - 14, y - 66 + bob, x + 14, y - 66 + bob);
-      this.topGfx.lineStyle(2, 0xff8fa3, 0.65 * pulse);
-      this.topGfx.strokeCircle(x, y - 66 + bob, 24 + pulse * 5);
-
-      // Altar HP Bar
-      const ratio = Phaser.Math.Clamp(this.hp / this.maxHp, 0, 1);
-      this.topGfx.fillStyle(0x160710, 0.92);
-      this.topGfx.fillRect(x - 28, y - 104, 56, 7);
-      this.topGfx.fillStyle(0xff3864, 0.98);
-      this.topGfx.fillRect(x - 27, y - 103, Math.round(54 * ratio), 5);
-    } else if (this.type === 'chandelier_drop') {
-      // Wall winch + chain going up + target drop zone +110px right
-      this.gfx.fillStyle(0x4a382c, 0.96);
-      this.gfx.fillRect(x - 10, y - 58, 20, 58);
-      this.topGfx.lineStyle(3, ready ? 0xe8b954 : 0x6b5848, 0.95);
-      this.topGfx.lineBetween(x, y - 52, x + 110, 0);
+      part.setY(y - 69 + Math.sin(t * 4.5) * 4);
+      this.topGfx.fillStyle(0x160710, 0.92).fillRoundedRect(x - 30, y - 112, 60, 8, 2);
+      this.topGfx.fillStyle(0xff3864).fillRect(x - 28, y - 110, (56 * this.hp) / this.maxHp, 4);
+      this.topGfx.fillStyle(0xffb080).fillRect(x - 28, y - 110, (56 * this.hp) / this.maxHp, 1);
+    } else if (this.type === 'chandelier_drop' && this.lamp) {
+      const elapsed = 9500 - this.cooldownMs;
+      const ty = ready ? y - 180 + 3 * Math.sin(t * 3) : y - 18 - 162 * (1 - Math.min(1, elapsed / 140)) ** 2;
+      this.lamp
+        .setY(ty)
+        .setVisible(ready || elapsed < 680)
+        .setAlpha(ready ? 1 : Math.min(1, (680 - elapsed) / 500));
       if (ready) {
-        this.topGfx.fillStyle(flash ? 0xffffff : 0xffcf56, 0.95);
-        this.topGfx.fillCircle(x, y - 48, 10);
-        // Subtle target ring showing where chandelier will crush enemies
-        this.gfx.lineStyle(1.8, 0xffae42, 0.48 * pulse);
-        this.gfx.strokeEllipse(x + 110, y, 130, 56);
+        drawChain(this.gfx, x, y - 52, x + 110, 0);
+        drawChain(this.gfx, x + 110, 0, x + 110, ty - 35);
+        this.gfx.lineStyle(1.8, 0xffae42, 0.48 * pulse).strokeEllipse(x + 110, y, 130, 56);
       }
     } else if (this.type === 'steam_valve') {
-      // Industrial foundry pipe + rotating iron wheel
-      this.gfx.fillStyle(0x4d3f3d, 0.98);
-      this.gfx.fillRect(x - 8, y - 56, 16, 56);
-      this.topGfx.lineStyle(4, flash ? 0xffffff : ready ? 0x8cf2ff : 0x665e68, 0.96);
-      this.topGfx.strokeCircle(x, y - 46, 16);
-      const ang = ready ? this.pulseTime * 1.4 : this.pulseTime * 14;
-      this.topGfx.lineStyle(2.5, ready ? 0xd8fbff : 0x77707a, 0.95);
-      this.topGfx.lineBetween(
-        x - Math.cos(ang) * 15,
-        y - 46 - Math.sin(ang) * 15,
-        x + Math.cos(ang) * 15,
-        y - 46 + Math.sin(ang) * 15
-      );
-      this.topGfx.lineBetween(
-        x + Math.sin(ang) * 15,
-        y - 46 - Math.cos(ang) * 15,
-        x - Math.sin(ang) * 15,
-        y - 46 + Math.cos(ang) * 15
-      );
-    } else if (this.type === 'lightning_rod') {
-      // Gothic iron lightning conductor spire crackling with cyan arcs
-      this.gfx.fillStyle(0x3a465c, 0.98);
-      this.gfx.fillRect(x - 10, y - 22, 20, 22);
-      this.gfx.fillStyle(0x697c99, 0.98);
-      this.gfx.fillRect(x - 4, y - 84, 8, 64);
-      this.topGfx.fillStyle(flash ? 0xffffff : ready ? 0x7ef4ff : 0x5c6880, 0.96);
-      this.topGfx.fillCircle(x, y - 84, 8);
-      if (ready) {
-        this.topGfx.lineStyle(2, 0x9cf8ff, 0.85 * pulse);
-        this.topGfx.strokeCircle(x, y - 84, 15 + pulse * 6);
-        this.topGfx.lineBetween(x - 12, y - 78, x, y - 92);
-        this.topGfx.lineBetween(x + 12, y - 78, x, y - 92);
+      const elapsed = (7000 - this.cooldownMs) / 1000;
+      part.setRotation(ready ? t * 0.55 : t * 0.55 + 4 * Math.PI * (1 - Math.exp(-elapsed * 2)));
+      if (!ready) {
+        for (const side of [-1, 1])
+          for (let i = 0; i < 6; i++) {
+            const k = (t * 1.45 + i / 6) % 1;
+            this.topGfx
+              .fillStyle(0xb2efff, 0.34 * (1 - k))
+              .fillCircle(x + side * (19 + 12 * k), y - 25 - k * 48, 2 + k * 9);
+          }
+      }
+    } else if (this.type === 'lightning_rod' && ready) {
+      for (const side of [-1, 1]) {
+        const dx = 3 * Math.sin(t * 35 + side);
+        const g = this.topGfx.lineStyle(1.5, 0xb1fcff, pulse);
+        g.beginPath()
+          .moveTo(x + side * 3, y - 86)
+          .lineTo(x + side * 12 + dx, y - 96)
+          .lineTo(x + side * 11, y - 99)
+          .lineTo(x + side * 18, y - 105 + dx)
+          .strokePath();
       }
     }
   }
@@ -392,6 +370,9 @@ export class StageGimmickObject {
     this.gfx.destroy();
     this.topGfx.destroy();
     this.labelTxt.destroy();
+    this.parts.base.destroy();
+    this.parts.part.destroy();
+    this.lamp?.destroy();
   }
 }
 

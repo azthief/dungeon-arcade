@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runnerImport } from 'vite';
+
+const {
+  module: { grabTarget, ThrowArc, spinBody, FinishWindow, FINISH_WINDOW_MS, gradeWave, WaveMerit },
+} = await runnerImport('./src/systems/ArcadeCombat.ts');
+const {
+  module: { trialWaves, trialScore, recordTrial, TRIAL_MS, TRIAL_FORMATIONS },
+} = await runnerImport('./src/systems/ArenaTrial.ts');
+
+test('grab chooses the requested side, then the closest reachable target in the lane', () => {
+  const back = { x: 95, groundY: 410, z: 0, alive: true, knockdownTimer: 0 };
+  const front = { ...back, x: 145 };
+  const nearer = { ...back, x: 113 };
+  const foes = [back, front, nearer];
+  assert.equal(
+    grabTarget(100, 410, 1, foes, () => false),
+    nearer
+  );
+  assert.equal(
+    grabTarget(100, 410, -1, foes, () => false),
+    back
+  );
+  assert.equal(
+    grabTarget(100, 410, 1, foes, (e) => e === nearer),
+    front
+  );
+  assert.equal(
+    grabTarget(100, 410, 1, [back], () => false),
+    back
+  );
+  const invalid = [{ x: 165 }, { groundY: 440 }, { alive: false }, { z: 13 }, { knockdownTimer: 2 }].map((v) => ({
+    ...nearer,
+    ...v,
+  }));
+  assert.equal(
+    grabTarget(100, 410, 1, invalid, () => false),
+    undefined
+  );
+});
+
+test('throw lands on the same spot at 20 and 60 FPS in both directions', () => {
+  for (const frame of [16, 50])
+    for (const dir of [1, -1]) {
+      const arc = new ThrowArc(490, 390, 410, 480, dir, 30, 930);
+      let pos = arc.advance(frame);
+      assert.equal(pos.released, false);
+      assert.ok(pos.z > 0);
+      for (let i = 0; !pos.landed && i < 40; i++) pos = arc.advance(frame);
+      assert.deepEqual(pos, { x: 480 + 276 * dir, y: 410, z: 0, released: true, landed: true });
+      assert.equal(arc.rotation, dir * 360);
+      assert.equal(arc.wall, false);
+    }
+});
+
+test('an over-the-shoulder throw stops at either wall with a shorter arc', () => {
+  for (const [center, dir, end] of [
+    [50, -1, 26],
+    [910, 1, 934],
+  ]) {
+    const arc = new ThrowArc(center - dir * 40, 400, 410, center, dir, 26, 934);
+    assert.ok(arc.wall);
+    assert.ok(arc.duration < 300);
+    assert.equal(arc.advance(500).x, end);
+    const sprite = { x: center, y: 410, angle: 0 };
+    spinBody(sprite, dir * 90);
+    assert.equal(sprite.x, center - 32 * dir);
+    assert.equal(sprite.y, 378);
+  }
+});
+
+test('a timed finish requires a fresh input before expiry and resets when interrupted', () => {
+  const w = new FinishWindow();
+  w.press();
+  assert.equal(w.armed, false);
+  w.open();
+  w.tick(FINISH_WINDOW_MS - 1);
+  w.press();
+  assert.ok(w.armed);
+  assert.equal(w.remaining, 0);
+  w.reset();
+  assert.equal(w.armed, false);
+  w.open();
+  w.tick(FINISH_WINDOW_MS);
+  w.press();
+  assert.equal(w.armed, false);
+  w.open();
+  w.reset();
+  w.press();
+  assert.equal(w.armed, false);
+});
+
+test('team goals use consecutive hits, remember damage and pay one award per wave', () => {
+  const m = new WaveMerit();
+  m.begin();
+  for (let i = 0; i < 5; i++) m.hit();
+  m.breakChain(false);
+  m.hit();
+  assert.deepEqual(m.current, { unhurt: true, chain: false, technique: false });
+  for (let i = 0; i < 5; i++) m.hit();
+  m.technique();
+  assert.deepEqual(m.claim(), { rank: 'S', score: 1000, gold: 50, chain: true, unhurt: true, technique: true });
+  assert.equal(m.claim(), undefined);
+  m.begin();
+  m.breakChain(true);
+  assert.equal(m.claim().rank, 'C');
+  assert.equal(gradeWave({ unhurt: true, chain: false, technique: true }).rank, 'A');
+  assert.equal(gradeWave({ unhurt: true, chain: false, technique: false }).rank, 'B');
+});
+
+test('six trials have a stable roster, three groups and one final guardian', () => {
+  const trials = ['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4', 'stage5'].map(trialWaves);
+  assert.equal(new Set(trials.map((waves) => JSON.stringify(waves))).size, 6);
+  for (const waves of trials) {
+    assert.equal(waves.length, TRIAL_FORMATIONS.length + 1);
+    assert.equal(waves.flatMap((w) => w.spawns).length, 11);
+    assert.ok(waves.at(-1).isBoss);
+    assert.ok(waves.slice(0, -1).every((w) => !w.isBoss));
+  }
+  assert.equal(TRIAL_MS, 90000);
+  assert.deepEqual(trialScore(10, true, 24999), { seconds: 24, bonus: 2400, total: 2410 });
+  assert.equal(trialScore(10, false, 4000).total, 10);
+  assert.equal(trialScore(10, true, 0).total, 10);
+});
+
+test('local records never decrease and blocked storage does not prevent a replay', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  try {
+    const values = new Map();
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (k) => values.get(k),
+        setItem: (k, v) => values.set(k, v),
+      },
+    });
+    assert.deepEqual(recordTrial('one', 500), { best: 500, improved: true });
+    assert.deepEqual(recordTrial('one', 250), { best: 500, improved: false });
+    assert.equal(recordTrial('two', 100).best, 100);
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      get() {
+        throw new Error('disabled');
+      },
+    });
+    assert.equal(recordTrial('one', 550), undefined);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete globalThis.localStorage;
+  }
+});

@@ -16,6 +16,7 @@ export interface InputSnapshot {
   currentDir: NumpadDir;
   upJustPressed: boolean;
   attackPressed: boolean;
+  throwPressed: boolean;
   attackHeld: boolean;
   attackHoldMs: number;
   jumpPressed: boolean;
@@ -42,13 +43,14 @@ export interface InputSnapshot {
 }
 
 type CombatPresses = Pick<InputSnapshot,
-  'attackPressed' | 'jumpPressed' | 'guardPressed' | 'eclipseAction' | 'specialPressed' | 'specialCommandDir' |
+  'attackPressed' | 'throwPressed' | 'jumpPressed' | 'guardPressed' | 'eclipseAction' | 'specialPressed' | 'specialCommandDir' |
   'stunStrikeDir' | 'risingLauncherPressed' | 'megaCrashPressed' | 'dashTriggerDir' |
   'slideTriggerDir' | 'slideShortcutPressed'>;
 
 // Combine one-shot actions across hitstop or a network tick. Never replay held movement or UI actions.
 export function mergeCombatPresses(target: CombatPresses, next: CombatPresses): void {
   target.attackPressed ||= next.attackPressed;
+  target.throwPressed ||= next.throwPressed;
   target.jumpPressed ||= next.jumpPressed;
   target.guardPressed ||= next.guardPressed;
   target.specialPressed ||= next.specialPressed;
@@ -71,6 +73,7 @@ export function createEmptyInputSnapshot(nowMs = 0): InputSnapshot {
     currentDir: 5,
     upJustPressed: false,
     attackPressed: false,
+    throwPressed: false,
     attackHeld: false,
     attackHoldMs: 0,
     jumpPressed: false,
@@ -120,6 +123,8 @@ export class InputManager {
   private dirBuffer: DirBufferEntry[] = [];
   private lastAttackJustTime = -9999;
   private lastJumpJustTime = -9999;
+  private presses = new Set<string>();
+  private pendingThrow = false;
   private pendingEclipse: EclipseAction | null = null;
 
   constructor(scene: Phaser.Scene) {
@@ -175,6 +180,14 @@ export class InputManager {
       }
       // Phaser clears JustDown on key-up, which can precede the next frame.
       // Latch the chord on its first down event, before either key is released.
+      for (const name of ['J', 'Z', 'L', 'C', 'K', 'X', 'SPACE', 'U', 'V', 'I', 'F']) {
+        this.keys[name].on('down', () => {
+          this.presses.add(name);
+          if ((name === 'J' || name === 'Z') && (this.isDown('L') || this.isDown('C'))) {
+            this.pendingThrow = true;
+          }
+        });
+      }
       this.keys.R.on('down', (key: Phaser.Input.Keyboard.Key) => {
         if (key.ctrlKey || key.metaKey || key.altKey) return;
         const guarding = this.isDown('L') || this.isDown('C') || this.prevPadButtons[1];
@@ -201,7 +214,8 @@ export class InputManager {
 
   private justDown(name: string): boolean {
     const k = this.keys[name];
-    return k ? Phaser.Input.Keyboard.JustDown(k) : false;
+    const quick = this.presses.delete(name);
+    return !!k && (Phaser.Input.Keyboard.JustDown(k) || quick);
   }
 
   private pollGamepad(): {
@@ -475,6 +489,8 @@ export class InputManager {
     const eclipseAction = this.pendingEclipse ?? (pad.btnJustDown[11] ? (guardHeld ? 'release' : 'step') : null);
     this.pendingEclipse = null;
     const guardPressed = this.justDown('L') || this.justDown('C') || !!pad.btnJustDown[1];
+    const throwPressed = attackPressed && (guardHeld || guardPressed || this.pendingThrow);
+    this.pendingThrow = false;
     const specialPressed = this.justDown('U') || this.justDown('V') || !!pad.btnJustDown[3];
     const ringTogglePressed = this.justDown('TAB') || !!pad.btnJustDown[5];
     const ringPrevPressed = this.justDown('Q') || !!pad.btnJustDown[4];
@@ -494,6 +510,7 @@ export class InputManager {
     else if (this.justDown('FIVE') || this.justDown('NUM5')) quickSlotPressed = 5;
     else if (this.justDown('SIX') || this.justDown('NUM6')) quickSlotPressed = 6;
 
+    this.presses.clear();
     return {
       nowMs,
       moveX,
@@ -501,6 +518,7 @@ export class InputManager {
       currentDir,
       upJustPressed,
       attackPressed,
+      throwPressed,
       attackHeld,
       attackHoldMs,
       jumpPressed,

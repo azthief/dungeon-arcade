@@ -48,6 +48,7 @@ export interface GuestInputPacket {
   // Edge-triggered actions accumulated since last packet
   upJustPressed: boolean;
   attackPressed: boolean;
+  throwPressed: boolean;
   jumpPressed: boolean;
   guardPressed: boolean;
   specialPressed: boolean;
@@ -105,6 +106,8 @@ export interface NetPlayerState {
   specialRatio: number;
   eclipsePoints: number;
   eclipseMs: number;
+  canFinish: boolean;
+  canThrow: boolean;
   holyEmpowered: boolean;
   bloodRageRatio: number;
   whirlwinding: boolean;
@@ -121,6 +124,7 @@ export interface NetPlayerState {
 }
 
 export interface NetEnemyState {
+  spin?: number;
   strikeMs?: number;
   id: number;
   type: RegularEnemyType;
@@ -142,6 +146,7 @@ export interface NetEnemyState {
 }
 
 export interface NetBossState {
+  caption?: import('../graphics/BossMeter').BossCaption;
   art?: import('../graphics/boss/Pose').BossPose;
   type: BossType;
   x: number;
@@ -200,6 +205,16 @@ export interface NetHazardState {
   idx: number;
   state: 'idle' | 'telegraph' | 'active';
   progress: number;
+  suppressed?: boolean;
+}
+
+export interface NetGimmickState {
+  idx: number;
+  hp: number;
+  active: boolean;
+  activated: boolean;
+  cooldownMs: number;
+  hitFlashMs: number;
 }
 
 export interface NetStrikeState {
@@ -213,6 +228,7 @@ export interface NetStrikeState {
 }
 
 export type NetVfxEvent =
+  | { t: 'award'; result: import('../systems/ArcadeCombat').Award }
   | { t: 'voice'; slot: number; classId: ClassId; cue: import('../audio/HeroVoices').VoiceCue }
   | import('../graphics/EclipseFx').EclipseEffect
   | { t: 'impact'; hit: import('../graphics/Impact').Impact }
@@ -256,6 +272,8 @@ export interface WorldSnapshot {
   elapsedSeconds: number;
   waveActive: boolean;
   currentWaveIdx: number;
+  merit?: import('../systems/ArcadeCombat').Merit;
+  comboMs: number;
   arenaMinX: number;
   arenaMaxX: number;
   cameraScrollX: number;
@@ -272,6 +290,7 @@ export interface WorldSnapshot {
   pickups: NetPickupState[];
   props: NetPropState[];
   hazards: NetHazardState[];
+  gimmicks?: NetGimmickState[];
   strikes: NetStrikeState[];
   secretDoors: Array<{ id: string; cleared: boolean }>;
   secretRoom?: {

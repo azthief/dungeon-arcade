@@ -429,7 +429,7 @@ export const STAGE_3_DEF: StageDefinition = {
   stageMechanic: 'none',
   props: [
     { type: 'chest', x: 330, groundY: 348, guaranteedDrop: 'gold' },
-    { type: 'urn', x: 560, groundY: 460, guaranteedDrop: 'meat' },
+    { type: 'urn', x: 495, groundY: 460, guaranteedDrop: 'meat' },
     { type: 'chest', x: 960, groundY: 346, guaranteedDrop: 'holy_water_pack' },
     { type: 'urn', x: 1360, groundY: 460, guaranteedDrop: 'dagger_pack' },
     { type: 'chest', x: 1760, groundY: 346, guaranteedDrop: 'scroll' },

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Generates all 17 multi-frame articulated 2D sprite sheets into public/assets/sprites/<id>_sheet.png
+ * Generates all 19 multi-frame articulated 2D sprite sheets into public/assets/sprites/<id>_sheet.png
  * using headless Chrome's native Skia Canvas 2D renderer (zero external npm dependencies).
  *
  * Usage:
- *   node scripts/generate-sprite-sheets.mjs [--preview-dir /tmp/dungeon-arcade-anim]
+ *   node scripts/generate-sprite-sheets.mjs [--enemies-only] [--preview-dir /tmp/dungeon-arcade-anim]
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -150,7 +150,7 @@ async function main() {
     }
 
     const evalRes = await cdp.send('Runtime.evaluate', {
-      expression: 'JSON.stringify(window.__generateAllSpriteSheets(true))',
+      expression: `JSON.stringify(window.__generateAllSpriteSheets(true, ${process.argv.includes('--enemies-only')}))`,
       returnByValue: true,
     });
     if (evalRes.exceptionDetails) {

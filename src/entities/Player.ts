@@ -1,3 +1,4 @@
+import { FinishWindow } from '../systems/ArcadeCombat';
 import Phaser from 'phaser';
 import { ClassDefinition, SkillId, WeaponId } from '../types/game';
 import { WEAPON_MAP, WeaponDefinition } from '../data/weapons';
@@ -21,6 +22,9 @@ export interface PlayerHitboxEvent {
   hitSet?: Set<object>;
   isComboFinisher?: boolean;
   isEclipseStep?: boolean;
+  isThrow?: boolean;
+  timedFinish?: boolean;
+  opensFinish?: boolean;
   isLowSweep?: boolean;
   isStunStrike?: boolean;
   isRisingLauncher?: boolean;
@@ -32,6 +36,7 @@ export interface PlayerHitboxEvent {
 }
 
 export interface PlayerCallbacks {
+  onThrow: (player: Player, dir: 1 | -1) => boolean;
   onMeleeHitbox: (evt: PlayerHitboxEvent) => void;
   onFireSilverBolt: (
     x: number,
@@ -90,6 +95,9 @@ export class Player extends Fighter {
 
   public readonly classDef: ClassDefinition;
   public readonly eclipse = new EclipseGauge();
+  public readonly finishWindow = new FinishWindow();
+  public throwCooldown = 0;
+  private throwingMs = 0;
   public guarding = false;
   public guardStartTime = 0;
 
@@ -284,6 +292,7 @@ export class Player extends Fighter {
     this.attackTimer = 0;
     this.whirlwindTimer = 0;
     this.comboStep = 0;
+    this.finishWindow.reset();
     this.comboQueued = false;
     this.dashTimer = 0;
     this.slideTimer = 0;
@@ -421,6 +430,7 @@ export class Player extends Fighter {
     }
 
     this.comboStep = 0;
+    this.finishWindow.reset();
     this.comboQueued = false;
     this.isDashAttack = this.isJumpAttack = false;
     this.attackTimer = this.dashTimer = 0;
@@ -469,6 +479,7 @@ export class Player extends Fighter {
     this.whirlwindSpinTimer = 0;
     this.attackTimer = 0;
     this.comboStep = 0;
+    this.finishWindow.reset();
     this.comboQueued = false;
     this.dashTimer = 0;
     this.guarding = false;
@@ -553,6 +564,7 @@ export class Player extends Fighter {
     this.attackTimer = 0;
     this.whirlwindTimer = 0;
     this.comboStep = 0;
+    this.finishWindow.reset();
     this.comboQueued = false;
     this.dashTimer = 0;
     this.slideTimer = 0;
@@ -608,6 +620,8 @@ export class Player extends Fighter {
     const wasAirborne = this.z > 0;
     this.passiveAuraTime += dtSec;
     this.eclipse.tick(dtMs);
+    this.throwCooldown = Math.max(0, this.throwCooldown - dtMs);
+    this.finishWindow.tick(dtMs);
 
     if (this.holyEmpowerTimer > 0) {
       this.holyEmpowerTimer = Math.max(0, this.holyEmpowerTimer - dtMs);
@@ -641,6 +655,7 @@ export class Player extends Fighter {
       this.comboResetTimer -= dtMs;
       if (this.comboResetTimer <= 0 && this.attackTimer <= 0) {
         this.comboStep = 0;
+        this.finishWindow.reset();
       }
     }
 
@@ -708,6 +723,16 @@ export class Player extends Fighter {
       }
       finalizePhysics();
       return;
+    }
+
+    if (this.throwingMs > 0) {
+      this.throwingMs = Math.max(0, this.throwingMs - dtMs);
+      if (this.alive && this.hurtTimer <= 0 && this.knockdownPhase === 'none') {
+        this.vx = this.vy = 0;
+        finalizePhysics();
+        return;
+      }
+      this.throwingMs = 0;
     }
 
     // Priority 0 (Highest): Mega Crash (Attack + Jump simultaneous desperation burst)
@@ -935,6 +960,27 @@ export class Player extends Fighter {
 
     // Can cancel a normal attack into a step, but never bypass a hurt, cast,
     // knockdown or movement lock. A rejected action leaves normal input intact.
+    // Guard + attack can cancel a connected light swing, but never interrupt a special.
+    if (input.throwPressed && this.throwCooldown <= 0 && this.z === 0 && this.vz === 0 &&
+        (this.attackTimer <= 0 || (this.attackHitFired && this.comboStep > 0 &&
+         this.comboStep < this.classDef.maxCombo && !this.isDashAttack && !this.isJumpAttack &&
+         !this.isRisingLauncher && !this.isStunStrike))) {
+      const dir = input.moveX === 0 ? this.facing : input.moveX > 0 ? 1 : -1;
+      if (this.callbacks.onThrow(this, dir)) {
+        this.throwCooldown = 1020;
+        this.throwingMs = 310;
+        this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, 225);
+        this.finishWindow.reset();
+        this.guarding = this.comboQueued = false;
+        this.vx = this.vy = this.dashTimer = this.attackTimer = this.comboResetTimer = this.comboStep = 0;
+        this.facing = dir;
+        this.playAnim('attack3', false);
+        this.setMotionAction('attack_heavy', 310);
+        finalizePhysics();
+        return;
+      }
+    }
+
     if ((input.eclipseAction === 'step' || input.eclipseAction === 'release') &&
         this.z === 0 && this.vz === 0 && !(this.attackTimer > 0 && (this.isStunStrike || this.isRisingLauncher)) &&
         this.tryEclipse(input.eclipseAction, input.moveX, minX, maxX)) {
@@ -977,6 +1023,7 @@ export class Player extends Fighter {
       this.specialCooldownTimer = this.classDef.specialCooldownMs;
       this.attackTimer = 0;
       this.comboStep = 0;
+      this.finishWindow.reset();
       this.comboQueued = false;
       this.isStunStrike = false;
       this.isRisingLauncher = false;
@@ -1012,6 +1059,7 @@ export class Player extends Fighter {
         !this.isRisingLauncher &&
         this.comboStep < this.classDef.maxCombo
       ) {
+        if (!this.comboQueued && this.comboStep === this.classDef.maxCombo - 1) this.finishWindow.press();
         this.comboQueued = true;
       }
 
@@ -1126,7 +1174,7 @@ export class Player extends Fighter {
     }
 
     // Guarding (only on ground)
-    if (input.guardHeld && this.z === 0 && this.dashTimer <= 0) {
+    if ((input.guardHeld || input.guardPressed || input.throwPressed) && this.z === 0 && this.dashTimer <= 0) {
       if (!this.guarding) {
         this.guarding = true;
         this.guardStartTime = this.scene.time.now;
@@ -1172,6 +1220,7 @@ export class Player extends Fighter {
         this.startDashAttack();
       } else {
         const nextStep = this.comboResetTimer > 0 && this.comboStep < this.classDef.maxCombo ? this.comboStep + 1 : 1;
+        if (nextStep === this.classDef.maxCombo) this.finishWindow.press();
         this.startComboAttack(nextStep);
       }
       finalizePhysics();
@@ -1342,6 +1391,7 @@ export class Player extends Fighter {
     this.whirlwindTimer = 0;
     this.attackHitFired = true;
     this.comboStep = 0;
+    this.finishWindow.reset();
     this.comboQueued = false;
     this.isDashAttack = false;
     this.isJumpAttack = false;
@@ -1373,6 +1423,7 @@ export class Player extends Fighter {
     this.dashTimer = 0;
     this.guarding = false;
     this.comboStep = 0;
+    this.finishWindow.reset();
     this.comboQueued = false;
     this.lastJumpPressTime = -9999;
     this.slideHitSet.clear();
@@ -1414,6 +1465,7 @@ export class Player extends Fighter {
     this.dashTimer = 0;
     this.guarding = false;
     this.comboStep = 0;
+    this.finishWindow.reset();
     this.comboQueued = false;
     this.isDashAttack = false;
     this.isJumpAttack = false;
@@ -1441,6 +1493,7 @@ export class Player extends Fighter {
     this.dashTimer = 0;
     this.guarding = false;
     this.comboStep = 0;
+    this.finishWindow.reset();
     this.comboQueued = false;
     this.isDashAttack = false;
     this.isJumpAttack = false;
@@ -1466,6 +1519,7 @@ export class Player extends Fighter {
 
   private startComboAttack(step: number): void {
     this.comboStep = step;
+    if (step < this.classDef.maxCombo) this.finishWindow.reset();
     const isFinisher = step >= this.classDef.maxCombo;
     const w = this.getEquippedWeapon();
     const speedFactor =
@@ -1504,6 +1558,7 @@ export class Player extends Fighter {
     this.isStunStrike = false;
     this.isRisingLauncher = false;
     this.comboStep = 0;
+    this.finishWindow.reset();
     const w = this.getEquippedWeapon();
     // Mercenary gets longer piercing 2-hit dash cleave
     this.attackTotalMs = Math.round((this.classDef.id === 'mercenary' ? 370 : 310) * w.speedMult);
@@ -1526,6 +1581,7 @@ export class Player extends Fighter {
     this.isStunStrike = false;
     this.isRisingLauncher = false;
     this.comboStep = 0;
+    this.finishWindow.reset();
     const w = this.getEquippedWeapon();
     this.attackTotalMs = Math.round((this.classDef.id === 'witchhunter' ? 270 : 230) * w.speedMult);
     this.attackTimer = this.attackTotalMs;
@@ -1690,6 +1746,8 @@ export class Player extends Fighter {
     const mult = this.classDef.comboMultipliers[Math.max(0, idx)] ?? 1;
     const isFinisher = this.comboStep >= this.classDef.maxCombo;
 
+    const timedFinish = isFinisher && this.finishWindow.armed;
+    const opensFinish = this.comboStep === this.classDef.maxCombo - 1 && !this.comboQueued;
     const comboSlashStyle = isFinisher
       ? this.classDef.id === 'witchhunter'
         ? 'thrust'
@@ -1718,6 +1776,7 @@ export class Player extends Fighter {
         rangeX: this.classDef.attackRangeX + 8 + w.rangeBonus,
         rangeY: this.classDef.attackRangeY + 6,
         damage: Math.round(baseAtk * mult),
+        opensFinish,
         knockbackX: 170,
         launchZ: 0,
         heavy: false,
@@ -1761,7 +1820,8 @@ export class Player extends Fighter {
       groundY: this.groundY,
       rangeX: this.classDef.attackRangeX + (isFinisher ? 18 : 0) + w.rangeBonus,
       rangeY: this.classDef.attackRangeY + (isFinisher ? 10 : 0),
-      damage: Math.round(baseAtk * mult),
+      opensFinish, timedFinish,
+      damage: Math.round(baseAtk * mult * (timedFinish ? 1.45 : 1)),
       knockbackX: isFinisher ? (this.classDef.id === 'witchhunter' ? 230 : 310) : 72,
       launchZ: isFinisher ? (this.classDef.id === 'witchhunter' ? 285 : 235) : 0,
       heavy: isFinisher,
