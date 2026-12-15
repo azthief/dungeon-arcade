@@ -709,9 +709,8 @@
   },
   "videos": {
     "opening": {
-      "enabled": false,
+      "enabled": true,
       "path": "assets/videos/opening.mp4",
-      "fallbackPath": "assets/videos/opening.webm",
       "volume": 0.85
     }
   }

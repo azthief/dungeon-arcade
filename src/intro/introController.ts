@@ -9,6 +9,7 @@ interface DisposableIntro {
 let activeIntro: DisposableIntro | null = null;
 let replayHandler: (() => void) | null = null;
 let introSessionSeq = 0;
+let introPending = false;
 
 /**
  * Registers the replay handler wired by main.ts so Phaser scenes (TitleScene)
@@ -22,187 +23,159 @@ export function registerIntroReplayHandler(handler: () => void): void {
  * Triggers a replay of the opening cinematic (external video if enabled, else Three.js 3D) from TitleScene.
  */
 export function triggerIntroReplay(): void {
-  if (activeIntro) return;
+  if (isIntroPlaying()) return;
   replayHandler?.();
 }
 
 export function isIntroPlaying(): boolean {
-  return activeIntro !== null;
+  return introPending || activeIntro !== null;
 }
 
 class VideoOpeningPlayer implements DisposableIntro {
-  private mountTarget: HTMLElement;
-  private config: VideoAssetEntry;
-  private onComplete: (skipped: boolean) => void;
-  private onFallback: () => void;
+  private rootEl?: HTMLDivElement;
+  private stageEl?: HTMLElement;
+  private videoEl?: HTMLVideoElement;
+  private progressBarEl?: HTMLElement;
+  private audioBtnEl?: HTMLButtonElement;
+  private bufferEl?: HTMLElement;
 
-  private rootEl: HTMLDivElement | null = null;
-  private stageEl: HTMLDivElement | null = null;
-  private videoEl: HTMLVideoElement | null = null;
-  private progressBarEl: HTMLDivElement | null = null;
-  private audioBtnEl: HTMLButtonElement | null = null;
-
-  private rafId: number | null = null;
-  private loadTimeoutId: number | null = null;
-  private exitTimerId: number | null = null;
-  private ready = false;
+  private readonly events = new AbortController();
+  private rafId = 0;
+  private exitTimerId = 0;
+  private lastInput = 0;
+  private lastProgress = 0;
+  private lastTime = 0;
+  private playAttempt = 0;
   private exiting = false;
   private disposed = false;
   private prevPadButtons: boolean[] = [];
   private padInitialized = false;
+  private padUnavailable = false;
 
-  private boundKeyDown: (e: KeyboardEvent) => void;
-  private boundStageClick: (e: MouseEvent) => void;
-
-  constructor(options: {
-    mountTarget: HTMLElement;
-    config: VideoAssetEntry;
-    onComplete: (skipped: boolean) => void;
-    onFallback: () => void;
-  }) {
-    this.mountTarget = options.mountTarget;
-    this.config = options.config;
-    this.onComplete = options.onComplete;
-    this.onFallback = options.onFallback;
-    this.boundKeyDown = this.handleKeyDown.bind(this);
-    this.boundStageClick = this.handleStageClick.bind(this);
-  }
+  constructor(
+    private readonly options: {
+      mountTarget: HTMLElement;
+      config: VideoAssetEntry;
+      onComplete: (skipped: boolean) => void;
+      onFallback: () => void;
+    }
+  ) {}
 
   public start(): void {
     if (this.disposed) return;
-
-    const sources: Array<{ src: string; type: string }> = [];
-    if (this.config.path?.trim()) {
-      sources.push({
-        src: resolvePublicAssetUrl(this.config.path),
-        type: this.guessMimeType(this.config.path),
-      });
-    }
-    if (this.config.fallbackPath?.trim()) {
-      sources.push({
-        src: resolvePublicAssetUrl(this.config.fallbackPath),
-        type: this.guessMimeType(this.config.fallbackPath),
-      });
-    }
-
-    if (sources.length === 0) {
-      this.triggerFallback();
-      return;
-    }
-
+    const { mountTarget, config } = this.options;
     const root = document.createElement('div');
     root.id = 'intro-cinematic-layer';
     root.innerHTML = `
-      <div class="intro-stage" role="region" aria-label="붉은 일식의 성채 오프닝 동영상">
-        <div class="intro-canvas-host">
-          <video
-            class="intro-video-player"
-            playsinline
-            preload="auto"
-            style="width:100%;height:100%;object-fit:cover;display:block;background:#050208;"
-          ></video>
+      <div class="intro-stage intro-film" role="region" aria-label="붉은 일식의 성채 오프닝">
+        <video class="intro-video-player" playsinline preload="auto"></video>
+        <div class="intro-film-buffer" role="status">오프닝 불러오는 중</div>
+        <div class="intro-film-controls">
+          <button type="button" class="intro-audio-btn" aria-keyshortcuts="M">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 9h4l5-5v16l-5-5H3Z"/>
+              <path class="sound-on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>
+              <path class="sound-off" d="m16 9 6 6m0-6-6 6"/>
+            </svg>
+            <span>소리 켜기</span><kbd aria-hidden="true">M</kbd>
+          </button>
+          <button type="button" class="intro-skip-btn" aria-keyshortcuts="Enter Space Escape Z J" title="건너뛰기 (Enter, Space, Esc 또는 화면 클릭)">
+            건너뛰기 <kbd aria-hidden="true">Enter</kbd>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m4 4 6 6-6 6m7-12 6 6-6 6"/>
+            </svg>
+          </button>
         </div>
-        <div class="intro-vignette"></div>
-        <div class="intro-letterbox intro-letterbox-top"></div>
-        <div class="intro-letterbox intro-letterbox-bottom">
-          <div class="intro-progress-track"><div class="intro-progress-bar"></div></div>
-        </div>
-        <button type="button" class="intro-audio-btn" title="사운드 켜기/끄기 [M]">🔇 사운드 켜기 [M]</button>
-        <button type="button" class="intro-skip-btn" title="오프닝 스킵 [Enter / Space / Esc / Click]">SKIP [ENTER / SPACE] ▶</button>
+        <div class="intro-progress-track" aria-hidden="true"><div class="intro-progress-bar"></div></div>
       </div>
     `;
 
-    this.mountTarget.appendChild(root);
+    mountTarget.appendChild(root);
     this.rootEl = root;
-    this.stageEl = root.querySelector('.intro-stage');
-    this.videoEl = root.querySelector<HTMLVideoElement>('.intro-video-player');
-    this.progressBarEl = root.querySelector('.intro-progress-bar');
-    this.audioBtnEl = root.querySelector('.intro-audio-btn');
-
-    const video = this.videoEl;
-    if (!video) {
-      this.triggerFallback();
-      return;
-    }
-
-    if (this.config.poster?.trim()) {
-      video.poster = resolvePublicAssetUrl(this.config.poster);
-    }
-
-    const targetVolume = Math.max(0, Math.min(1, this.config.volume ?? 0.85));
-    video.volume = targetVolume;
+    this.stageEl = root.querySelector<HTMLElement>('.intro-stage')!;
+    this.progressBarEl = root.querySelector<HTMLElement>('.intro-progress-bar')!;
+    this.audioBtnEl = root.querySelector<HTMLButtonElement>('.intro-audio-btn')!;
+    this.bufferEl = root.querySelector<HTMLElement>('.intro-film-buffer')!;
+    const video = root.querySelector('video')!;
+    this.videoEl = video;
+    video.volume = Math.max(0, Math.min(1, config.volume ?? 0.85));
     video.muted = soundEngine.isMuted();
-
-    let sourceErrorCount = 0;
-    for (const s of sources) {
-      const sourceEl = document.createElement('source');
-      sourceEl.src = s.src;
-      if (s.type) sourceEl.type = s.type;
-      sourceEl.addEventListener('error', () => {
-        sourceErrorCount++;
-        if (sourceErrorCount >= sources.length && !this.ready && !this.disposed) {
-          this.triggerFallback();
-        }
-      });
-      video.appendChild(sourceEl);
-    }
-
-    const markReady = () => {
-      if (this.disposed || this.ready) return;
-      this.ready = true;
-      if (this.loadTimeoutId !== null) {
-        window.clearTimeout(this.loadTimeoutId);
-        this.loadTimeoutId = null;
-      }
-      this.tryPlayVideo();
-    };
-
-    video.addEventListener('canplay', markReady, { once: true });
-    video.addEventListener('loadeddata', markReady, { once: true });
-    video.addEventListener('ended', () => {
-      if (!this.disposed) {
-        this.requestExit(false);
-      }
-    });
-    video.addEventListener('error', () => {
-      if (!this.ready && !this.disposed) {
-        this.triggerFallback();
-      }
-    });
-
-    const skipBtn = root.querySelector<HTMLButtonElement>('.intro-skip-btn');
-    if (skipBtn) {
-      skipBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        soundEngine.unlock();
-        this.requestExit(true);
-      });
-    }
-
-    if (this.audioBtnEl) {
-      this.audioBtnEl.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        this.toggleAudio();
-      });
-    }
-
-    if (this.stageEl) {
-      this.stageEl.addEventListener('click', this.boundStageClick);
-    }
-
-    window.addEventListener('keydown', this.boundKeyDown, true);
-
-    // Fallback automatically to Three.js 3D opening if video cannot load within 4 seconds
-    this.loadTimeoutId = window.setTimeout(() => {
-      if (!this.ready && !this.disposed) {
-        this.triggerFallback();
-      }
-    }, 4000);
-
-    video.load();
+    if (config.poster?.trim()) video.poster = resolvePublicAssetUrl(config.poster);
     this.updateAudioButton();
+
+    const { signal } = this.events;
+    const sources = [config.path, config.fallbackPath].filter((p): p is string => !!p?.trim());
+    let failed = 0;
+    for (const path of sources) {
+      const source = document.createElement('source');
+      source.src = resolvePublicAssetUrl(path);
+      const type = this.guessMimeType(path);
+      if (type) source.type = type;
+      source.addEventListener(
+        'error',
+        () => {
+          if (++failed === sources.length) this.triggerFallback();
+        },
+        { once: true, signal }
+      );
+      video.appendChild(source);
+    }
+
+    video.addEventListener('error', () => this.triggerFallback(), { signal });
+    video.addEventListener('ended', () => this.requestExit(false), { signal });
+    video.addEventListener(
+      'playing',
+      () => {
+        this.bufferEl!.hidden = true;
+      },
+      { signal }
+    );
+    video.addEventListener(
+      'waiting',
+      () => {
+        this.bufferEl!.hidden = false;
+      },
+      { signal }
+    );
+    this.stageEl.addEventListener(
+      'pointermove',
+      () => {
+        this.lastInput = performance.now();
+      },
+      { signal }
+    );
+    this.stageEl.addEventListener(
+      'click',
+      (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.audioBtnEl?.contains(e.target as Node)) {
+          this.toggleAudio();
+          if (e.detail > 0) this.audioBtnEl.blur();
+        } else this.skip();
+      },
+      { signal }
+    );
+    window.addEventListener('keydown', (e) => this.handleKeyDown(e), { capture: true, signal });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (this.exiting) return;
+        if (document.hidden) {
+          ++this.playAttempt; // Ignore the interrupted play promise.
+          video.pause();
+        } else {
+          this.lastProgress = performance.now();
+          this.tryPlayVideo();
+        }
+      },
+      { signal }
+    );
+
+    this.lastInput = this.lastProgress = performance.now();
+    video.load();
+    // On a title replay, request play within the original user gesture.
+    this.tryPlayVideo();
     this.tick();
   }
 
@@ -214,103 +187,77 @@ class VideoOpeningPlayer implements DisposableIntro {
     return '';
   }
 
-  private tryPlayVideo(): void {
+  private async tryPlayVideo(): Promise<void> {
     const video = this.videoEl;
-    if (!video || this.disposed) return;
-
-    const p = video.play();
-    if (!p) {
-      this.updateAudioButton();
-      return;
-    }
-
-    p.then(() => {
-      this.updateAudioButton();
-    }).catch((err: unknown) => {
-      if (this.disposed) return;
-      const name = (err as { name?: string })?.name;
-      if (name === 'NotAllowedError' && !video.muted) {
-        // Retry muted to comply with browser autoplay policy; user can press M or click audio button
+    if (!video || this.disposed || this.exiting || document.hidden) return;
+    const attempt = ++this.playAttempt;
+    try {
+      await video.play();
+    } catch (error) {
+      if (this.disposed || this.exiting || attempt !== this.playAttempt) return;
+      if ((error as { name?: string })?.name === 'NotAllowedError' && !video.muted) {
+        // Autoplay policy only mutes this element. Keep the game's mute state intact.
         video.muted = true;
-        video
-          .play()
-          .then(() => this.updateAudioButton())
-          .catch(() => this.triggerFallback());
-      } else {
-        this.triggerFallback();
+        this.updateAudioButton();
+        return this.tryPlayVideo();
       }
-    });
+      this.triggerFallback();
+    }
   }
 
   private toggleAudio(): void {
     const video = this.videoEl;
-    if (!video || this.disposed) return;
+    if (!video || this.disposed || this.exiting) return;
     soundEngine.unlock();
-
-    if (video.muted) {
-      if (soundEngine.isMuted()) {
-        soundEngine.toggleMute();
-      }
-      video.muted = false;
-      if (video.paused) {
-        video.play().catch(() => {});
-      }
-    } else {
-      if (!soundEngine.isMuted()) {
-        soundEngine.toggleMute();
-      }
-      video.muted = true;
-    }
+    video.muted = !video.muted;
+    if (video.muted !== soundEngine.isMuted()) soundEngine.toggleMute();
+    if (video.paused) this.tryPlayVideo();
     this.updateAudioButton();
   }
 
   private updateAudioButton(): void {
-    if (!this.audioBtnEl || !this.videoEl) return;
-    if (!this.videoEl.muted && !soundEngine.isMuted()) {
-      this.audioBtnEl.textContent = '🔊 사운드 ON [M]';
-      this.audioBtnEl.classList.add('is-active');
-    } else if (soundEngine.isMuted()) {
-      this.audioBtnEl.textContent = '🔇 음소거됨 [M]';
-      this.audioBtnEl.classList.remove('is-active');
-    } else {
-      this.audioBtnEl.textContent = '🔇 클릭하여 사운드 켜기 [M]';
-      this.audioBtnEl.classList.remove('is-active');
-    }
+    const button = this.audioBtnEl;
+    if (!button || !this.videoEl) return;
+    const label = this.videoEl.muted ? '소리 켜기' : '소리 끄기';
+    button.querySelector('span')!.textContent = label;
+    button.title = `${label} (M)`;
+    button.classList.toggle('is-active', !this.videoEl.muted);
+    this.lastInput = performance.now();
   }
 
-  private handleStageClick(e: MouseEvent): void {
+  private skip(): void {
     if (this.exiting || this.disposed) return;
-    const target = e.target as HTMLElement | null;
-    if (target && target.closest('.intro-audio-btn')) return;
-    e.preventDefault();
-    e.stopPropagation();
     soundEngine.unlock();
     this.requestExit(true);
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
-    if (this.disposed) return;
-
-    if (e.code === 'KeyM') {
-      e.preventDefault();
-      e.stopPropagation();
-      this.toggleAudio();
+    if (this.disposed || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!['Enter', 'Space', 'Escape', 'KeyZ', 'KeyJ', 'KeyM'].includes(e.code)) return;
+    // Let Tab users activate the focused audio control with Enter/Space.
+    if (
+      (e.code === 'Enter' || e.code === 'Space') &&
+      e.target === this.audioBtnEl &&
+      this.audioBtnEl?.matches(':focus-visible')
+    )
       return;
-    }
-
-    const skipCodes = new Set(['Enter', 'Space', 'Escape', 'KeyZ', 'KeyJ']);
-    if (skipCodes.has(e.code)) {
-      e.preventDefault();
-      e.stopPropagation();
-      soundEngine.unlock();
-      this.requestExit(true);
-    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (e.code === 'KeyM') this.toggleAudio();
+    else this.skip();
   }
 
   private pollGamepadSkip(): void {
-    if (this.exiting || this.disposed || !navigator.getGamepads) return;
-    const pads = navigator.getGamepads();
-    const pad = pads ? Array.from(pads).find((p) => p && p.connected) : null;
+    if (this.padUnavailable || !navigator.getGamepads) return;
+    let pad: Gamepad | null | undefined;
+    try {
+      pad = navigator.getGamepads().find((p) => p?.connected);
+    } catch {
+      // Embedded browsers can expose the API but deny controller access.
+      this.padUnavailable = true;
+      return;
+    }
     if (!pad) {
       this.prevPadButtons = [];
       this.padInitialized = false;
@@ -336,80 +283,70 @@ class VideoOpeningPlayer implements DisposableIntro {
   }
 
   private tick = (): void => {
-    if (this.disposed) return;
+    if (this.disposed || this.exiting) return;
     this.pollGamepadSkip();
-
-    if (this.videoEl && this.progressBarEl && Number.isFinite(this.videoEl.duration) && this.videoEl.duration > 0) {
-      const pct = Math.max(0, Math.min(100, (this.videoEl.currentTime / this.videoEl.duration) * 100));
-      this.progressBarEl.style.width = `${pct.toFixed(2)}%`;
+    const video = this.videoEl;
+    if (!video || this.exiting) return;
+    const now = performance.now();
+    this.stageEl?.classList.toggle('is-quiet', now - this.lastInput > 3400);
+    // Track actual playback, including a stalled stream after the first frame.
+    // "canplay" alone does not guarantee the play promise ever resolves.
+    if (video.currentTime !== this.lastTime) {
+      this.lastTime = video.currentTime;
+      this.lastProgress = now;
+      if (this.progressBarEl && Number.isFinite(video.duration) && video.duration > 0) {
+        this.progressBarEl.style.transform = `scaleX(${Math.min(1, this.lastTime / video.duration)})`;
+      }
+    } else if (!document.hidden && now - this.lastProgress > 6500) {
+      this.triggerFallback();
+      return;
     }
-
     this.rafId = window.requestAnimationFrame(this.tick);
   };
 
-  private requestExit(skipped: boolean, fadeMs = 360): void {
+  private requestExit(skipped: boolean): void {
     if (this.exiting || this.disposed) return;
     this.exiting = true;
-
+    this.videoEl?.pause();
+    const fadeMs = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 300;
     if (this.rootEl) {
       this.rootEl.style.transition = `opacity ${fadeMs}ms ease-out`;
       this.rootEl.style.opacity = '0';
     }
-    if (this.videoEl) {
-      this.videoEl.pause();
-    }
 
     this.exitTimerId = window.setTimeout(() => {
-      if (this.disposed) return;
       this.dispose();
-      this.onComplete(skipped);
-    }, fadeMs + 20);
+      this.options.onComplete(skipped);
+    }, fadeMs);
   }
 
   private triggerFallback(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.exiting) return;
     this.dispose();
-    this.onFallback();
+    this.options.onFallback();
   }
 
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-
-    if (this.rafId !== null) {
-      window.cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
-    if (this.loadTimeoutId !== null) {
-      window.clearTimeout(this.loadTimeoutId);
-      this.loadTimeoutId = null;
-    }
-    if (this.exitTimerId !== null) {
-      window.clearTimeout(this.exitTimerId);
-      this.exitTimerId = null;
-    }
-
-    window.removeEventListener('keydown', this.boundKeyDown, true);
-    if (this.stageEl) {
-      this.stageEl.removeEventListener('click', this.boundStageClick);
-    }
-
+    this.events.abort();
+    window.cancelAnimationFrame(this.rafId);
+    window.clearTimeout(this.exitTimerId);
     if (this.videoEl) {
       this.videoEl.pause();
       this.videoEl.removeAttribute('src');
-      this.videoEl.innerHTML = '';
+      this.videoEl.replaceChildren();
       this.videoEl.load();
-      this.videoEl = null;
     }
-
-    if (this.rootEl) {
-      this.rootEl.remove();
-      this.rootEl = null;
-    }
+    this.rootEl?.remove();
   }
 }
 
-function startThreeOpeningCinematic(sessionId: number, mountTarget: HTMLElement, onComplete: (skipped: boolean) => void): void {
+function startThreeOpeningCinematic(
+  sessionId: number,
+  mountTarget: HTMLElement,
+  onComplete: (skipped: boolean) => void
+): void {
   if (sessionId !== introSessionSeq) return;
   const intro = new OpeningCinematic({
     mountTarget,
@@ -438,10 +375,17 @@ export function playOpeningCinematic(onComplete: (skipped: boolean) => void): vo
   const sessionId = ++introSessionSeq;
   const mountTarget = document.getElementById('game-shell') ?? document.body;
 
-  loadAssetManifest()
+  introPending = true;
+  // A stalled manifest request must not leave the game shell empty forever.
+  let timeout: number;
+  const deadline = new Promise<undefined>((resolve) => {
+    timeout = window.setTimeout(resolve, 5000);
+  });
+  Promise.race([loadAssetManifest(), deadline])
     .then((manifest) => {
       if (sessionId !== introSessionSeq) return;
-      const videoCfg = manifest.videos?.opening;
+      introPending = false;
+      const videoCfg = manifest?.videos?.opening;
       if (videoCfg?.enabled && (videoCfg.path?.trim() || videoCfg.fallbackPath?.trim())) {
         const videoPlayer = new VideoOpeningPlayer({
           mountTarget,
@@ -466,6 +410,10 @@ export function playOpeningCinematic(onComplete: (skipped: boolean) => void): vo
       }
     })
     .catch(() => {
+      if (sessionId !== introSessionSeq) return;
+      introPending = false;
+      activeIntro?.dispose();
       startThreeOpeningCinematic(sessionId, mountTarget, onComplete);
-    });
+    })
+    .finally(() => window.clearTimeout(timeout));
 }

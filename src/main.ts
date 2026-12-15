@@ -101,7 +101,7 @@ registerIntroReplayHandler(() => {
   });
 });
 
-// Play the Three.js 3D Opening Cinematic first (unless ?skipIntro=1 is explicitly set), then boot Phaser
+// The movie and its Three.js fallback share the same completion callback.
 const shouldSkipIntro = new URLSearchParams(window.location.search).get('skipIntro') === '1';
 if (shouldSkipIntro) {
   bootPhaserGame();

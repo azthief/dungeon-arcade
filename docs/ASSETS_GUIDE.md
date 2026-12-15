@@ -45,7 +45,7 @@ public/assets/
 │   │   └── README.txt
 │   └── sfx/                      # 전투/UI 효과음 (.ogg / .mp3)
 │       └── README.txt
-└── videos/                       # 오프닝 동영상 오버라이드 (opening.mp4 / opening.webm)
+└── videos/                       # 오프닝 동영상 (opening.mp4)
     └── README.txt
 ```
 
@@ -306,16 +306,15 @@ public/assets/
 | 항목 | 권장 규격 |
 | --- | --- |
 | 해상도 / 비율 | **1280×720** 또는 **1920×1080** (**16:9**) |
-| 포맷 / 코덱 | **MP4 (H.264 + AAC)** 주 경로 + **WebM (VP9/AV1 + Opus)** 보조 경로(`fallbackPath`) |
-| 지원 조작 | 스킵: `Enter` / `Space` / `Esc` / `Z` / `J` / 화면 클릭 / 게임패드 버튼 · 음소거 토글: `M` 또는 좌상단 오디오 버튼 |
-| 폴백 | `"enabled": false`이거나 파일 로드·재생 실패(또는 4초 내 미로딩) 시 자동으로 **Three.js 3D 오프닝**이 재생됩니다. |
+| 포맷 / 코덱 | **MP4 (H.264 + AAC)** 기본 제공. 필요하면 `fallbackPath`에 별도 WebM 파일을 지정할 수 있습니다. |
+| 지원 조작 | 스킵: `Enter` / `Space` / `Esc` / `Z` / `J` / 화면 클릭 / 게임패드 버튼 · 음소거 토글: `M` 또는 왼쪽 아래 소리 버튼 |
+| 폴백 | `"enabled": false`이거나 파일 로드·재생 실패 시, 또는 탭이 보이는 동안 6.5초 이상 재생이 멈춘 경우 자동으로 **Three.js 3D 오프닝**이 재생됩니다. |
 
 ```json
 "videos": {
   "opening": {
     "enabled": true,
     "path": "assets/videos/opening.mp4",
-    "fallbackPath": "assets/videos/opening.webm",
     "volume": 0.85
   }
 }
@@ -330,7 +329,7 @@ public/assets/
    npm run dev
    ```
    - 브라우저에서 `http://localhost:5173/?skipIntro=1`로 접속하면 오프닝을 건너뛰고 바로 타이틀·스테이지 선택으로 진입해 배경/아이콘/스프라이트를 빠르게 테스트할 수 있습니다.
-   - 오프닝 동영상을 테스트할 때는 `?skipIntro=1` 없이 `http://localhost:5173/`으로 접속하거나 타이틀 좌상단의 `▶ [O] INTRO 다시보기` 버튼을 누르세요.
+   - 오프닝 동영상을 테스트할 때는 `?skipIntro=1` 없이 `http://localhost:5173/`으로 접속하거나 타이틀 좌상단의 `[O] 오프닝 다시 보기` 버튼을 누르세요.
 
 2. **타이틀 화면 빠른 점프 기능 활용**
    - 타이틀 화면 하단 스테이지 선택 바에서 `ST 1 · 대성당`, `행상인 상점`, `ST 2A · 납골당`, `ST 2B · 수도원`, `ST 3 · 용광로`, `ST 4 · 알현실`을 클릭해 각 스테이지 배경과 아이콘을 즉시 확인할 수 있습니다.

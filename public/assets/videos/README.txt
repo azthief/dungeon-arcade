@@ -1,5 +1,5 @@
-이 폴더에 오프닝 동영상 파일(opening.mp4 또는 opening.webm, 권장 16:9 1280x720~1920x1080)을 넣은 뒤,
-public/assets/manifest.json 의 "videos.opening.enabled" 를 true 로 변경하세요.
+opening.mp4는 붉은 일식의 성채의 32초 오프닝입니다. 1920×1080, 24 fps, H.264 영상과 48 kHz AAC 스테레오 음향을 담았습니다.
 
-파일이 없거나 브라우저 재생에 실패하면 기존 Three.js 3D 오프닝 시네마틱으로 자동 폴백됩니다.
-자세한 내용은 docs/ASSETS_GUIDE.md 문서를 참고하세요.
+오프닝 파일은 public/assets/manifest.json의 videos.opening에서 설정합니다.
+재생에 실패하면 기존 Three.js 오프닝이 자동으로 실행됩니다.
+재제작은 scripts/opening/README.md, 에셋 교체는 docs/ASSETS_GUIDE.md를 참고하세요.

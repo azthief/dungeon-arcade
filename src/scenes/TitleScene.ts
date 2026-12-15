@@ -8,7 +8,7 @@ import { createGothicPortraitFrame, GothicPortraitHandle, hasPortraitTexture } f
 import { drawHudPlate, UI_FONT } from '../systems/BattleHud';
 import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
-import { triggerIntroReplay } from '../intro/introController';
+import { isIntroPlaying, triggerIntroReplay } from '../intro/introController';
 import { coopManager } from '../net/CoopManager';
 import {
   getExternalBackgroundKey,
@@ -472,18 +472,17 @@ export class TitleScene extends Phaser.Scene {
       });
     }
 
-    // Start BGM immediately if audio was already unlocked during the 3D opening, or on first interaction
-    if (soundEngine.isRunning()) {
+    // Choosing replay can be the first gesture on this screen. That same
+    // pointer/key event must not restart title music over the movie.
+    const startTitleMusic = () => {
+      if (isIntroPlaying()) return;
+      soundEngine.unlock();
       soundEngine.playBgm('title');
-    } else {
-      this.input.once('pointerdown', () => {
-        soundEngine.unlock();
-        soundEngine.playBgm('title');
-      });
-      this.input.keyboard?.once('keydown', () => {
-        soundEngine.unlock();
-        soundEngine.playBgm('title');
-      });
+    };
+    if (soundEngine.isRunning()) startTitleMusic();
+    else {
+      this.input.once('pointerdown', startTitleMusic);
+      this.input.keyboard?.once('keydown', startTitleMusic);
     }
   }
 
