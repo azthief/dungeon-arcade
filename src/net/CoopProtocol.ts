@@ -258,6 +258,7 @@ export interface WorldSnapshot {
   bossHudVisible: boolean;
   players: NetPlayerState[];
   enemies: NetEnemyState[];
+  spawnWarnings?: import('../systems/WaveDirector').SpawnWarning[];
   boss: NetBossState | null;
   projectiles: NetProjectileState[];
   firePools: NetZoneState[];

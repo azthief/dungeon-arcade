@@ -170,6 +170,13 @@ export class Enemy extends Fighter {
     this.syncHpBar();
   }
 
+  public enterFormation(targetX: number): void {
+    this.facing = this.x < targetX ? 1 : -1;
+    this.flankSide = this.facing === 1 ? -1 : 1;
+    this.attackCooldown = Math.max(650, this.attackCooldown);
+    this.syncVisuals();
+  }
+
   public isFlyingHigh(): boolean {
     return this.enemyType === 'blood_bat' && this.z > 36;
   }
@@ -339,7 +346,7 @@ export class Enemy extends Fighter {
         this.vx = Math.abs(dx) > 10 ? Math.sign(dx) * this.speed : 0;
         this.vy = Math.abs(dy) > 8 ? Math.sign(dy) * this.speed * 0.85 : 0;
         this.playAnim('walk');
-        if (absX <= 46 && absY <= 26 && player.alive) {
+        if (absX <= 46 && absY <= 26 && player.alive && this.attackCooldown <= 0) {
           this.thiefState = 'flee';
           this.thiefFleeDir = this.x > (minX + maxX) * 0.5 ? 1 : -1;
           this.thiefFleeTimerMs = 6400;

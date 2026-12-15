@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { chooseFormation, WaveDirector } from '../systems/WaveDirector';
+import { drawSpawnWarnings, entranceColor } from '../graphics/SpawnWarnings';
 import { Impact, ImpactKind, impactProfiles, showImpact } from '../graphics/Impact';
 import { CLASS_MAP } from '../data/classes';
 import { createInitialRingSlots } from '../data/items';
@@ -177,6 +179,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected stageHudLabel!: Phaser.GameObjects.Text;
 
   // Wave & Camera progression
+  private waveDirector?: WaveDirector;
+  private spawnWarnings!: Phaser.GameObjects.Graphics;
   protected currentWaveIdx = 0;
   protected waveActive = false;
   protected pendingSpawns = 0;
@@ -298,6 +302,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.stageElapsedSec = 0;
     this.secretDoorCooldownMs = 0;
     this.secretRoomEntering = false;
+    this.waveDirector = undefined;
+    this.spawnWarnings = this.add.graphics().setDepth(307);
     this.currentWaveIdx = 0;
     this.waveActive = false;
     this.pendingSpawns = 0;
@@ -4655,6 +4661,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.dynamicEvents?.setWaveEvent(wave.gimmickEvent ?? null, wave.lockMinX, wave.lockMaxX, this.createGimmickCallbacks());
 
     if (wave.isBoss) {
+      this.waveDirector = undefined;
+      this.spawnWarnings.clear();
       soundEngine.playBgm(def.bossBgm);
       this.crimsonTarget = def.bossEdgeIntensity;
       this.bossHudShown = true;
@@ -4755,34 +4763,30 @@ export abstract class BaseStageScene extends Phaser.Scene {
       return;
     }
 
-    // Random Shadow Thief ambush (~38% chance once per stage during non-boss waves!)
-    if (!this.isSecretRoomScene && !this.shadowThiefSpawnedThisStage && Math.random() < 0.38) {
-      this.shadowThiefSpawnedThisStage = true;
-      this.time.delayedCall(2200, () => {
-        if (!this.scene.isActive() || this.stageEnded || !this.waveActive || this.bossDefeated) return;
-        const spawnX = Phaser.Math.Clamp(this.arenaMaxX - 38, this.arenaMinX + 60, this.arenaMaxX - 30);
-        this.spawnRegularEnemy('shadow_thief', spawnX, 408);
-        this.showBanner('⚠ 그림자 도적 난입! 아이템을 지키고 도망치기 전에 처치하라!', '#ffe066', 2400);
-      });
-    }
+    const thief = !this.isSecretRoomScene && !this.shadowThiefSpawnedThisStage && Math.random() < 0.38;
+    this.shadowThiefSpawnedThisStage ||= thief;
+    const formation = chooseFormation(def.id, wave, this.waveDirector?.formation);
+    this.waveDirector = new WaveDirector(wave, formation, Math.random() < 0.5, thief);
+    this.advanceSpawns(0);
+  }
 
-    this.pendingSpawns = wave.spawns.length;
-    wave.spawns.forEach((sp) => {
-      const spawnFn = () => {
-        if (!this.scene.isActive() || this.stageEnded || this.bossDefeated) {
-          this.pendingSpawns = Math.max(0, this.pendingSpawns - 1);
-          return;
-        }
-        const sx = Phaser.Math.Clamp(wave.triggerX + sp.offsetX, wave.lockMinX + 24, wave.lockMaxX - 24);
-        this.spawnRegularEnemy(sp.type, sx, sp.groundY);
-        this.pendingSpawns = Math.max(0, this.pendingSpawns - 1);
-      };
-      if (sp.delayMs && sp.delayMs > 0) {
-        this.time.delayedCall(sp.delayMs, spawnFn);
-      } else {
-        spawnFn();
+  private advanceSpawns(dtMs: number): void {
+    if (!this.waveDirector || this.bossDefeated || this.stageEnded) return;
+    const heroes = this.getAlivePartyMembers().map(m => m.player);
+    const alive = this.enemies.filter(e => e.alive).length;
+    const arrivals = this.waveDirector.tick(dtMs, alive, heroes);
+    this.pendingSpawns = this.waveDirector.pending;
+    drawSpawnWarnings(this.spawnWarnings, this.waveDirector.warnings);
+    for (const { type, x, groundY } of arrivals) {
+      const enemy = this.spawnRegularEnemy(type, x, groundY);
+      enemy.enterFormation(this.getNearestAlivePlayer(x, groundY).x);
+      const hue = entranceColor(type);
+      this.drawGroundShockwaveEllipseVfx(x, groundY, 54, 18, hue, 260);
+      this.spawnHitSparks(x, groundY - 8, hue, 5);
+      if (type === 'shadow_thief') {
+        this.showBanner('⚠ 그림자 도적 난입! 아이템을 지키고 도망치기 전에 처치하라!', '#ffe066', 2400);
       }
-    });
+    }
   }
 
   protected playStillCutTransformation(boss: BossBase): void {
@@ -4880,7 +4884,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     });
   }
 
-  protected updateWaves(): void {
+  protected updateWaves(dtMs: number): void {
     if (this.stageEnded) return;
     const waves = this.stageDef.waves;
     if (!this.waveActive && this.currentWaveIdx < waves.length) {
@@ -4896,6 +4900,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.onBossDefeated();
         }
       } else {
+        if (this.pendingSpawns > 0) this.advanceSpawns(dtMs);
         const anyAlive = this.enemies.some((e) => e.alive);
         const anyObjectiveAlive =
           wave.gimmickEvent === 'destroy_altars' &&
@@ -5262,7 +5267,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.updatePickups(dtSec);
 
     // Check Wave Triggers / Clears
-    this.updateWaves();
+    this.updateWaves(dtMs);
 
     // Update Camera, Parallax, Torch Uniforms & HUD
     this.updateCameraAndVisuals(realDtSec);
@@ -5709,6 +5714,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       goBannerVisible: this.goBanner?.visible ?? false,
       bossHudVisible: this.bossHudContainer?.visible ?? false,
       players,
+      spawnWarnings: this.waveDirector?.warnings.length ? this.waveDirector.warnings : undefined,
       enemies: this.enemies.map((e) => ({
         id: this.getNetId(e),
         type: e.enemyType,
@@ -5982,6 +5988,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.arenaMaxX = snap.arenaMaxX;
     this.crimsonTarget = snap.crimsonTarget;
     this.goBanner?.setVisible(snap.goBannerVisible);
+    drawSpawnWarnings(this.spawnWarnings, snap.spawnWarnings ?? []);
 
     // Sync props
     for (const ps of snap.props) {
