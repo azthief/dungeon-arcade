@@ -272,16 +272,30 @@ export class StageGimmickObject {
 
     if (this.type === 'cathedral_bell') {
       // Ornate gothic bell stand + hanging golden bronze bell
-      this.gfx.fillStyle(0x3a2e38, 0.95);
-      this.gfx.fillRect(x - 24, y - 82, 7, 82);
-      this.gfx.fillRect(x + 17, y - 82, 7, 82);
-      this.gfx.fillRect(x - 28, y - 86, 56, 8);
+      for (const dx of [-25, 25]) {
+        const post = x + dx;
+        this.gfx.fillStyle(0x17141f).fillRect(post - 5, y - 85, 10, 85);
+        this.gfx.fillStyle(0x625251).fillRect(post - 3, y - 80, 3, 80);
+        this.gfx.fillStyle(0xb39065).fillTriangle(post-5, y-85, post+5, y-85, post, y-96);
+        for (const h of [3, 9, 70, 80]) {
+          this.gfx.fillStyle(0x5c3e31).fillRect(post - 7, y - h, 14, 5);
+          this.gfx.fillStyle(0xc8a163).fillRect(post - 7, y - h, 14, 1);
+        }
+      }
+      this.gfx.fillStyle(0x301f22).fillRect(x - 32, y - 86, 64, 8);
+      this.gfx.fillStyle(0xad784c).fillRect(x - 32, y - 86, 64, 2);
       const sway = ready ? Math.sin(this.pulseTime * 2.4) * 2.5 : Math.sin(this.pulseTime * 22) * 8;
-      this.topGfx.fillStyle(flash ? 0xffffff : ready ? 0xd9a742 : 0x6e5b44, 0.98);
-      this.topGfx.fillRoundedRect(x - 14 + sway, y - 74, 28, 32, 8);
-      this.topGfx.fillRect(x - 19 + sway, y - 46, 38, 9);
-      this.topGfx.fillStyle(0xffe88c, 0.9);
-      this.topGfx.fillCircle(x + sway, y - 34, 5);
+      const cx = x + sway;
+      const bronze = flash ? 0xffffff : ready ? 0xc38434 : 0x715542;
+      const shine = ready ? 0xffdf87 : 0x967f65;
+      const bell = this.topGfx;
+      bell.fillStyle(0x482b27).fillRect(cx-3,y-78,6,46).fillCircle(cx,y-32,6);
+      bell.fillStyle(bronze).fillCircle(cx,y-32,4).fillRoundedRect(cx-13,y-74,26,32,11);
+      bell.fillTriangle(cx-19,y-40,cx+19,y-40,cx,y-71);
+      bell.fillStyle(0x573427).fillRect(cx+6,y-69,5,25).fillEllipse(cx,y-39,40,7);
+      bell.fillStyle(shine).fillRoundedRect(cx-9,y-70,4,21,2).fillRect(cx-13,y-62,26,2);
+      bell.fillRect(cx-16,y-48,32,2).fillRect(cx-20,y-42,40,3);
+      bell.fillTriangle(cx-4,y-55,cx+4,y-55,cx,y-50).fillTriangle(cx-4,y-55,cx+4,y-55,cx,y-60);
       if (ready) {
         this.topGfx.lineStyle(2, 0xffe47a, 0.55 * pulse);
         this.topGfx.strokeCircle(x, y - 54, 26 + pulse * 6);

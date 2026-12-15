@@ -234,10 +234,6 @@ export class OpeningCinematic {
     window.addEventListener('keydown', this.boundKeyDown, true);
     window.addEventListener('resize', this.boundResize);
 
-    // Hide arcade footer while cinematic plays so framing is clean
-    const footer = document.getElementById('arcade-footer');
-    if (footer) footer.style.opacity = '0';
-
     this.startPerfMs = performance.now();
     this.lastPerfMs = this.startPerfMs;
     this.loop(this.startPerfMs);
@@ -1591,8 +1587,5 @@ export class OpeningCinematic {
       this.rootEl.remove();
       this.rootEl = null;
     }
-
-    const footer = document.getElementById('arcade-footer');
-    if (footer) footer.style.opacity = '1';
   }
 }

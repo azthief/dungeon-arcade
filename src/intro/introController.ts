@@ -119,9 +119,6 @@ class VideoOpeningPlayer implements DisposableIntro {
     this.progressBarEl = root.querySelector('.intro-progress-bar');
     this.audioBtnEl = root.querySelector('.intro-audio-btn');
 
-    const footer = document.getElementById('arcade-footer');
-    if (footer) footer.style.opacity = '0';
-
     const video = this.videoEl;
     if (!video) {
       this.triggerFallback();
@@ -409,9 +406,6 @@ class VideoOpeningPlayer implements DisposableIntro {
       this.rootEl.remove();
       this.rootEl = null;
     }
-
-    const footer = document.getElementById('arcade-footer');
-    if (footer) footer.style.opacity = '1';
   }
 }
 

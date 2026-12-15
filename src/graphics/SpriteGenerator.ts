@@ -2147,10 +2147,29 @@ function generatePropsAndPickups(scene: Phaser.Scene): void {
   // Urn (2 frames: 28x32 virtual @ 2x)
   const urn = new PixelCanvas(56, 32, 2);
   // Frame 0: gothic cathedral urn
-  urn.outlinedRect(9, 10, 10, 16, '#6e6575', '#140c14');
-  urn.outlinedRect(7, 13, 14, 10, '#857b8f', '#140c14');
-  urn.outlinedRect(10, 7, 8, 3, '#a49aad', '#140c14');
-  urn.rect(8, 16, 12, 2, '#b3344b');
+  const pot = urn.ctx;
+  const jade = pot.createLinearGradient(10, 0, 46, 0);
+  jade.addColorStop(0, '#23202e');
+  jade.addColorStop(0.28, '#9bb6c7');
+  jade.addColorStop(0.56, '#4a586f');
+  jade.addColorStop(0.85, '#222639');
+  jade.addColorStop(1, '#646373');
+  pot.strokeStyle = '#100b16';
+  pot.lineWidth = 2;
+  pot.fillStyle = jade;
+  const profile = new Path2D('M18 13H38L35 23C55 35 39 49 37 54H19C17 49 1 35 21 23Z');
+  pot.fill(profile);
+  pot.stroke(profile);
+  for (const [y, w] of [[13,23],[21,17],[33,33],[39,31],[53,22]]) {
+    pot.fillStyle = '#80512e';
+    pot.fillRect(28-w/2,y,w,3);
+    pot.fillStyle = '#e1b673';
+    pot.fillRect(28-w/2,y,w,1);
+  }
+  pot.fillStyle = '#ad213d';
+  pot.fill(new Path2D('M28 29L34 36L28 44L22 36Z'));
+  pot.fillStyle = '#ffd487';
+  pot.fill(new Path2D('M28 32L31 36L28 40L25 36Z'));
   // Frame 1: broken pottery shards
   urn.rect(34, 23, 6, 3, '#6e6575');
   urn.rect(42, 24, 7, 3, '#857b8f');
@@ -2858,20 +2877,55 @@ function generateCathedralBackgrounds(scene: Phaser.Scene): void {
     seed: 101,
     decorate: (fl) => {
       // Weathered royal crimson cathedral runner with worn golden trim
-      fl.fillStyle = 'rgba(104, 20, 32, 0.56)';
-      fl.fillRect(0, 68, 640, 56);
-      fl.fillStyle = 'rgba(204, 152, 72, 0.46)';
-      fl.fillRect(0, 72, 640, 3);
-      fl.fillRect(0, 119, 640, 3);
-      fl.fillStyle = 'rgba(232, 182, 96, 0.28)';
-      for (let x = 24; x < 640; x += 64) {
+      const velvet = fl.createLinearGradient(0, 65, 0, 126);
+      velvet.addColorStop(0, '#290d19');
+      velvet.addColorStop(0.14, '#521126');
+      velvet.addColorStop(0.5, '#771b30');
+      velvet.addColorStop(0.88, '#4e0f21');
+      velvet.addColorStop(1, '#260812');
+      fl.fillStyle = velvet;
+      fl.fillRect(0, 65, 640, 61);
+      fl.strokeStyle = '#b17a46';
+      fl.lineWidth = 1;
+      for (const edge of [69, 116]) {
+        fl.fillStyle = '#b78952';
+        fl.fillRect(0, edge, 640, 1);
+        fl.fillRect(0, edge+6, 640, 1);
         fl.beginPath();
-        fl.moveTo(x + 8, 88);
-        fl.lineTo(x + 16, 96);
-        fl.lineTo(x + 8, 104);
-        fl.lineTo(x, 96);
+        for (let x=0; x<640; x+=10) {
+          fl.moveTo(x,edge+3);
+          fl.lineTo(x+5,edge+1);
+          fl.lineTo(x+10,edge+3);
+          fl.lineTo(x+5,edge+6);
+          fl.closePath();
+        }
+        fl.stroke();
+      }
+      // Woven solar rosettes and linked lozenges.
+      for (let x=40; x<640; x+=80) {
+        fl.save();
+        fl.translate(x,96);
+        fl.scale(1,0.69);
+        fl.strokeStyle = '#a95039';
+        fl.beginPath();
+        fl.moveTo(-40,0);
+        fl.lineTo(0,-25);
+        fl.lineTo(40,0);
+        fl.lineTo(0,25);
         fl.closePath();
-        fl.fill();
+        fl.stroke();
+        fl.strokeStyle = '#c2864d';
+        for (let i=0; i<8; i++) {
+          fl.rotate(Math.PI/4);
+          fl.beginPath();
+          fl.moveTo(0,4);
+          fl.lineTo(-4,10);
+          fl.lineTo(0,17);
+          fl.lineTo(4,10);
+          fl.closePath();
+          fl.stroke();
+        }
+        fl.restore();
       }
       // Subtle torch-warmth sheen pools along upper flagstones
       for (let x = 80; x < 640; x += 160) {
@@ -3001,6 +3055,24 @@ function createPerspectiveStageFloor(spec: PerspectiveFloorSpec): HTMLCanvasElem
 
   // Stage-specific central walkway detail (carpet, runes, lava grates, wet cobble sheen)
   spec.decorate?.(fl);
+
+  // Bake streaks and pits into the scrolling tile once. Wrapped coordinates
+  // keep the mineral grain continuous on both sides of the repeat.
+  for (let i = 0; i < 7000; i++) {
+    const x = Math.floor(hash(i * 3) * W);
+    const y = 15 + Math.floor(hash(i * 3 + 1) * 163);
+    const k = hash(i * 3 + 2);
+    const w = 1 + Math.floor(k ** 6 * 12);
+    fl.fillStyle = i % 3 === 0 ? 'rgba(232,201,170,0.06)' : 'rgba(7,5,14,0.13)';
+    fl.fillRect(x, y, w, 1);
+    if (x + w > W) fl.fillRect(x-W, y, w, 1);
+  }
+  const sheen = fl.createLinearGradient(0, 0, W, 0);
+  for (let n = 0; n <= 16; n++) {
+    sheen.addColorStop(n / 16, n%4 === 1 ? 'rgba(160,193,241,0.12)' : 'rgba(14,10,24,0.24)');
+  }
+  fl.fillStyle = sheen;
+  fl.fillRect(0, 14, W, 164);
 
   // Upper wall-floor baseboard molding (y = 0..15)
   fl.fillStyle = spec.curbTop;

@@ -142,8 +142,8 @@ export function createGothicPortraitFrame(
         portrait.setAlpha(1);
         portrait.setDisplaySize(size + 2, size + 2);
       } else {
-        portrait.setTint(0x7d758c);
-        portrait.setAlpha(0.86);
+        portrait.setTint(0xb6afc3);
+        portrait.setAlpha(0.94);
         portrait.setDisplaySize(size, size);
       }
     } else if (fallbackSprite) {

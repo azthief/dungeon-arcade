@@ -1,3 +1,4 @@
+import { drawStrikeCue } from '../graphics/StrikeCue';
 import Phaser from 'phaser';
 import { RegularEnemyType, RingItemId } from '../types/game';
 import { Fighter } from './Fighter';
@@ -511,28 +512,7 @@ export class Enemy extends Fighter {
       if (this.stateTimer <= 0) {
         this.sprite.clearTint();
         this.state = 'attack';
-        this.stateTimer =
-          this.enemyType === 'cultist'
-            ? 300
-            : this.enemyType === 'crimson_knight'
-              ? 360
-              : this.enemyType === 'hellhound'
-                ? this.attackVariant === 'ranged'
-                  ? 280
-                  : 330
-                : this.enemyType === 'blood_bat'
-                  ? this.attackVariant === 'sonic'
-                    ? 340
-                    : 420
-                  : this.enemyType === 'magma_spider'
-                    ? this.attackVariant === 'melee'
-                      ? 340
-                      : 300
-                    : this.attackVariant === 'combo2'
-                      ? 350
-                      : this.enemyType === 'ghoul'
-                        ? 250
-                        : 250;
+        this.stateTimer = this.attackDurationMs();
         this.attackFired = false;
         this.secondHitFired = false;
         this.diveTargetY = player.groundY;
@@ -636,7 +616,7 @@ export class Enemy extends Fighter {
           const p = Phaser.Math.Clamp(1 - this.stateTimer / 340, 0, 1);
           this.telegraphGfx.lineStyle(3.5, 0xff4278, 0.9 * (1 - p));
           this.telegraphGfx.strokeEllipse(this.x, this.groundY, 50 + p * 125, 22 + p * 54);
-          if (!this.attackFired && p >= 0.45) {
+          if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
             this.attackFired = true;
             soundEngine.playTrapTrigger();
             if (Math.abs(player.x - this.x) <= 84 && Math.abs(player.groundY - this.groundY) <= 40) {
@@ -652,7 +632,7 @@ export class Enemy extends Fighter {
           this.vx *= Math.pow(0.45, dtSec);
           this.vy *= Math.pow(0.15, dtSec);
 
-          if (!this.attackFired && progress >= 0.35 && progress <= 0.72) {
+          if (!this.attackFired && this.stateTimer <= this.contactThresholdMs() && progress <= 0.72) {
             if (Math.abs(player.x - this.x) <= 68 && Math.abs(player.groundY - this.groundY) <= 34 && player.z < 58) {
               this.attackFired = true;
               this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 175, 0);
@@ -671,7 +651,7 @@ export class Enemy extends Fighter {
           // Maintain fierce forward pounce momentum across lunge
           this.vx *= Math.pow(0.24, dtSec);
           this.vy = 0;
-          if (!this.attackFired && this.stateTimer <= 250 && this.stateTimer >= 60) {
+          if (!this.attackFired && this.stateTimer <= this.contactThresholdMs() && this.stateTimer >= 60) {
             if (Math.abs(player.x - this.x) <= 74 && Math.abs(player.groundY - this.groundY) <= 34 && player.z < 50) {
               this.attackFired = true;
               this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 210, 125);
@@ -694,7 +674,7 @@ export class Enemy extends Fighter {
           }
         } else {
           // Rapid 2-hit fang multi-bite at close range!
-          if (!this.attackFired && this.stateTimer <= 240) {
+          if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
             this.attackFired = true;
             if (Math.abs(player.x - this.x) <= 78 && Math.abs(player.groundY - this.groundY) <= 32 && player.z < 44) {
               this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.7), 85, 0);
@@ -715,7 +695,7 @@ export class Enemy extends Fighter {
         this.vy = 0;
         if (this.attackVariant === 'combo2') {
           // 2-Hit Combo Slash (Skeleton, Ghoul, Wraith)!
-          if (!this.attackFired && this.stateTimer <= 250) {
+          if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
             this.attackFired = true;
             if (Math.abs(player.x - this.x) <= this.preferredRangeX + 24 && Math.abs(player.groundY - this.groundY) <= 32 && player.z < 48) {
               this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.72), 95, 0);
@@ -731,7 +711,7 @@ export class Enemy extends Fighter {
               this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.92), 185, 110);
             }
           }
-        } else if (!this.attackFired && this.stateTimer <= 170) {
+        } else if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
           this.attackFired = true;
           if (this.enemyType === 'cultist') {
             if (this.attackVariant === 'curse' && this.callbacks.onEnemyCastCurse) {
@@ -1024,6 +1004,33 @@ export class Enemy extends Fighter {
     this.syncHpBar();
   }
 
+  private attackDurationMs(): number {
+    switch (this.enemyType) {
+      case 'cultist': return 300;
+      case 'crimson_knight': return 360;
+      case 'hellhound': return this.attackVariant === 'ranged' ? 280 : 330;
+      case 'blood_bat': return this.attackVariant === 'sonic' ? 340 : 420;
+      case 'magma_spider': return this.attackVariant === 'melee' ? 340 : 300;
+      default: return this.attackVariant === 'combo2' ? 350 : 250;
+    }
+  }
+
+  // The AI counts down. Keep damage timing and the guard cue on the same clock.
+  private contactThresholdMs(): number {
+    if (this.enemyType === 'magma_spider') return 240;
+    if (this.enemyType === 'hellhound' || this.attackVariant === 'combo2') return 250;
+    if (this.enemyType === 'blood_bat') return this.attackVariant === 'sonic' ? 187 : 273;
+    return 170;
+  }
+
+  public getStrikeCueMs(): number | undefined {
+    if (!this.alive || this.stunTimer > 0 || this.knockdownTimer > 0 || this.hurtTimer > 0 ||
+        this.enemyType === 'cultist' || this.attackVariant === 'ranged') return;
+    if (this.state === 'windup') return this.stateTimer + this.attackDurationMs() - this.contactThresholdMs();
+    if (this.state !== 'attack' || this.attackFired) return;
+    return Math.max(0, this.stateTimer - this.contactThresholdMs());
+  }
+
   public syncHpBar(): void {
     if (!this.hpBarBg.active) return;
     const hpRatio = Phaser.Math.Clamp(this.hp / Math.max(1, this.maxHp), 0, 1);
@@ -1044,6 +1051,8 @@ export class Enemy extends Fighter {
               : 84;
     const barY = Math.round(this.groundY - this.z - yOff);
 
+    const strike = this.getStrikeCueMs();
+    if (strike !== undefined) drawStrikeCue(this.stunGfx, barX, barY, strike);
     this.hpBarBg.setPosition(barX, barY);
     this.hpBarTrail
       .setPosition(barLeftX, barY)

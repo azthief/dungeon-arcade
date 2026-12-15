@@ -1,3 +1,4 @@
+import { drawStrikeCue } from '../graphics/StrikeCue';
 import { showImpact } from '../graphics/Impact';
 import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
@@ -66,6 +67,7 @@ interface GuestPlayerPuppet {
 }
 
 interface GuestEnemyPuppet {
+  strikeMs?: number;
   id: number;
   sprite: Phaser.GameObjects.Sprite;
   shadow: Phaser.GameObjects.Image;
@@ -166,6 +168,7 @@ const PROJ_TEX_MAP: Record<ProjectileKind, string> = {
 };
 
 export interface GuestEventReplayHooks {
+  onEclipse: (event: Extract<NetVfxEvent, { t: 'eclipse' }>) => void;
   onVoice: (event: Extract<NetVfxEvent, { t: 'voice' }>) => void;
   onFloatingText: (x: number, y: number, text: string, color: string, size?: string) => void;
   onHitSparks: (x: number, y: number, color: number, count: number) => void;
@@ -201,6 +204,7 @@ export interface GuestEventReplayHooks {
 export class GuestWorldRenderer {
   private scene: Phaser.Scene;
   private hooks: GuestEventReplayHooks;
+  private strikeCues: Phaser.GameObjects.Graphics;
 
   private players = new Map<number, GuestPlayerPuppet>();
   private enemies = new Map<number, GuestEnemyPuppet>();
@@ -215,6 +219,7 @@ export class GuestWorldRenderer {
   constructor(scene: Phaser.Scene, hooks: GuestEventReplayHooks) {
     this.scene = scene;
     this.hooks = hooks;
+    this.strikeCues = scene.add.graphics().setDepth(3050);
   }
 
   public applySnapshot(snap: WorldSnapshot, mySlot: number): void {
@@ -540,6 +545,7 @@ export class GuestWorldRenderer {
         .setDepth(p.groundY + 22);
     }
 
+    this.strikeCues.clear();
     for (const e of this.enemies.values()) {
       const prevX = e.x;
       const prevY = e.groundY;
@@ -621,6 +627,10 @@ export class GuestWorldRenderer {
 
       const bx = Math.round(e.x);
       const by = Math.round(e.groundY - e.z - Math.max(58, Math.round(e.displayHeight * 0.84) + 10));
+      if (e.strikeMs !== undefined) {
+        drawStrikeCue(this.strikeCues, bx, by, e.strikeMs);
+        e.strikeMs = Math.max(0, e.strikeMs - dtMs);
+      }
       e.hpBg.setPosition(bx, by).setDepth(e.groundY + 30);
       e.hpTrail.setPosition(bx - e.barFillW / 2, by).setDepth(e.groundY + 31);
       e.hpFill.setPosition(bx - e.barFillW / 2, by).setDepth(e.groundY + 32);
@@ -934,6 +944,7 @@ export class GuestWorldRenderer {
       puppet.targetGroundY = es.groundY;
       puppet.targetZ = es.z;
       puppet.facing = es.facing;
+      puppet.strikeMs = es.strikeMs;
       puppet.knockdown = es.knockdown;
       puppet.animSuffix = es.animState ?? this.extractAnimSuffix(es.animKey);
       const nextEnemyMotion = this.resolveMotionAction(puppet.animSuffix, es.motion);
@@ -1229,6 +1240,9 @@ export class GuestWorldRenderer {
       case 'voice':
         this.hooks.onVoice(ev);
         break;
+      case 'eclipse':
+        this.hooks.onEclipse(ev);
+        break;
       case 'impact':
         showImpact(this.scene, ev.hit);
         soundEngine.playImpact(ev.hit.kind);
@@ -1320,6 +1334,7 @@ export class GuestWorldRenderer {
   }
 
   public destroy(): void {
+    this.strikeCues.destroy();
     for (const p of this.players.values()) {
       p.sprite.destroy();
       p.shadow.destroy();

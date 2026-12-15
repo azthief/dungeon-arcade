@@ -51,6 +51,7 @@ export interface GuestInputPacket {
   jumpPressed: boolean;
   guardPressed: boolean;
   specialPressed: boolean;
+  eclipseAction: import('../systems/EclipseGauge').EclipseAction | null;
   specialCommandDir: -1 | 0 | 1;
   stunStrikeDir: -1 | 0 | 1;
   risingLauncherPressed: boolean;
@@ -102,6 +103,8 @@ export interface NetPlayerState {
   kdProg?: number;
   kdBounced?: boolean;
   specialRatio: number;
+  eclipsePoints: number;
+  eclipseMs: number;
   holyEmpowered: boolean;
   bloodRageRatio: number;
   whirlwinding: boolean;
@@ -118,6 +121,7 @@ export interface NetPlayerState {
 }
 
 export interface NetEnemyState {
+  strikeMs?: number;
   id: number;
   type: RegularEnemyType;
   x: number;
@@ -209,6 +213,7 @@ export interface NetStrikeState {
 
 export type NetVfxEvent =
   | { t: 'voice'; slot: number; classId: ClassId; cue: import('../audio/HeroVoices').VoiceCue }
+  | import('../graphics/EclipseFx').EclipseEffect
   | { t: 'impact'; hit: import('../graphics/Impact').Impact }
   | { t: 'float'; x: number; y: number; text: string; color: string; size?: string }
   | { t: 'sparks'; x: number; y: number; color: number; count: number }

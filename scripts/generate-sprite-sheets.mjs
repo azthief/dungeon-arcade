@@ -103,7 +103,7 @@ async function main() {
 
   const debugPort = 9300 + Math.floor(Math.random() * 400);
   const userDataDir = `/tmp/dungeon-arcade-spritegen-${debugPort}`;
-  fs.rmSync(userDataDir, { recursive: true, force: true });
+  fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5 });
 
   const chrome = spawn(
     chromeBin,
@@ -181,9 +181,13 @@ async function main() {
     console.log(`[spritegen] Done! Generated ${payload.sheets.length} sprite sheets.`);
   } finally {
     if (cdp) cdp.close();
-    chrome.kill('SIGKILL');
+    if (chrome.exitCode === null && chrome.signalCode === null) {
+      const stopped = new Promise(resolve => chrome.once('exit', resolve));
+      chrome.kill('SIGKILL');
+      await stopped;
+    }
     server.close();
-    fs.rmSync(userDataDir, { recursive: true, force: true });
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 

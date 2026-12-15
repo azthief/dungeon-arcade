@@ -1,3 +1,4 @@
+import type { EclipseAction } from './EclipseGauge';
 import Phaser from 'phaser';
 
 export type NumpadDir = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
@@ -21,6 +22,7 @@ export interface InputSnapshot {
   guardHeld: boolean;
   guardPressed: boolean;
   specialPressed: boolean;
+  eclipseAction: EclipseAction | null;
   specialCommandDir: -1 | 0 | 1;
   stunStrikeDir: -1 | 0 | 1;
   risingLauncherPressed: boolean;
@@ -40,7 +42,7 @@ export interface InputSnapshot {
 }
 
 type CombatPresses = Pick<InputSnapshot,
-  'attackPressed' | 'jumpPressed' | 'guardPressed' | 'specialPressed' | 'specialCommandDir' |
+  'attackPressed' | 'jumpPressed' | 'guardPressed' | 'eclipseAction' | 'specialPressed' | 'specialCommandDir' |
   'stunStrikeDir' | 'risingLauncherPressed' | 'megaCrashPressed' | 'dashTriggerDir' |
   'slideTriggerDir' | 'slideShortcutPressed'>;
 
@@ -50,6 +52,8 @@ export function mergeCombatPresses(target: CombatPresses, next: CombatPresses): 
   target.jumpPressed ||= next.jumpPressed;
   target.guardPressed ||= next.guardPressed;
   target.specialPressed ||= next.specialPressed;
+  // Capture the guard modifier at press time, even if released during hitstop.
+  target.eclipseAction = next.eclipseAction ?? target.eclipseAction;
   target.specialCommandDir = next.specialCommandDir || target.specialCommandDir;
   target.stunStrikeDir = next.stunStrikeDir || target.stunStrikeDir;
   target.risingLauncherPressed ||= next.risingLauncherPressed;
@@ -73,6 +77,7 @@ export function createEmptyInputSnapshot(nowMs = 0): InputSnapshot {
     guardHeld: false,
     guardPressed: false,
     specialPressed: false,
+    eclipseAction: null,
     specialCommandDir: 0,
     stunStrikeDir: 0,
     risingLauncherPressed: false,
@@ -136,6 +141,7 @@ export class InputManager {
         SPACE: Phaser.Input.Keyboard.KeyCodes.SPACE,
         L: Phaser.Input.Keyboard.KeyCodes.L,
         C: Phaser.Input.Keyboard.KeyCodes.C,
+        R: Phaser.Input.Keyboard.KeyCodes.R,
         U: Phaser.Input.Keyboard.KeyCodes.U,
         V: Phaser.Input.Keyboard.KeyCodes.V,
         I: Phaser.Input.Keyboard.KeyCodes.I,
@@ -485,6 +491,7 @@ export class InputManager {
       guardHeld,
       guardPressed,
       specialPressed,
+      eclipseAction: this.justDown('R') || pad.btnJustDown[11] ? (guardHeld ? 'release' : 'step') : null,
       specialCommandDir,
       stunStrikeDir,
       risingLauncherPressed,

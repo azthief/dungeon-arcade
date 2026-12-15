@@ -38,32 +38,10 @@
         justify-content: center;
       }
       #game-container canvas {
-        image-rendering: pixelated;
-        image-rendering: crisp-edges;
+        image-rendering: auto;
         box-shadow: 0 0 60px rgba(180, 22, 48, 0.35), 0 0 120px rgba(0, 0, 0, 0.9);
-        border: 2px solid #3c1b26;
+        outline: 1px solid #3c1b26;
       }
-      #arcade-footer {
-        position: fixed;
-        bottom: 8px;
-        left: 50%;
-        transform: translateX(-50%);
-        font-size: 11px;
-        letter-spacing: 0.04em;
-        color: rgba(232, 206, 178, 0.72);
-        background: rgba(10, 6, 12, 0.72);
-        border: 1px solid rgba(154, 48, 66, 0.35);
-        padding: 4px 12px;
-        border-radius: 999px;
-        pointer-events: none;
-        white-space: nowrap;
-        z-index: 20;
-        transition: opacity 0.35s ease;
-      }
-      #arcade-footer b {
-        color: #f6c478;
-      }
-
       /* ===== Three.js 3D Opening Cinematic Overlay (16:9 Arcade Frame) ===== */
       #intro-cinematic-layer {
         position: fixed;
@@ -495,16 +473,6 @@
   <body>
     <div id="game-shell">
       <div id="game-container"></div>
-      <div id="arcade-footer">
-        <b>이동</b> WASD/방향키(더블탭·Shift 대시) &nbsp;|&nbsp;
-        <b>공격</b> J/Z &nbsp;|&nbsp;
-        <b>점프</b> K/X/Space &nbsp;|&nbsp;
-        <b>특수기</b> U/V &nbsp;|&nbsp;
-        <b>가드</b> L/C &nbsp;|&nbsp;
-        <b>퀵슬롯</b> 1~5 &nbsp;|&nbsp;
-        <b>링</b> Tab/Q/E &nbsp;|&nbsp;
-        <b>도움말</b> H
-      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -24,8 +24,8 @@ const config: Phaser.Types.Core.GameConfig = {
   width: STAGE1_CONFIG.screenWidth,
   height: STAGE1_CONFIG.screenHeight,
   backgroundColor: '#09040c',
-  pixelArt: true,
-  antialias: false,
+  pixelArt: false,
+  antialias: true,
   roundPixels: true,
   scale: {
     mode: Phaser.Scale.FIT,

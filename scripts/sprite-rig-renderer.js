@@ -1770,6 +1770,9 @@
       // Visor eye slit & breather slots
       ctx.fillStyle = '#12080f';
       ctx.fillRect(3, -3.5, 7, 2.2);
+      ctx.fillStyle = '#84edff';
+      ctx.fillRect(5, -3, 4.5, 1.2);
+      ctx.fillStyle = '#12080f';
       for (let i = 0; i < 3; i++) ctx.fillRect(3 + i * 2.4, 1, 1.2, 4.5);
     } else if (headType === 'mercenary_head') {
       // Rugged bearded mercenary warrior face
@@ -1782,6 +1785,7 @@
         INK,
         2.0
       );
+      drawPoly(ctx, [[-10,-7], [9,-6], [9,-4], [-10,-3]], '#d52b38', INK, 0.8);
       // Full rugged beard
       drawPoly(ctx, [[-5, 2], [2, 3], [9.5, 2], [9, 8.5], [3, 11.5], [-4, 8]], '#321f16', INK, 1.9);
       // Fierce brow & eye
@@ -2192,7 +2196,101 @@
     }
   }
 
+  // Articulated plate edges. The long axis follows the joint, including on
+  // airborne strikes where the forearm swings above the shoulder.
+  function drawBracer(ctx, spec, start, end, radius) {
+    const s = spec.scale;
+    const dx = end.x - start.x, dy = end.y - start.y;
+    const length = Math.hypot(dx, dy) / s;
+    ctx.save();
+    ctx.translate(start.x, start.y);
+    ctx.rotate(Math.atan2(dy, dx) - Math.PI / 2);
+    ctx.scale(s, s);
+    const r = radius + 0.6;
+    const h = length - 2;
+    const metal = ctx.createLinearGradient(-r, 0, r, 0);
+    metal.addColorStop(0, spec.armorDark);
+    metal.addColorStop(0.44, spec.armorMid);
+    metal.addColorStop(0.64, spec.armorLight);
+    metal.addColorStop(1, spec.armorDark);
+    drawPoly(ctx, [[-r,1],[0,-2],[r,1],[r-1,h],[-r+1,h]], metal, INK, 1.4);
+    drawPoly(ctx, [[-r,1],[0,4],[r,1],[r,3],[0,6],[-r,3]], spec.trimColor, INK, 0.7);
+    drawPoly(ctx, [[-r+1,h-2],[r-1,h-2],[r,h],[-r,h]], spec.trimColor, INK, 0.9);
+    ctx.restore();
+  }
+
+  function drawMantle(ctx, id, sk, spec, pose) {
+    const s = spec.scale;
+    ctx.save();
+    ctx.translate(sk.head.x, sk.head.y);
+    ctx.scale(s, s);
+    ctx.rotate((pose.headPitch || 0) * DEG);
+    const drift = 4 * Math.sin(pose.capeWave || 0);
+    if (id === 'paladin' || id === 'crimson_knight') {
+      // Split horsehair crest resting on the ridge of the sallet.
+      const red = id === 'paladin';
+      drawPoly(ctx, [[3,-12],[-1,-19],[-10,-22],[-18,-20],[-25,-14+drift],[-33,-13+drift],
+        [-26,-8+drift],[-31,-4+drift],[-18,-7+drift],[-12,-13],[-7,-14],[-2,-10]],
+        red ? '#b11d39' : '#372942', INK, 1.8);
+      drawPoly(ctx, [[0,-17],[-9,-21],[-17,-19],[-24,-13+drift],[-16,-16],[-10,-18]],
+        red ? '#ff6553' : '#ac85ad', null);
+      drawPoly(ctx, [[-1,-15],[-10,-16],[-19,-9+drift],[-14,-10+drift],[-9,-13]],
+        red ? '#5d0d22' : '#160c24', null);
+    } else if (id === 'cleric') {
+      ctx.strokeStyle = '#ffe194';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(-2, -3, 16, 0.25, 6.1);
+      ctx.stroke();
+      for (let i=0;i<4;i++) {
+        drawPoly(ctx, [[-4,-19],[0,-25],[2,-19],[0,-16]], '#ffce6b', '#47223b', 0.9);
+        ctx.rotate(Math.PI/2);
+      }
+    } else if (id === 'witchhunter') {
+      drawPoly(ctx, [[-5,-8],[-9,-20],[-18,-25],[-27,-24+drift],[-21,-17],[-16,-16],[-18,-14]],
+        '#4878a0', INK, 1.3);
+      drawPoly(ctx, [[-5,-9],[-20,-21],[-14,-15]], '#acf4fb', null);
+    } else if (id === 'mercenary') {
+      drawPoly(ctx, [[-6,-6],[-16,-10],[-27,-4+drift],[-36,-7+drift],[-31,1+drift],
+        [-20,2+drift],[-15,-2],[-4,-1]], '#c8332f', INK, 1.4);
+      drawPoly(ctx, [[-9,-6],[-22,7-drift],[-19,9-drift],[-10,5],[-5,-2]], '#971425', INK, 1.4);
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(sk.pelvis.x, sk.pelvis.y);
+    ctx.scale(s, s);
+    const wind = 2 * Math.sin(pose.capeWave || 0);
+    // Hanging lames on the forward hip, pivoting at the belt.
+    ctx.rotate((pose.frontHip - 90) * DEG * 0.46);
+    for (let i=2; i>=0; i--) {
+      const y = i*3;
+      drawPoly(ctx, [[-10,1+y],[-2,1+y],[-4+wind,7+y],[-14+wind,5+y]],
+        i===1 ? spec.armorMid : spec.armorDark, INK, 1);
+      drawPoly(ctx, [[-14+wind,4+y],[-4+wind,6+y],[-4+wind,7+y],[-14+wind,5+y]], spec.trimColor, null);
+    }
+    ctx.restore();
+  }
+
+  function drawPauldron(ctx, sk, spec) {
+    ctx.save();
+    ctx.translate(sk.frontShJ.x, sk.frontShJ.y);
+    ctx.scale(spec.scale, spec.scale);
+    const metal = ctx.createLinearGradient(-10,-9,1,6);
+    metal.addColorStop(0, spec.armorLight);
+    metal.addColorStop(0.48, spec.armorMid);
+    metal.addColorStop(1, spec.armorDark);
+    drawPoly(ctx, [[-13,4],[-10,-5],[-4,-10],[4,-9],[9,-3],[7,4],[-1,9]],
+      metal, INK, 1.8);
+    drawPoly(ctx, [[-11,0],[-5,-8],[2,-8],[-4,-6]], '#fff3d6', null);
+    drawPoly(ctx, [[-13,2],[-1,5],[7,1],[7,4],[-1,9],[-13,5]], spec.trimColor, INK, 1.1);
+    drawPoly(ctx, [[-5,-2],[-1,-7],[3,-2],[-1,4]], spec.trimColor, INK, 1);
+    drawPoly(ctx, [[-3,-2],[-1,-5],[1,-2],[-1,1]], spec.clothColors[0], null);
+    ctx.restore();
+  }
+
   function renderHumanoidFrame(ctx, id, pose, frameW, frameH) {
+    const dressed = ['paladin', 'mercenary', 'witchhunter', 'cleric', 'crimson_knight'].includes(id);
     const spec = HUMANOID_SPECS[id];
     const s = spec.scale;
 
@@ -2334,6 +2432,7 @@
         drawEllipseShaded(ctx, sk.frontKneeJ.x + 1 * s, sk.frontKneeJ.y, 4.2 * s, 4.6 * s, 0, ['#eef4fa', spec.armorMid, spec.armorDark], 1.8);
       }
       drawTaperedLimb(ctx, sk.frontKneeJ.x, sk.frontKneeJ.y, sk.frontAnkleJ.x, sk.frontAnkleJ.y, spec.legR[1] * s, spec.legR[2] * s, frontLegColors, 2.4);
+      if (dressed) drawBracer(ctx, spec, sk.frontKneeJ, sk.frontAnkleJ, spec.legR[1]);
       drawBoot(ctx, sk.frontAnkleJ, pose.isSlide ? -30 : 0, s, frontLegColors);
     }
 
@@ -2473,6 +2572,7 @@
       1.5
     );
 
+    if (dressed) drawMantle(ctx, id, sk, spec, pose);
     // 10. Head / Helm / Hat / Crown
     drawHead(ctx, spec.headType, sk.head.x, sk.head.y, pose.headPitch || 0, s);
 
@@ -2502,6 +2602,10 @@
     }
     drawTaperedLimb(ctx, sk.frontElJ.x, sk.frontElJ.y, sk.frontHandJ.x, sk.frontHandJ.y, spec.armR[1] * s, spec.armR[2] * s, frontArmColors, 2.3);
 
+    if (dressed) {
+      drawPauldron(ctx, sk, spec);
+      drawBracer(ctx, spec, sk.frontElJ, sk.frontHandJ, spec.armR[1]);
+    }
     // Primary weapon in front hand
     if (spec.weapon === 'ghoul_claws') {
       drawGhoulClawHand(ctx, sk.frontHandJ, pose.frontElbow, s);

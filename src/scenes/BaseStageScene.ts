@@ -21,6 +21,8 @@ import {
   WaveDefinition,
   WeaponId,
 } from '../types/game';
+import { drawHudPlate, EclipseHud, UI_FONT } from '../systems/BattleHud';
+import { drawEclipseAura, EclipseEffect, showEclipse } from '../graphics/EclipseFx';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame } from '../graphics/PortraitUI';
 import { createEmptyInputSnapshot, InputManager, InputSnapshot, mergeCombatPresses } from '../systems/InputManager';
@@ -220,6 +222,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected crimsonTarget = 0.1;
 
   // HUD elements
+  private eclipseHud!: EclipseHud;
+  private eclipseAura!: Phaser.GameObjects.Graphics;
   protected readonly hudHpBarWidth = 180;
   protected readonly hudSpBarWidth = 242;
   protected hpBarFill!: Phaser.GameObjects.Rectangle;
@@ -381,6 +385,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.createPlayerCallbacks(() => localMemberRef)
     );
 
+    this.player.eclipse.restore(carry?.eclipsePoints);
     this.player.equipWeapon(this.equippedWeaponId);
     carry?.unlockedSkills?.forEach((sk) => this.player.unlockSkill(sk));
 
@@ -449,6 +454,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         }
         let remoteRef: PartyMemberState | undefined;
         const p = new Player(this, mCls, spawnX, spawnY, this.createPlayerCallbacks(() => remoteRef));
+        p.eclipse.restore(mCarry?.eclipsePoints);
         p.equipWeapon(mEquipped);
         mCarry?.unlockedSkills?.forEach((sk) => p.unlockSkill(sk));
         if (mCarry) {
@@ -486,6 +492,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.player.sprite.setVisible(false);
       this.player.shadow.setVisible(false);
       this.guestRenderer = new GuestWorldRenderer(this, {
+        onEclipse: event => this.showEclipseMove(event),
         onVoice: event => this.playHeroLine(event.slot, event.classId, event.cue),
         onFloatingText: (x, y, txt, col, sz) => this.spawnFloatingTextLocal(x, y, txt, col, sz),
         onHitSparks: (x, y, col, cnt) => this.spawnHitSparksLocal(x, y, col, cnt),
@@ -513,6 +520,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.DESTROY, () => this.cleanupCoopNetworking());
 
     // ==================== ARCADE HUD ====================
+    this.eclipseAura = this.add.graphics().setDepth(100).setBlendMode(Phaser.BlendModes.ADD);
     this.buildHud();
     this.onStageIntro();
   }
@@ -549,6 +557,24 @@ export abstract class BaseStageScene extends Phaser.Scene {
         soundEngine.playMagic();
         this.queueNetEvent({ t: 'sfx', name: 'magic' });
         this.spawnPlayerProjectile('holy_orb', x, gy, z, facing * 410, 0, dmg, true, 0, bonus, actorP);
+      },
+      onEclipse: (p, action, fromX, blocked) => {
+        if (blocked) {
+          if (blocked === 'cooldown') return;
+          const hint = blocked === 'wall' ? '반대 방향으로 돌파' : blocked === 'active' ? '이미 해방 중'
+            : action === 'release' ? '일식 3칸 필요' : '일식 1칸 필요';
+          this.spawnFloatingText(p.x, p.groundY - 106, hint, '#e2deff', '14px');
+          return;
+        }
+        const event: EclipseEffect = {
+          t: 'eclipse', action, classId: p.classDef.id, flipX: p.getFlipX(), fromX, x: p.x, y: p.groundY,
+        };
+        this.showEclipseMove(event);
+        this.queueNetEvent(event);
+        if (action === 'release') {
+          this.spawnFloatingText(p.x, p.groundY - 112, '일식 해방  +30%', '#ffe082', '18px');
+          this.drawGroundShockwaveEllipseVfx(p.x, p.groundY, 145, 52, 0xff693f, 440);
+        }
       },
       onClassSpecial: (p) => this.executeClassSpecial(p),
       onMegaCrash: (p, hpCost) => this.executeMegaCrash(p, hpCost),
@@ -706,6 +732,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     inp.jumpPressed = false;
     inp.guardPressed = false;
     inp.specialPressed = false;
+    inp.eclipseAction = null;
     inp.specialCommandDir = 0;
     inp.stunStrikeDir = 0;
     inp.risingLauncherPressed = false;
@@ -1342,13 +1369,18 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const cls = this.player.classDef;
     const def = this.stageDef;
 
-    // Top-left hero panel with JRPG portrait frame + equipped weapon readout
-    this.add
-      .rectangle(12, 10, 344, 98, 0x110714, 0.88)
-      .setOrigin(0, 0)
-      .setStrokeStyle(1.5, 0x8c4456)
-      .setScrollFactor(0)
-      .setDepth(6000);
+    const frame = this.add.graphics().setScrollFactor(0).setDepth(6000);
+    drawHudPlate(frame, 12, 10, 340, 96);
+    const centerHudX = width / 2 + 26;
+    drawHudPlate(frame, centerHudX - 146, 10, 292, 55);
+    this.eclipseHud = new EclipseHud(this, frame, centerHudX + 154);
+
+    const trim = this.add.graphics().setScrollFactor(0).setDepth(6004);
+    trim.fillStyle(0xffffff, 0.25).fillRect(95, 36, this.hudHpBarWidth, 3);
+    trim.fillStyle(0x16081a, 0.32).fillRect(95, 45, this.hudHpBarWidth, 3);
+    for (let i=1; i<10; i++) trim.fillRect(95+i*18, 36, 1, 12);
+    trim.fillStyle(0xffffff, 0.35).fillRect(95, 69, this.hudSpBarWidth, 2);
+    trim.fillStyle(0x140a22, 0.24).fillRect(95, 74, this.hudSpBarWidth, 2);
 
     const hudPortrait = createGothicPortraitFrame(this, {
       x: 51,
@@ -1364,8 +1396,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     hudPortrait.container.setScrollFactor(0).setDepth(6002);
 
     this.add
-      .text(94, 15, `${cls.nameKo} · ${cls.heroNameKo}`, {
-        fontSize: '13px',
+      .text(95, 15, `${cls.nameKo} · ${cls.heroNameKo}`, {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '13px',
         fontStyle: 'bold',
         color: cls.accentHex,
       })
@@ -1385,13 +1417,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(6002);
     this.hpBarFill = this.add
-      .rectangle(95, 36, this.hudHpBarWidth, 12, 0xe03448)
+      .rectangle(95, 36, this.hudHpBarWidth, 12, 0xe5364d)
       .setOrigin(0, 0)
       .setScrollFactor(0)
       .setDepth(6003);
     this.hpText = this.add
       .text(281, 34, `${this.player.hp}/${this.player.maxHp}`, {
-        fontSize: '11.5px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
         fontStyle: 'bold',
         color: '#ffe8d6',
       })
@@ -1400,7 +1432,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     // Special Gauge
     this.add
-      .text(94, 53, `특수기 [↓→+공격/U] ${cls.specialNameKo}`, { fontSize: '9.5px', color: '#cab7c2' })
+      .text(95, 51, `[U]  ${cls.specialNameKo}`, { fontFamily: UI_FONT, resolution: 2, fontSize: '11px', color: '#cab7c2' })
       .setScrollFactor(0)
       .setDepth(6001);
     this.add
@@ -1424,8 +1456,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setDepth(6002);
 
     this.weaponHudText = this.add
-      .text(114, 84, '', {
-        fontSize: '10.5px',
+      .text(114, 83, '', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
         fontStyle: 'bold',
         color: '#d8e4f0',
       })
@@ -1433,17 +1465,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setDepth(6002);
 
     // Top-center Score & Gold + Stage Label & Armed Ring Slot
-    const centerHudX = width / 2 + 24;
-    this.add
-      .rectangle(centerHudX, 10, 292, 56, 0x110714, 0.8)
-      .setOrigin(0.5, 0)
-      .setStrokeStyle(1.5, 0x5c3648)
-      .setScrollFactor(0)
-      .setDepth(6000);
-
     this.scoreText = this.add
       .text(centerHudX - 134, 15, `SCORE ${this.score.toLocaleString()}`, {
-        fontSize: '13px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '13px',
         fontStyle: 'bold',
         color: '#ffe399',
       })
@@ -1451,7 +1475,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setDepth(6001);
     this.goldText = this.add
       .text(centerHudX + 134, 22, `GOLD ${Math.round(this.displayedGold)}`, {
-        fontSize: '13px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '13px',
         fontStyle: 'bold',
         color: '#f4c85d',
       })
@@ -1459,13 +1483,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setScrollFactor(0)
       .setDepth(6001);
     this.armedItemText = this.add
-      .text(centerHudX, 35, '', { fontSize: '11px', color: '#bfe6ff' })
+      .text(centerHudX, 33, '', { fontFamily: UI_FONT, resolution: 2, fontSize: '11px', color: '#bfe6ff' })
       .setOrigin(0.5, 0)
       .setScrollFactor(0)
       .setDepth(6001);
     this.stageHudLabel = this.add
-      .text(centerHudX, 50, `${def.stageCode} · ${def.titleKo}`, {
-        fontSize: '9.5px',
+      .text(centerHudX, 48, `${def.stageCode} · ${def.titleKo}`, {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
         fontStyle: 'bold',
         color: def.bannerColor,
       })
@@ -1483,8 +1507,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (coopManager.isCoop()) {
       const roleTag = coopManager.isHost() ? 'HOST' : 'GUEST';
       this.coopRoomBadge = this.add
-        .text(width - 14, 78, `CO-OP [${coopManager.getRoomCode()}] · P${coopManager.mySlot + 1} ${roleTag}`, {
-          fontSize: '10.5px',
+        .text(width - 14, 78, `${coopManager.getRoomCode()} · P${coopManager.mySlot + 1} ${roleTag}`, {
+          fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
           fontStyle: 'bold',
           color: '#8cf2ff',
           backgroundColor: '#102030',
@@ -1494,6 +1518,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
         .setScrollFactor(0)
         .setDepth(6005);
 
+      this.coopRoomBadge.setScale(Math.min(1, 110 / this.coopRoomBadge.width));
+
       // Up to 3 teammate compact cards below top-left Hero Panel (y = 114..150, well clear of arena & footer)
       const cardW = 112;
       const cardH = 36;
@@ -1502,11 +1528,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const cx = 12 + i * (cardW + gap);
         const cy = 114;
         const bg = this.add.rectangle(0, 0, cardW, cardH, 0x120818, 0.88).setOrigin(0, 0).setStrokeStyle(1, 0x6b3d54);
-        const nameTxt = this.add.text(5, 3, '', { fontSize: '9.5px', fontStyle: 'bold', color: '#ffe8b8' });
-        const statusTxt = this.add.text(cardW - 5, 3, '', { fontSize: '8.5px', fontStyle: 'bold', color: '#7effa8' }).setOrigin(1, 0);
+        const nameTxt = this.add.text(5, 3, '', { fontFamily: UI_FONT, resolution: 2, fontSize: '11px', fontStyle: 'bold', color: '#ffe8b8' });
+        const statusTxt = this.add.text(cardW - 5, 3, '', { fontFamily: UI_FONT, resolution: 2, fontSize: '8.5px', fontStyle: 'bold', color: '#7effa8' }).setOrigin(1, 0);
         const hpBg = this.add.rectangle(5, 19, cardW - 10, 7, 0x2a1019).setOrigin(0, 0);
-        const hpFill = this.add.rectangle(5, 19, cardW - 10, 7, 0xe03448).setOrigin(0, 0);
-        const hpTxt = this.add.text(cardW - 5, 27, '', { fontSize: '8px', color: '#e6d4de' }).setOrigin(1, 0);
+        const hpFill = this.add.rectangle(5, 19, cardW - 10, 7, 0xe5364d).setOrigin(0, 0);
+        const hpTxt = this.add.text(cardW - 5, 27, '', { fontFamily: UI_FONT, resolution: 2, fontSize: '8px', color: '#e6d4de' }).setOrigin(1, 0);
         const container = this.add
           .container(cx, cy, [bg, nameTxt, statusTxt, hpBg, hpFill, hpTxt])
           .setScrollFactor(0)
@@ -1519,7 +1545,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     // Top-right Badges
     this.crtBadge = this.add
       .text(width - 14, 12, '', {
-        fontSize: '11px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
         color: '#f2c879',
         backgroundColor: '#160a14',
         padding: { x: 6, y: 3 },
@@ -1532,7 +1558,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     this.muteBadge = this.add
       .text(width - 14, 34, '', {
-        fontSize: '11px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
         color: '#d4b8c8',
         backgroundColor: '#160a14',
         padding: { x: 6, y: 3 },
@@ -1545,7 +1571,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     this.helpBadge = this.add
       .text(width - 14, 56, 'HELP [H]', {
-        fontSize: '11px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
         color: '#9ce6ff',
         backgroundColor: '#160a14',
         padding: { x: 6, y: 3 },
@@ -1558,24 +1584,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     this.refreshBadges();
 
-    const hintStun = getClassSkill(cls.id, 'stun_strike');
-    const hintLaunch = getClassSkill(cls.id, 'rising_launcher');
-    // Compact in-game action hint bar at very bottom (positioned above #arcade-footer)
-    this.add
-      .text(
-        width / 2,
-        height - 18,
-        `퀵슬롯: [1]단검 [2]성수 [3]물약 [4]마법 [5]무기  |  숨겨진 문: [↑/E]  |  ${hintStun.shortTagKo}/${hintLaunch.shortTagKo}  |  링: [Tab/Q/E]  |  [H]`,
-        {
-          fontSize: '9.5px',
-          color: '#e5cdb8',
-          backgroundColor: 'rgba(14, 7, 16, 0.78)',
-          padding: { x: 10, y: 2 },
-        }
-      )
-      .setOrigin(0.5)
-      .setScrollFactor(0)
-      .setDepth(6004);
+    this.add.rectangle(width/2, height-16, width, 32, 0x090913, 0.88).setScrollFactor(0).setDepth(6003);
+    this.add.text(width/2, height-16,
+      'WASD 이동    Shift 대시    J 공격    K 점프    L 가드    U 특수기    R 돌파    L + R 해방    1~5 퀵슬롯    Tab 링    H 도움말',
+      { fontFamily: UI_FONT, fontSize: '13px', fontStyle: 'bold', resolution: 2, color: '#ead9bb' }
+    ).setOrigin(0.5).setScrollFactor(0).setDepth(6004);
 
     // Pause / Controls Help Overlay (toggled by H)
     const peakHeightPx = Math.round((cls.stats.jumpVelocity * cls.stats.jumpVelocity) / (2 * cls.stats.gravity));
@@ -1587,7 +1600,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const helpBox = this.add.rectangle(width / 2, height / 2, 756, 474, 0x150a18, 0.96).setStrokeStyle(2, 0xc47c48);
     const helpTitle = this.add
       .text(width / 2, height / 2 - 212, '조작 가이드 & 직업 특화 전투 메커닉  (일시정지)', {
-        fontSize: '18px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '18px',
         fontStyle: 'bold',
         color: '#ffe49e',
       })
@@ -1605,18 +1618,23 @@ export abstract class BaseStageScene extends Phaser.Scene {
           `• 메가 크래시 (${cls.megaCrashNameKo}) : 공격 + 점프 동시 입력 (HP ${megaCost} 소모, 피격 중 탈출 가능)`,
           `• [상점 비급] ${stunSkill.nameKo} : ${stunSkill.commandKo}  —  ${stunSkill.helpDescKo}`,
           `• [상점 비급] ${launchSkill.nameKo} : ${launchSkill.commandKo}  —  ${launchSkill.helpDescKo}`,
+          '• 근접 공격 예고  ─  적 위의 느낌표가 금색으로 바뀔 때 적을 향해 [L / C]를 눌러 반격하세요.',
+          '• 일식 충전  ─  근접 공격이 명중하면 ¼칸, 강공격은 ½칸, 공격 직전 저스트 가드에 성공하면 1칸',
+          '• 섬광 돌파 [R / 패드 R3]  ─  1칸을 써서 지상에서 적을 관통하며 짧게 회피합니다.',
+          '• 일식 해방 [가드 + R / 패드 B + R3]  ─  3칸으로 특수기를 즉시 충전하고 6초 동안 공격력을 30% 높입니다.',
           '• 숫자 퀵슬롯 (즉시 사용) : [1] 단검  [2] 성수병  [3] 치유 물약  [4] 마법 스크롤  [5] 무기 순환 교체',
           '• 링 메뉴 & 주무기 교체 : [Tab/Q/E] → [←/→] 회전 → [J/Z/Enter] 사용·장착 / [Esc] 닫기 (협동 중 비정지)',
           '• 숨겨진 방 입장 : 벽면의 빛나는 고딕 비밀 문 앞에서 [↑] 또는 [E] (비전투 시)',
           '• 가드 / 저스트 반격 : L / C   |   CRT : F2   |   음소거 : M',
         ].join('\n'),
         {
-          fontSize: '10.6px',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
           color: '#f0dfd4',
           lineSpacing: 4,
         }
       )
       .setOrigin(0, 0);
+    helpBody.setScale(Math.min(1, 706 / helpBody.width));
     const heroJumpInfo = this.add
       .text(
         width / 2,
@@ -1626,7 +1644,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           `⚔ 특화 전투: ${cls.combatTraitKo}  (점프 ${peakHeightPx}px / ${airtimeSec}초)`,
         ].join('\n'),
         {
-          fontSize: '10.6px',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
           fontStyle: 'bold',
           color: cls.accentHex,
           align: 'center',
@@ -1634,9 +1652,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
         }
       )
       .setOrigin(0.5);
+    heroJumpInfo.setScale(Math.min(1, 706 / heroJumpInfo.width));
     const helpClose = this.add
       .text(width / 2, height / 2 + 206, '▶ [H] 또는 [Esc] 키로 전투 재개 ◀', {
-        fontSize: '12px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
         fontStyle: 'bold',
         color: '#ffe082',
       })
@@ -1651,7 +1670,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     // Combo Counter (right side)
     this.comboText = this.add
       .text(width - 26, 108, '', {
-        fontSize: '24px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '17px',
         fontStyle: 'bold',
         color: '#ffdf6b',
         stroke: '#360a14',
@@ -1663,10 +1682,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setVisible(false);
 
     // Arcade GO -> Banner
-    const goBg = this.add.rectangle(0, 0, 118, 42, 0x3b0b18, 0.9).setStrokeStyle(2.5, 0xffd559);
+    const goBg = this.add.graphics();
+    drawHudPlate(goBg, -48, -16, 96, 32);
     const goTxt = this.add
-      .text(0, 0, 'GO  ➔', {
-        fontSize: '24px',
+      .text(0, 0, '전진   ➜', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '17px',
         fontStyle: 'bold',
         color: '#ffe47a',
         stroke: '#1c050a',
@@ -1677,8 +1697,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.tweens.add({
       targets: this.goBanner,
       x: width - 72,
-      alpha: 0.45,
-      duration: 420,
+      alpha: 0.72,
+      duration: 620,
       yoyo: true,
       repeat: -1,
     });
@@ -1686,6 +1706,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     // Center Wave / Stage announcement banner
     this.waveBannerText = this.add
       .text(width / 2, 134, '', {
+        fontFamily: UI_FONT, resolution: 2,
         fontSize: '20px',
         fontStyle: 'bold',
         color: '#ffe29c',
@@ -1803,6 +1824,20 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected refreshHud(): void {
+    this.eclipseHud.sync(this.player.eclipse);
+    this.eclipseAura.clear();
+    const t = this.time.now / 1000;
+    if (this.guestRenderer && this.latestGuestSnapshot) {
+      for (const ps of this.latestGuestSnapshot.players) {
+        if (!ps.alive || !ps.eclipseMs) continue;
+        const pos = this.guestRenderer.getPlayerVisualPos(ps.slot) ?? ps;
+        drawEclipseAura(this.eclipseAura, pos.x, pos.groundY, t);
+      }
+    } else {
+      for (const { player } of this.partyMembers) {
+        if (player.alive && player.eclipse.activeMs > 0) drawEclipseAura(this.eclipseAura, player.x, player.groundY, t);
+      }
+    }
     const hpRatio = Phaser.Math.Clamp(this.player.hp / this.player.maxHp, 0, 1);
     this.hpBarFill.setDisplaySize(Math.round(this.hudHpBarWidth * hpRatio), 12);
     this.hpText.setText(`${this.player.hp}/${this.player.maxHp}`);
@@ -1834,6 +1869,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.player.isHolyEmpowered() ? '#ffe875' : wDef.rarityHex
     );
 
+    this.weaponHudText.setScale(Math.min(1, 225 / Math.max(1, this.weaponHudText.width)));
     this.scoreText.setText(`SCORE ${this.score.toLocaleString()}`);
     const shownGold = Math.round(this.displayedGold);
     this.goldText.setText(`GOLD ${shownGold}`);
@@ -2186,6 +2222,15 @@ export abstract class BaseStageScene extends Phaser.Scene {
         ease: 'Quad.easeOut',
         onComplete: () => puff.destroy(),
       });
+    }
+  }
+
+  private showEclipseMove(event: EclipseEffect): void {
+    showEclipse(this, event);
+    if (event.action !== 'step') return;
+    for (const t of [0, 0.33, 0.66]) {
+      this.spawnAfterimage(Phaser.Math.Linear(event.fromX, event.x, t), event.y, event.flipX,
+        'hero_' + event.classId, 18, 0x65ddff);
     }
   }
 
@@ -2781,6 +2826,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected handlePlayerMeleeHitbox(evt: PlayerHitboxEvent, actor?: PartyMemberState): void {
     let impact: Impact | undefined;
+    let cleanHit = false;
     const actorMember = actor ?? this.getLocalPartyMember();
     const actorPlayer = actorMember?.player ?? this.player;
     const actorClassId = actorMember?.classId ?? this.classId;
@@ -2815,6 +2861,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const target = actorClassId === 'paladin' ? this.handlePaladinFinisherPillar(actorPlayer)
         : actorClassId === 'mercenary' ? this.handleMercenaryEarthShatter(actorPlayer) : undefined;
       if (target) {
+        cleanHit = true;
         contact(target.x, target.groundY - target.z - 40, actorPlayer.classDef.accentColor, target.alive ? 'heavy' : 'finish');
       }
     }
@@ -2840,6 +2887,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const effectiveLaunchZ = evt.isAirAttack && enemy.z > 12 ? Math.max(evt.launchZ, 235) : evt.launchZ;
         const died = enemy.takeDamage(dmg, evt.facing, evt.knockbackX, effectiveLaunchZ, evt.stunMs ?? 0);
         if (enemy.hp === hpBefore) continue; // phased wraith
+        if (!guarded) cleanHit = true;
         const shownDmg = guarded ? hpBefore - enemy.hp : dmg;
         contact(enemy.x - 12 * evt.facing, enemy.groundY - enemy.z - sparkYOffset, guarded ? 0x9ce6ff : isCrit ? 0xff4da6 : baseSparkColor,
           guarded ? 'block' : died || isCrit ? 'finish' : kind);
@@ -2918,7 +2966,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
           const undeadMult = this.boss.isUndead ? actorPlayer.classDef.undeadBonus + wDef.undeadBonusAdd : 1.0;
           const dmg = Math.max(1, Math.round(evt.damage * undeadMult * critMult * partMult));
           const isFistPart = matchedTarget.partId === 'left_hand' || matchedTarget.partId === 'right_hand';
+          const before = this.boss.hp;
           const died = this.boss.takePartDamage(matchedTarget.partId, dmg, evt.facing, evt.knockbackX, evt.launchZ);
+          // Exposed Ignis fists have separate HP and leave the core's HP untouched.
+          if (isFistPart || this.boss.hp < before) cleanHit = true;
           contact(matchedTarget.x, matchedTarget.groundY - (evt.isLowSweep ? 20 : 58),
             isCrit || partMult > 1.2 ? 0xff4da6 : isFistPart ? 0xffbe55 : baseSparkColor,
             died || isCrit || partMult > 1.2 ? 'finish' : kind);
@@ -2989,6 +3040,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       }
     }
 
+    // A swing earns charge once, even when a finisher hits a whole group.
+    if (cleanHit && !evt.isEclipseStep) actorPlayer.eclipse.earn(kind === 'heavy' ? 'heavy' : 'light');
     if (impact) this.playMeleeImpact(impact);
   }
 
@@ -3000,13 +3053,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected handleParryCounter(player: Player, isJustGuard = true): void {
+    if (isJustGuard) player.eclipse.earn('parry');
     const isPaladin = player.classDef.id === 'paladin';
     const label = isPaladin
       ? isJustGuard
-        ? 'JUST AEGIS COUNTER! (+25% ATK)'
-        : 'AEGIS COUNTER! (+25% ATK)'
-      : 'JUST COUNTER!';
-    this.spawnFloatingText(player.x, player.groundY - 92, label, '#ffe875', isPaladin ? '16px' : '17px');
+        ? '저스트 가드!  ·  성화 +25%'
+        : '방패 반격  ·  성화 +25%'
+      : '저스트 가드!';
+    this.spawnFloatingText(player.x, player.groundY - 112, label, '#ffe875', isPaladin ? '16px' : '17px');
     this.spawnHitSparks(player.x + player.facing * 24, player.groundY - 42, 0xffe875, isJustGuard ? 16 : 10);
     this.hitstopMs = Math.max(this.hitstopMs, isJustGuard ? 75 : 42);
     this.cameras.main.shake(isJustGuard ? 130 : 80, isJustGuard ? 0.0065 : 0.004);
@@ -4253,6 +4307,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     return {
       classId: this.classId,
       hp: Math.max(1, recoveredHp),
+      eclipsePoints: this.player.eclipse.points,
       maxHp: this.player.maxHp,
       score: this.score,
       gold: this.gold,
@@ -4282,6 +4337,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         map[m.slot] = {
           classId: m.classId,
           hp: Math.max(1, recoveredHp),
+          eclipsePoints: m.player.eclipse.points,
           maxHp: m.player.maxHp,
           score: m.score,
           gold: m.gold,
@@ -4343,6 +4399,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   public returnFromSecretRoom(updated: CarryoverState, clearedDoorId: string): void {
     this.player.maxHp = Math.max(this.player.maxHp, updated.maxHp);
+    this.player.eclipse.restore(updated.eclipsePoints);
     this.player.hp = Phaser.Math.Clamp(updated.hp, 1, this.player.maxHp);
     this.player.trailHp = this.player.hp;
     this.player.alive = true;
@@ -4376,6 +4433,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const mc = coopManager.partyCarryovers[m.slot];
         if (mc) {
           m.player.maxHp = Math.max(m.player.maxHp, mc.maxHp);
+          m.player.eclipse.restore(mc.eclipsePoints);
           m.player.hp = Phaser.Math.Clamp(mc.hp, 1, m.player.maxHp);
           m.player.trailHp = m.player.hp;
           m.player.alive = true;
@@ -5624,6 +5682,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           if (visibleLights.length >= 4) break;
         }
       }
+      fx.stageScroll = Math.max(0, cam.scrollX) * 0.19 / cam.width;
       fx.setTorches(visibleLights);
     }
 
@@ -5694,6 +5753,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
         kdDir: m.player.knockdownDir,
         kdProg: Math.round(m.player.getKnockdownProgress() * 100) / 100,
         kdBounced: m.player.knockdownBounced,
+        eclipsePoints: m.player.eclipse.points,
+        eclipseMs: Math.round(m.player.eclipse.activeMs),
         specialRatio: Math.round(m.player.getSpecialReadyRatio() * 100) / 100,
         holyEmpowered: m.player.isHolyEmpowered(),
         bloodRageRatio: Math.round(m.player.getBloodRageBonusRatio() * 100) / 100,
@@ -5732,6 +5793,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       enemies: this.enemies.map((e) => ({
         id: this.getNetId(e),
         type: e.enemyType,
+        strikeMs: e.getStrikeCueMs(),
         x: Math.round(e.x * 10) / 10,
         groundY: Math.round(e.groundY * 10) / 10,
         z: Math.round(e.z * 10) / 10,
@@ -5900,6 +5962,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       jumpPressed: false,
       guardPressed: false,
       specialPressed: false,
+      eclipseAction: null,
       specialCommandDir: 0,
       stunStrikeDir: 0,
       risingLauncherPressed: false,
@@ -5932,6 +5995,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       pkt.jumpPressed ||
       pkt.guardPressed ||
       pkt.specialPressed ||
+      pkt.eclipseAction !== null ||
       pkt.specialCommandDir !== 0 ||
       pkt.stunStrikeDir !== 0 ||
       pkt.risingLauncherPressed ||
@@ -5979,6 +6043,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
             if (visibleLights.length >= 4) break;
           }
         }
+        fx.stageScroll = Math.max(0, cam.scrollX) * 0.19 / cam.width;
         fx.setTorches(visibleLights);
       }
     }
@@ -6044,6 +6109,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.player.knockdownDir = me.kdDir ?? (me.facing > 0 ? -1 : 1);
       this.player.knockdownBounced = Boolean(me.kdBounced);
       this.player.invulnTimer = me.invuln ? Math.max(this.player.invulnTimer, 100) : 0;
+      this.player.eclipse.restore(me.eclipsePoints, me.eclipseMs);
       this.player.specialCooldownTimer = Math.round((1 - me.specialRatio) * this.player.classDef.specialCooldownMs);
       this.score = me.score;
       this.gold = me.gold;

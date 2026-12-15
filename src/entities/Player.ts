@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { ClassDefinition, SkillId, WeaponId } from '../types/game';
 import { WEAPON_MAP, WeaponDefinition } from '../data/weapons';
 import { getClassSkill } from '../data/skills';
+import { EclipseGauge, EclipseAction, EclipseBlock } from '../systems/EclipseGauge';
 import { InputSnapshot } from '../systems/InputManager';
 import { drawKnockdownStars, Fighter } from './Fighter';
 import { soundEngine } from '../audio/SoundEngine';
@@ -19,6 +20,7 @@ export interface PlayerHitboxEvent {
   facing: 1 | -1;
   hitSet?: Set<object>;
   isComboFinisher?: boolean;
+  isEclipseStep?: boolean;
   isLowSweep?: boolean;
   isStunStrike?: boolean;
   isRisingLauncher?: boolean;
@@ -41,6 +43,7 @@ export interface PlayerCallbacks {
     vz?: number
   ) => void;
   onFireHolyOrb?: (x: number, groundY: number, z: number, facing: 1 | -1, damage: number) => void;
+  onEclipse: (player: Player, action: EclipseAction, fromX: number, blocked?: EclipseBlock) => void;
   onClassSpecial: (player: Player) => void;
   onMegaCrash: (player: Player, hpCost: number) => void;
   onMegaCrashLowHp: (player: Player) => void;
@@ -86,6 +89,7 @@ export class Player extends Fighter {
   private static readonly RECENT_HIT_WINDOW_MS = 2200;
 
   public readonly classDef: ClassDefinition;
+  public readonly eclipse = new EclipseGauge();
   public guarding = false;
   public guardStartTime = 0;
 
@@ -380,14 +384,14 @@ export class Player extends Fighter {
   }
 
   public getEffectiveAtk(): number {
-    const raw = this.classDef.stats.atk + this.getEquippedWeapon().atkBonus;
+    const raw = (this.classDef.stats.atk + this.getEquippedWeapon().atkBonus) * this.eclipse.attackMultiplier;
     if (this.classDef.id === 'paladin' && this.holyEmpowerTimer > 0) {
       return Math.round(raw * 1.25);
     }
     if (this.classDef.id === 'mercenary') {
       return Math.round(raw * (1 + this.getBloodRageBonusRatio()));
     }
-    return raw;
+    return Math.round(raw);
   }
 
   public getSpecialReadyRatio(): number {
@@ -403,6 +407,45 @@ export class Player extends Fighter {
     const before = this.hp;
     this.hp = Math.min(this.maxHp, this.hp + Math.round(amount));
     return this.hp - before;
+  }
+
+  private tryEclipse(action: EclipseAction, moveX: number, minX: number, maxX: number): boolean {
+    const fromX = this.x;
+    const dir = moveX === 0 ? this.facing : moveX < 0 ? -1 : 1;
+    const endX = Phaser.Math.Clamp(fromX + 184 * dir, minX, maxX);
+    const distance = Math.abs(endX - fromX);
+    const blocked = this.eclipse.spend(action, distance);
+    if (blocked) {
+      this.callbacks.onEclipse(this, action, fromX, blocked);
+      return false;
+    }
+
+    this.comboStep = 0;
+    this.comboQueued = false;
+    this.isDashAttack = this.isJumpAttack = false;
+    this.attackTimer = this.dashTimer = 0;
+    this.vx = this.vy = 0;
+    this.guarding = false;
+    if (action === 'release') {
+      this.specialCooldownTimer = 0;
+      this.startMagicPose(180);
+    } else {
+      this.facing = dir;
+      this.x = endX;
+      this.evadeInvulnTimer = 240;
+      this.magicCastTimer = 110;
+      this.playAnim('attack2', false);
+      this.setMotionAction('attack_thrust', 160);
+      // One swept hitbox for the entire path, independent of frame rate.
+      this.callbacks.onMeleeHitbox({
+        x: (fromX + endX) * 0.5, groundY: this.groundY, rangeX: distance * 0.5 + 16, rangeY: 33,
+        damage: Math.round(this.getEffectiveAtk() * 1.35), knockbackX: 145, launchZ: 105,
+        heavy: true, undeadBonus: this.classDef.undeadBonus + this.getEquippedWeapon().undeadBonusAdd,
+        facing: dir, weaponId: this.equippedWeaponId, isEclipseStep: true,
+      });
+    }
+    this.callbacks.onEclipse(this, action, fromX);
+    return true;
   }
 
   public startMagicPose(durationMs = 620): void {
@@ -564,6 +607,7 @@ export class Player extends Fighter {
     const dtMs = dtSec * 1000;
     const wasAirborne = this.z > 0;
     this.passiveAuraTime += dtSec;
+    this.eclipse.tick(dtMs);
 
     if (this.holyEmpowerTimer > 0) {
       this.holyEmpowerTimer = Math.max(0, this.holyEmpowerTimer - dtMs);
@@ -886,6 +930,15 @@ export class Player extends Fighter {
           this.backhopUsedThisAir = false;
         }
       }
+      return;
+    }
+
+    // Can cancel a normal attack into a step, but never bypass a hurt, cast,
+    // knockdown or movement lock. A rejected action leaves normal input intact.
+    if ((input.eclipseAction === 'step' || input.eclipseAction === 'release') &&
+        this.z === 0 && this.vz === 0 && !(this.attackTimer > 0 && (this.isStunStrike || this.isRisingLauncher)) &&
+        this.tryEclipse(input.eclipseAction, input.moveX, minX, maxX)) {
+      finalizePhysics();
       return;
     }
 

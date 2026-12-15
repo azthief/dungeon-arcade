@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { UI_FONT } from './BattleHud';
 import { RingItemId, WeaponId } from '../types/game';
 import { WEAPON_MAP } from '../data/weapons';
 import { applyIconToImage, getIconRenderScale } from '../assets/AssetManifest';
@@ -29,8 +30,7 @@ const QUICK_ITEMS: Array<{ keyNum: 1 | 2 | 3 | 4; itemId: RingItemId; shortKo: s
 
 /**
  * Arcade Number-Key Quickslot Bar (Keys 1-4: tools/consumables, Key 5: cycle weapon).
- * Positioned directly below the top-center Score/Gold HUD (y=70..108) so it NEVER
- * overlaps #arcade-footer or the bottom-center Boss HP bar.
+ * Positioned directly below the score panel.
  */
 export class QuickslotBarUI {
   private scene: Phaser.Scene;
@@ -51,14 +51,14 @@ export class QuickslotBarUI {
     QUICK_ITEMS.forEach((def, idx) => {
       const sx = startX + idx * (slotW + gap);
       const bg = scene.add
-        .rectangle(sx, cy, slotW, slotH, 0x130819, 0.9)
+        .rectangle(sx, cy, slotW, slotH, 0x0b0d19, 0.9)
         .setStrokeStyle(1.5, 0x704156)
         .setInteractive({ useHandCursor: true })
         .on('pointerdown', () => callbacks.onQuickItem(def.itemId));
 
       const keyBadge = scene.add
         .text(sx - slotW / 2 + 4, cy - slotH / 2 + 2, `${def.keyNum}`, {
-          fontSize: '9.5px',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
           fontStyle: 'bold',
           color: '#ffe066',
           backgroundColor: '#2c1122',
@@ -71,18 +71,18 @@ export class QuickslotBarUI {
 
       const label = scene.add
         .text(sx - slotW / 2 + 4, cy + slotH / 2 - 2, def.shortKo, {
-          fontSize: '8.5px',
-          color: '#d8c2ce',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '10px',
+          color: '#e9dcce',
         })
         .setOrigin(0, 1);
 
       const countTxt = scene.add
         .text(sx + slotW / 2 - 3, cy + slotH / 2 - 2, '0', {
-          fontSize: '10px',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '10px',
           fontStyle: 'bold',
           color: '#ffe8a8',
           stroke: '#0d050f',
-          strokeThickness: 3,
+          strokeThickness: 1,
         })
         .setOrigin(1, 1);
 
@@ -109,7 +109,7 @@ export class QuickslotBarUI {
 
     const wKey = scene.add
       .text(wx - slotW / 2 + 4, cy - slotH / 2 + 2, '5', {
-        fontSize: '9.5px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
         fontStyle: 'bold',
         color: '#9ceeff',
         backgroundColor: '#1b1433',
@@ -121,17 +121,17 @@ export class QuickslotBarUI {
     const wIcon = scene.add.image(wx + 1, cy - 3, resolvedWIcon.key).setScale(resolvedWIcon.scale);
     const wLabel = scene.add
       .text(wx - slotW / 2 + 4, cy + slotH / 2 - 2, '무기', {
-        fontSize: '8.5px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '10px',
         color: '#cabbe0',
       })
       .setOrigin(0, 1);
     const wCount = scene.add
       .text(wx + slotW / 2 - 3, cy + slotH / 2 - 2, '1', {
-        fontSize: '9.5px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
         fontStyle: 'bold',
         color: '#9ceeff',
         stroke: '#0d050f',
-        strokeThickness: 3,
+        strokeThickness: 1,
       })
       .setOrigin(1, 1);
 
@@ -177,8 +177,8 @@ export class QuickslotBarUI {
         node.countTxt.setColor(count > 0 ? '#ffe8a8' : '#6c5662');
         node.icon.setAlpha(count > 0 ? 1 : 0.3);
         if (node.flashMs <= 0) {
-          node.bg.setFillStyle(count > 0 ? 0x130819 : 0x0d0610, 0.9);
-          node.bg.setStrokeStyle(1.5, count > 0 ? 0x8a5166 : 0x452b38);
+          node.bg.setFillStyle(count > 0 ? 0x0b0d19 : 0x0d0610, 0.9);
+          node.bg.setStrokeStyle(1.5, count > 0 ? 0x927158 : 0x452b38);
         }
       }
     }
@@ -189,8 +189,8 @@ export class QuickslotBarUI {
       if (node.flashMs > 0) {
         node.flashMs = Math.max(0, node.flashMs - realDtMs);
         if (node.flashMs <= 0) {
-          node.bg.setFillStyle(node.isWeapon ? 0x170d24 : 0x130819, 0.9);
-          node.bg.setStrokeStyle(1.5, node.isWeapon ? 0x6c4c8c : 0x8a5166);
+          node.bg.setFillStyle(node.isWeapon ? 0x170d24 : 0x0b0d19, 0.9);
+          node.bg.setStrokeStyle(1.5, node.isWeapon ? 0x6c4c8c : 0x927158);
         }
       }
     }

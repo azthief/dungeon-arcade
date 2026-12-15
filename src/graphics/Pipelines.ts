@@ -10,6 +10,7 @@ precision mediump float;
 uniform sampler2D uMainSampler;
 uniform float uTime;
 uniform float uCrt;
+uniform float uStageScroll;
 uniform float uCrimson;
 uniform vec2 uResolution;
 uniform vec3 uLight0;
@@ -25,10 +26,13 @@ vec3 evalTorch(vec2 uv, vec3 light, float idx, float aspect) {
   if (light.z <= 0.01) return vec3(0.0);
   vec2 d = uv - light.xy;
   d.x *= aspect;
-  float dist = length(d);
+  float d2 = dot(d, d);
   float flicker = 0.92 + 0.08 * sin(uTime * 11.0 + idx * 2.3) * cos(uTime * 6.7 + idx);
-  float att = exp(-dist * dist * 6.5) * light.z * flicker;
-  return uLightColor * att * 0.34;
+  float halo = 0.16 * exp(-d2 * 32.0) + 0.11 * exp(-d2 * 180.0);
+  // Narrow, broken reflections below each flame on the stone.
+  float floorBand = smoothstep(0.07, 0.22, uv.y) * (1.0 - smoothstep(0.33, 0.41, uv.y));
+  float reflection = exp(-d.x*d.x*70.0) * floorBand * (0.065 + 0.016*sin(uv.y*645.0));
+  return uLightColor * (halo + reflection) * light.z * flicker;
 }
 
 vec2 curveUV(vec2 uv) {
@@ -52,17 +56,17 @@ void main() {
   vec3 color = base.rgb;
 
   // Subtle bloom / bright-pass glow from neighbor taps
-  vec2 px = 1.6 / uResolution;
+  vec2 px = 1.15 / uResolution;
   vec3 bloom = vec3(0.0);
   vec3 s1 = texture2D(uMainSampler, uv + vec2(px.x, 0.0)).rgb;
   vec3 s2 = texture2D(uMainSampler, uv - vec2(px.x, 0.0)).rgb;
   vec3 s3 = texture2D(uMainSampler, uv + vec2(0.0, px.y)).rgb;
   vec3 s4 = texture2D(uMainSampler, uv - vec2(0.0, px.y)).rgb;
-  bloom += max(s1 - 0.58, 0.0);
-  bloom += max(s2 - 0.58, 0.0);
-  bloom += max(s3 - 0.58, 0.0);
-  bloom += max(s4 - 0.58, 0.0);
-  color += bloom * 0.24;
+  bloom += max(s1 - 0.72, 0.0);
+  bloom += max(s2 - 0.72, 0.0);
+  bloom += max(s3 - 0.72, 0.0);
+  bloom += max(s4 - 0.72, 0.0);
+
 
   // Dynamic torch / wisp / candelabra lighting
   float aspect = uResolution.x / max(1.0, uResolution.y);
@@ -71,13 +75,27 @@ void main() {
   torchAdd += evalTorch(uv, uLight1, 1.0, aspect);
   torchAdd += evalTorch(uv, uLight2, 2.0, aspect);
   torchAdd += evalTorch(uv, uLight3, 3.0, aspect);
-  color += torchAdd;
+  // Keep the top status strip and bottom key legend clear of light spill.
+  float world = smoothstep(0.045, 0.102, uv.y) * (1.0 - smoothstep(0.78, 0.81, uv.y));
+  if (uStageScroll >= 0.0) {
+    // Narrow bands of light split by window tracery. A slower parallax rate
+    // than the floor keeps their origin anchored to the far architecture.
+    float ray = (uv.x + uStageScroll + 0.31 * uv.y + 0.009*sin(uTime*0.38)) * 2.54;
+    float dx = fract(ray) - 0.5;
+    float fan = exp(-dx*dx*36.0) * (0.48 + 0.29*cos(dx*64.0) + 0.17*cos(dx*125.0));
+    float depth = smoothstep(0.03, 0.48, uv.y) * (1.0 - smoothstep(0.65, 0.84, uv.y));
+    float lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    vec3 shade = mix(vec3(0.74, 0.88, 1.14), vec3(1.08, 1.02, 0.97), smoothstep(0.02, 0.58, lum));
+    color *= mix(vec3(1.0), shade, world);
+    color += world * depth * fan * mix(vec3(0.34, 0.59, 1.0), uLightColor, 0.15) * 0.19;
+  }
+  color += (bloom * 0.105 + torchAdd) * world * (1.0 - 0.6*base.rgb);
 
   // Stage vignette + boss phase atmospheric edge pulse
   vec2 v = uv - 0.5;
   float r2 = dot(v, v);
-  float vig = smoothstep(0.68, 0.14, r2);
-  color *= mix(0.62, 1.04, vig);
+  float vig = smoothstep(0.09, 0.52, r2);
+  color *= 1.0 - vig * (0.06 + 0.29*world);
 
   if (uCrimson > 0.01) {
     float pulse = 0.5 + 0.5 * sin(uTime * 5.2);
@@ -104,6 +122,7 @@ void main() {
 export const ARCADE_PIPELINE_KEY = 'ArcadePostFX';
 
 export class ArcadePostFXPipeline extends Phaser.Renderer.WebGL.Pipelines.PostFXPipeline {
+  public stageScroll = -1;
   public crtEnabled = false;
   public crimsonIntensity = 0;
   public torchLights: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -140,6 +159,7 @@ export class ArcadePostFXPipeline extends Phaser.Renderer.WebGL.Pipelines.PostFX
 
   override onPreRender(): void {
     this.set1f('uTime', this.game.loop.time * 0.001);
+    this.set1f('uStageScroll', this.stageScroll);
     this.set1f('uCrt', this.crtEnabled ? 1.0 : 0.0);
     this.set1f('uCrimson', this.crimsonIntensity);
     this.set2f('uResolution', this.renderer.width, this.renderer.height);

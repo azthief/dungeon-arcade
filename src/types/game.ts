@@ -129,6 +129,7 @@ export interface RingSlotState {
 }
 
 export interface CarryoverState {
+  eclipsePoints?: number;
   classId: ClassId;
   hp: number;
   maxHp: number;

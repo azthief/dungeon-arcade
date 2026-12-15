@@ -5,6 +5,7 @@ import { STAGE_DEFS } from '../data/stages';
 import { RingItemId, StageId } from '../types/game';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame, GothicPortraitHandle, hasPortraitTexture } from '../graphics/PortraitUI';
+import { drawHudPlate, UI_FONT } from '../systems/BattleHud';
 import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
 import { triggerIntroReplay } from '../intro/introController';
@@ -26,6 +27,7 @@ const START_STAGE_OPTIONS: Array<{ id: StageId | 'shop'; label: string; color: n
 ];
 
 export class TitleScene extends Phaser.Scene {
+  private backdrop?: Phaser.GameObjects.Image;
   private inputMgr!: InputManager;
   private selectedIdx = 0;
   private selectedStageIdx = 0;
@@ -88,7 +90,7 @@ export class TitleScene extends Phaser.Scene {
 
     // Background layers (external Stage 1 painting if loaded, else procedural)
     if (hasExternalBackground(this, 'stage1')) {
-      this.add.image(width / 2, height / 2, getExternalBackgroundKey('stage1')).setDisplaySize(width, height);
+      this.backdrop = this.add.image(width / 2, height / 2, getExternalBackgroundKey('stage1')).setDisplaySize(width, height);
       this.add.rectangle(width / 2, height / 2, width, height, 0x0b050d, 0.48);
     } else {
       this.add.image(width / 2, 170, 'bg_sky').setDisplaySize(width, 340);
@@ -114,10 +116,28 @@ export class TitleScene extends Phaser.Scene {
       tint: [0xff7766, 0xffd1a8, 0xb83548],
     });
 
+    // Framing rays and a pair of gilded sunbursts.
+    const metal = this.add.graphics();
+    for (const side of [-1, 1]) {
+      const edge = width/2 + side*161;
+      metal.lineStyle(1, 0xc28d53, 0.78);
+      metal.lineBetween(edge + side*16, 53, edge + side*105, 53);
+      metal.lineBetween(edge + side*21, 57, edge + side*68, 57);
+      metal.fillStyle(0x30101c).fillCircle(edge, 54, 10);
+      metal.strokeCircle(edge, 54, 10);
+      for (let i=0; i<8; i++) {
+        const dx = Math.cos(i * Math.PI/4), dy = Math.sin(i * Math.PI/4);
+        metal.fillStyle(0xe5b56a).fillTriangle(edge+dx*9-dy*3,54+dy*9+dx*3,
+          edge+dx*9+dy*3,54+dy*9-dx*3,edge+dx*16,54+dy*16);
+      }
+      metal.fillStyle(0xffb348).fillCircle(edge,54,6);
+      metal.fillStyle(0x210e18).fillCircle(edge-side*2,52,5);
+    }
+
     // Title Banner
     this.add
       .text(width / 2, 28, 'CITADEL OF THE BLOOD ECLIPSE', {
-        fontSize: '13px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '13px',
         fontStyle: 'bold',
         color: '#e06377',
         letterSpacing: 4,
@@ -126,7 +146,7 @@ export class TitleScene extends Phaser.Scene {
 
     this.add
       .text(width / 2, 58, '붉은 일식의 성채', {
-        fontSize: '36px',
+        fontFamily: UI_FONT, resolution: 2, fontSize: '38px', letterSpacing: 2,
         fontStyle: 'bold',
         color: '#fce6bf',
         stroke: '#3a0b17',
@@ -135,16 +155,16 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.add
-      .text(width / 2, 92, 'ST 1 대성당 ➔ ST 2 분기 (납골당/수도원) ➔ ST 3 용광로 ➔ ST 4 폭풍 첨탑다리 ➔ ST 5 심연의 알현실', {
-        fontSize: '10.5px',
+      .text(width / 2, 92, '←  →   영웅 선택           ◆           ↑  ↓   시작 지점 선택', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
         color: '#d9b8a3',
       })
       .setOrigin(0.5);
 
     // Intro replay badge (top-left)
     this.introBadge = this.add
-      .text(16, 14, '▶ [O] INTRO 다시보기', {
-        fontSize: '11px',
+      .text(16, 14, '[O]   오프닝 다시 보기', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
         fontStyle: 'bold',
         color: '#ffd996',
         backgroundColor: '#260d1c',
@@ -158,8 +178,8 @@ export class TitleScene extends Phaser.Scene {
 
     // Online Co-op badge (top-left, right below Intro badge)
     this.coopBadge = this.add
-      .text(16, 40, '🌐 [N] ONLINE CO-OP (최대 4인)', {
-        fontSize: '11px',
+      .text(16, 40, '[N]   온라인 협동  ·  최대 4인', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
         fontStyle: 'bold',
         color: '#9ceeff',
         backgroundColor: '#122233',
@@ -173,13 +193,13 @@ export class TitleScene extends Phaser.Scene {
 
     // Status Badges (top-right)
     this.crtBadge = this.add
-      .text(width - 16, 14, '', { fontSize: '11px', color: '#f2c879', backgroundColor: '#1a0c16', padding: { x: 6, y: 3 } })
+      .text(width - 16, 14, '', { fontFamily: UI_FONT, resolution: 2, fontSize: '11px', color: '#f2c879', backgroundColor: '#1a0c16', padding: { x: 6, y: 3 } })
       .setOrigin(1, 0)
       .setInteractive({ useHandCursor: true })
       .on('pointerdown', () => this.toggleCrt());
 
     this.muteBadge = this.add
-      .text(width - 16, 38, '', { fontSize: '11px', color: '#d4b8c8', backgroundColor: '#1a0c16', padding: { x: 6, y: 3 } })
+      .text(width - 16, 38, '', { fontFamily: UI_FONT, resolution: 2, fontSize: '11px', color: '#d4b8c8', backgroundColor: '#1a0c16', padding: { x: 6, y: 3 } })
       .setOrigin(1, 0)
       .setInteractive({ useHandCursor: true })
       .on('pointerdown', () => this.toggleMute());
@@ -216,7 +236,7 @@ export class TitleScene extends Phaser.Scene {
 
       const resolvedHero = resolveFighterSprite(this, `hero_${cls.id}`);
       const cardScale = resolvedHero.isExternal
-        ? ((hasPortrait ? 78 : 110) / Math.max(1, resolvedHero.displayHeight)) * resolvedHero.scale
+        ? ((hasPortrait ? 95 : 110) / Math.max(1, resolvedHero.displayHeight)) * resolvedHero.scale
         : (hasPortrait ? 0.72 : 1.16) * resolvedHero.scale;
       if (hasPortrait) {
         portraitHandle = createGothicPortraitFrame(this, {
@@ -247,7 +267,7 @@ export class TitleScene extends Phaser.Scene {
 
       const nameKo = this.add
         .text(0, 42, cls.nameKo, {
-          fontSize: '15px',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '15px',
           fontStyle: 'bold',
           color: '#fff1d6',
         })
@@ -255,14 +275,14 @@ export class TitleScene extends Phaser.Scene {
 
       const nameEn = this.add
         .text(0, 59, cls.nameEn.toUpperCase(), {
-          fontSize: '10px',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
           color: cls.accentHex,
         })
         .setOrigin(0.5);
 
       const weapon = this.add
         .text(0, 74, cls.weaponKo, {
-          fontSize: '10px',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
           color: '#bda7b0',
         })
         .setOrigin(0.5);
@@ -297,29 +317,30 @@ export class TitleScene extends Phaser.Scene {
 
     // Selected Hero Detail Panel
     const panelY = 370;
-    this.add.rectangle(width / 2, panelY, 832, 138, 0x120915, 0.92).setStrokeStyle(2, 0x7c3e4d);
+    drawHudPlate(metal, 64, panelY - 69, 832, 138);
+    metal.fillStyle(0x9b7959, 0.52).fillRect(577, 322, 1, 96);
 
     this.detailTitle = this.add.text(90, panelY - 58, '', {
-      fontSize: '17px',
+      fontFamily: UI_FONT, resolution: 2, fontSize: '17px',
       fontStyle: 'bold',
       color: '#ffe5a8',
     });
     this.detailRole = this.add.text(90, panelY - 36, '', {
-      fontSize: '11.5px',
+      fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
       color: '#e59a8c',
     });
     this.detailDesc = this.add.text(90, panelY - 18, '', {
-      fontSize: '11px',
+      fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
       color: '#e0d2c8',
       wordWrap: { width: 480 },
     });
     this.detailJump = this.add.text(90, panelY + 18, '', {
-      fontSize: '11px',
+      fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
       fontStyle: 'bold',
       color: '#9ce6ff',
     });
     this.detailSkills = this.add.text(90, panelY + 37, '', {
-      fontSize: '10.5px',
+      fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
       color: '#d4c3f7',
       wordWrap: { width: 492 },
     });
@@ -330,18 +351,18 @@ export class TitleScene extends Phaser.Scene {
     const colors = [0xe84858, 0xf29f4b, 0x5cc8ff, 0x6ef2a8, 0xc792ff];
     labels.forEach((lbl, i) => {
       const sy = panelY - 45 + i * 22;
-      this.add.text(594, sy, lbl, { fontSize: '11px', fontStyle: 'bold', color: '#d4c0b4' }).setOrigin(0, 0.5);
+      this.add.text(594, sy, lbl, { fontFamily: UI_FONT, resolution: 2, fontSize: '11px', fontStyle: 'bold', color: '#d4c0b4' }).setOrigin(0, 0.5);
       this.add.rectangle(636, sy, 180, 10, 0x2a1829).setOrigin(0, 0.5).setStrokeStyle(1, 0x523149);
       const fill = this.add.rectangle(638, sy, 100, 6, colors[i]).setOrigin(0, 0.5);
-      const val = this.add.text(824, sy, '', { fontSize: '10.5px', color: '#f7e6cf' }).setOrigin(0, 0.5);
+      const val = this.add.text(824, sy, '', { fontFamily: UI_FONT, resolution: 2, fontSize: '12px', color: '#f7e6cf' }).setOrigin(0, 0.5);
       this.statBars.push({ fill, val });
     });
 
     // Compact Start Stage Selector Toggle (Default: Stage 1, supports Shop & direct jump to 2A / 2B / Stage 3 / Stage 4)
     const stageStripY = 456;
     this.add
-      .text(width / 2 - 446, stageStripY, '시작 [1~6]:', {
-        fontSize: '10px',
+      .text(width / 2 - 460, stageStripY, '시작 지점', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
         fontStyle: 'bold',
         color: '#d9c4b6',
       })
@@ -357,7 +378,7 @@ export class TitleScene extends Phaser.Scene {
         .on('pointerdown', () => this.selectStage(i));
       const text = this.add
         .text(px, stageStripY, opt.label, {
-          fontSize: '9px',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
           fontStyle: 'bold',
           color: '#cbb8c4',
         })
@@ -371,45 +392,38 @@ export class TitleScene extends Phaser.Scene {
       .text(
         width / 2,
         482,
-        '슬라이딩: [I/F] · ↓↘→/↓→+점프  |  특수공격: ↓↘→/↓→+공격 [U/V]  |  메가 크래시: 공격+점프 (HP소모)  |  백점프: 점프×2',
+        '근접 공격과 저스트 가드로 일식을 충전하세요.     [R]  섬광 돌파  ·  1칸       [L + R]  일식 해방  ·  3칸',
         {
-          fontSize: '10px',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
           color: '#c9b4a8',
         }
       )
       .setOrigin(0.5);
 
     // Start CTA buttons: SOLO PLAY (default) + ONLINE CO-OP
-    const startBtn = this.add
-      .text(width / 2 - 125, 510, '▶  SOLO PLAY [ENTER / J / CLICK]  ◀', {
-        fontSize: '14.5px',
-        fontStyle: 'bold',
-        color: '#ffe082',
-        stroke: '#2b0812',
-        strokeThickness: 4,
-      })
-      .setOrigin(0.5)
-      .setInteractive({ useHandCursor: true })
+    const solo = this.add.rectangle(width/2-130, 512, 236, 32, 0xdfb770)
+      .setStrokeStyle(1, 0xffecb5).setInteractive({ useHandCursor: true })
+      .on('pointerover', () => solo.setFillStyle(0xffd98f))
+      .on('pointerout', () => solo.setFillStyle(0xdfb770))
       .on('pointerdown', () => this.startGame());
-
-    this.tweens.add({
-      targets: startBtn,
-      alpha: 0.55,
-      duration: 650,
-      yoyo: true,
-      repeat: -1,
-    });
+    this.add
+      .text(width / 2 - 130, 512, '▶    혼자 시작   [Enter]', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '14.5px',
+        fontStyle: 'bold',
+        color: '#260f15',
+      })
+      .setOrigin(0.5);
 
     const coopCtaBg = this.add
-      .rectangle(width / 2 + 235, 510, 232, 28, 0x15283d, 0.96)
+      .rectangle(width / 2 + 130, 512, 236, 32, 0x15283d, 0.96)
       .setStrokeStyle(2, 0x5cd8ff)
       .setInteractive({ useHandCursor: true })
       .on('pointerover', () => coopCtaBg.setFillStyle(0x214266, 0.98))
       .on('pointerout', () => coopCtaBg.setFillStyle(0x15283d, 0.96))
       .on('pointerdown', () => this.openCoopLobby());
     this.add
-      .text(width / 2 + 235, 510, '🌐 ONLINE CO-OP [N]', {
-        fontSize: '13px',
+      .text(width / 2 + 130, 512, '온라인 협동   [N]', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '13px',
         fontStyle: 'bold',
         color: '#a8f2ff',
       })
@@ -426,7 +440,7 @@ export class TitleScene extends Phaser.Scene {
         .setDepth(100);
       const noticeTxt = this.add
         .text(width / 2, 108, `⚠ ${disconnectNotice}`, {
-          fontSize: '12px',
+          fontFamily: UI_FONT, resolution: 2, fontSize: '12px',
           fontStyle: 'bold',
           color: '#ffd6dc',
         })
@@ -497,6 +511,15 @@ export class TitleScene extends Phaser.Scene {
     const next = (idx + START_STAGE_OPTIONS.length) % START_STAGE_OPTIONS.length;
     if (this.selectedStageIdx === next) return;
     this.selectedStageIdx = next;
+    const id = START_STAGE_OPTIONS[next].id;
+    const stage = id === 'shop' ? 'stage1' : id;
+    if (this.backdrop && hasExternalBackground(this, stage)) {
+      this.backdrop.setTexture(getExternalBackgroundKey(stage)).setDisplaySize(this.scale.width, this.scale.height);
+      const def = STAGE_DEFS[stage];
+      if (this.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
+        getArcadePostFX(this.cameras.main)?.setThemeColors(def.lightColorRgb, def.vignetteColorRgb);
+      }
+    }
     if (playSfx) soundEngine.playMenuTick();
     this.refreshStagePills();
   }
@@ -554,7 +577,7 @@ export class TitleScene extends Phaser.Scene {
           });
         }
       } else {
-        this.heroSprites[i].setTint(0x7e768f).setAlpha(0.74);
+        this.heroSprites[i].setTint(0xc1b8ca).setAlpha(0.92);
         if (!isSingle && this.anims.exists(`${texKey}_idle`)) {
           this.heroSprites[i].play(`${texKey}_idle`, true);
         }
@@ -569,6 +592,9 @@ export class TitleScene extends Phaser.Scene {
       `특수기 [↓→+공격/U]: ${cls.specialNameKo}  |  필살 [공격+점프]: ${cls.megaCrashNameKo}  |  마법: ${cls.magicNameKo}`
     );
 
+    for (const line of [this.detailRole, this.detailJump, this.detailSkills]) {
+      line.setScale(Math.min(1, 475 / Math.max(1, line.width)));
+    }
     const ratings = [cls.stats.hpRating, cls.stats.atkRating, cls.stats.spdRating, cls.stats.jmpRating, cls.stats.defRating];
     ratings.forEach((r, i) => {
       this.statBars[i].fill.setDisplaySize(Math.round((r / 10) * 176), 6);
