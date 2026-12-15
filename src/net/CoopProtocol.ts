@@ -208,6 +208,7 @@ export interface NetStrikeState {
 }
 
 export type NetVfxEvent =
+  | { t: 'voice'; slot: number; classId: ClassId; cue: import('../audio/HeroVoices').VoiceCue }
   | { t: 'impact'; hit: import('../graphics/Impact').Impact }
   | { t: 'float'; x: number; y: number; text: string; color: string; size?: string }
   | { t: 'sparks'; x: number; y: number; color: number; count: number }

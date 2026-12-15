@@ -166,6 +166,7 @@ const PROJ_TEX_MAP: Record<ProjectileKind, string> = {
 };
 
 export interface GuestEventReplayHooks {
+  onVoice: (event: Extract<NetVfxEvent, { t: 'voice' }>) => void;
   onFloatingText: (x: number, y: number, text: string, color: string, size?: string) => void;
   onHitSparks: (x: number, y: number, color: number, count: number) => void;
   onRingBurst: (x: number, y: number, radius: number, color: number, dur: number) => void;
@@ -1224,6 +1225,9 @@ export class GuestWorldRenderer {
     switch (ev.t) {
       case 'float':
         this.hooks.onFloatingText(ev.x, ev.y, ev.text, ev.color, ev.size);
+        break;
+      case 'voice':
+        this.hooks.onVoice(ev);
         break;
       case 'impact':
         showImpact(this.scene, ev.hit);

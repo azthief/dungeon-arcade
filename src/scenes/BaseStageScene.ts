@@ -37,6 +37,7 @@ import { HolyFirePool, Projectile, ProjectileKind, SanctuaryZone } from '../enti
 import { DestructibleProp, FieldPickup } from '../entities/PropAndPickup';
 import { StageHazard } from '../entities/StageHazard';
 import { StageDynamicEventController, StageGimmickCallbacks, StageGimmickObject } from '../entities/StageGimmick';
+import { heroLines, VoiceCue } from '../audio/HeroVoices';
 import { soundEngine } from '../audio/SoundEngine';
 import {
   applyIconToImage,
@@ -184,6 +185,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   // Game feel & stats
   protected hitstopMs = 0;
+  private specialAlternates = new Set<number>();
+  private voiceBubbles = new Map<number, Phaser.GameObjects.Text>();
   private bufferedPresses: InputSnapshot | null = null;
   protected bossDefeatSlowmoMs = 0;
   protected score = 0;
@@ -477,6 +480,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.player.sprite.setVisible(false);
       this.player.shadow.setVisible(false);
       this.guestRenderer = new GuestWorldRenderer(this, {
+        onVoice: event => this.playHeroLine(event.slot, event.classId, event.cue),
         onFloatingText: (x, y, txt, col, sz) => this.spawnFloatingTextLocal(x, y, txt, col, sz),
         onHitSparks: (x, y, col, cnt) => this.spawnHitSparksLocal(x, y, col, cnt),
         onRingBurst: (x, y, r, col, dur) => this.drawRingBurstVfxLocal(x, y, r, col, dur),
@@ -491,6 +495,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.spawnFlyingGoldToHud(x, y, amount, slot === -1 || slot === coopManager.mySlot),
       });
     }
+
+    this.specialAlternates.clear();
+    this.voiceBubbles.clear();
+    const heroes = coopManager.isCoop() ? coopManager.getMembers() : this.partyMembers;
+    for (const hero of heroes) soundEngine.preloadVoices(hero.classId);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => soundEngine.stopVoice());
 
     this.setupCoopNetworking();
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.cleanupCoopNetworking());
@@ -1968,27 +1978,50 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.spawnFloatingTextLocal(p.x, p.groundY - p.z - 84, reason, '#ff9aa8', '13px');
   }
 
-  protected triggerHeroVoiceShout(player: Player, lineKo: string): void {
-    soundEngine.playHeroVoiceShout(player.classDef.id, lineKo);
-    const bubble = this.add
-      .text(player.x, player.groundY - player.z - 118, `「${lineKo}」`, {
-        fontSize: '13.5px',
-        fontStyle: 'bold',
-        color: '#fff6d6',
-        backgroundColor: 'rgba(22, 8, 28, 0.88)',
-        padding: { x: 8, y: 3 },
-        stroke: '#2a0918',
-        strokeThickness: 3,
-      })
-      .setOrigin(0.5)
-      .setDepth(5200);
+  protected triggerHeroVoiceShout(player: Player, cue: VoiceCue): void {
+    const slot = this.partyMembers.find(member => member.player === player)?.slot ?? 0;
+    const classId = player.classDef.id;
+    if (cue === 'special') {
+      if (this.specialAlternates.delete(slot)) cue = 'specialAlt';
+      else this.specialAlternates.add(slot);
+    }
+    this.playHeroLine(slot, classId, cue);
+    this.queueNetEvent({ t: 'voice', slot, classId, cue });
+  }
+
+  private playHeroLine(slot: number, classId: ClassId, cue: VoiceCue): void {
+    const local = coopManager.isSolo() || slot === coopManager.mySlot;
+    soundEngine.playHeroVoiceShout(classId, cue, local);
+    const player = this.partyMembers.find(member => member.slot === slot)?.player;
+    const position = () => this.guestRenderer ? this.guestRenderer.getPlayerVisualPos(slot) : player;
+    const previous = this.voiceBubbles.get(slot);
+    if (previous) {
+      this.tweens.killTweensOf(previous);
+      previous.destroy();
+    }
+    const line = heroLines[classId][cue];
+    const bubble = this.add.text(0, 0, line, {
+      fontSize: '14px', fontStyle: 'bold', color: '#fff6d6',
+      backgroundColor: 'rgba(22, 8, 28, 0.88)', padding: { x: 8, y: 3 },
+      stroke: '#2a0918', strokeThickness: 3,
+    }).setOrigin(0.5).setDepth(5200);
+    this.voiceBubbles.set(slot, bubble);
+    const follow = () => {
+      const pos = position();
+      if (!pos) return bubble.setVisible(false);
+      const edge = bubble.width / 2 + 6;
+      const left = this.cameras.main.scrollX;
+      const x = Phaser.Math.Clamp(pos.x, left + edge, left + this.scale.width - edge);
+      bubble.setVisible(true).setPosition(x, Math.max(102, pos.groundY - pos.z - 156));
+    };
+    follow();
     this.tweens.add({
-      targets: bubble,
-      y: bubble.y - 26,
-      alpha: { from: 1, to: 0 },
-      duration: 1150,
-      ease: 'Cubic.easeOut',
-      onComplete: () => bubble.destroy(),
+      targets: bubble, alpha: 0, duration: Phaser.Math.Clamp(line.length * 145, 1000, 1650),
+      ease: 'Quint.easeIn', onUpdate: follow,
+      onComplete: () => {
+        this.voiceBubbles.delete(slot);
+        bubble.destroy();
+      },
     });
   }
 
@@ -2186,13 +2219,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected handleStunStrikeStart(player: Player): void {
     const sk = getClassSkill(player.classDef.id, 'stun_strike');
-    const stunVoices: Record<ClassId, string> = {
-      paladin: '방패 강타!',
-      mercenary: '부숴주마!',
-      witchhunter: '뇌전 찌르기!',
-      cleric: '사악한 자여!',
-    };
-    this.triggerHeroVoiceShout(player, stunVoices[player.classDef.id]);
+    this.triggerHeroVoiceShout(player, 'stun');
     this.spawnFloatingText(player.x, player.groundY - player.z - 94, `${sk.nameKo}!`, sk.primaryHex, '17px');
     this.spawnSlideDust(player.x - player.facing * 12, player.groundY, player.facing);
 
@@ -2223,13 +2250,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected handleRisingLauncherStart(player: Player): void {
     const sk = getClassSkill(player.classDef.id, 'rising_launcher');
-    const launchVoices: Record<ClassId, string> = {
-      paladin: '승천 베기!',
-      mercenary: '날아가라!',
-      witchhunter: '은빛 도약!',
-      cleric: '정화의 승천!',
-    };
-    this.triggerHeroVoiceShout(player, launchVoices[player.classDef.id]);
+    this.triggerHeroVoiceShout(player, 'launch');
     this.spawnFloatingText(player.x, player.groundY - player.z - 94, `${sk.nameKo}!`, sk.primaryHex, '17px');
     this.spawnHitSparks(player.x + player.facing * 26, player.groundY - 26, sk.primaryColor, 12);
 
@@ -3047,13 +3068,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const id = player.classDef.id;
     const atk = player.getEffectiveAtk();
     soundEngine.playMagic();
-    const specialVoices: Record<ClassId, string> = {
-      paladin: '성화 연쇄 강타!',
-      mercenary: '타올라라, 화염 대선풍!',
-      witchhunter: '꿰뚫어라, 뇌전 사슬!',
-      cleric: '빛이여, 퇴마 성역!',
-    };
-    this.triggerHeroVoiceShout(player, specialVoices[id]);
+    this.triggerHeroVoiceShout(player, 'special');
     this.spawnFloatingText(player.x, player.groundY - 94, player.classDef.specialNameKo, player.classDef.accentHex, '16px');
     this.cameras.main.shake(180, 0.008);
 
@@ -3108,13 +3123,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const radiusY = 105;
 
     soundEngine.playMegaCrash();
-    const megaVoices: Record<ClassId, string> = {
-      paladin: '성광 폭발! 물러나라!',
-      mercenary: '전부 쓸어버려주마!',
-      witchhunter: '그림자 폭풍!',
-      cleric: '신의 심판이여!',
-    };
-    this.triggerHeroVoiceShout(player, megaVoices[cls.id]);
+    this.triggerHeroVoiceShout(player, 'mega');
 
     const rgb = Phaser.Display.Color.IntegerToRGB(cls.accentColor);
     const flashR = Math.round((rgb.r + 255) * 0.5);
@@ -3284,7 +3293,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const cls = p.classDef;
     p.startMagicPose(680);
     soundEngine.playMagic();
-    this.triggerHeroVoiceShout(p, `${cls.magicNameKo}!`);
+    this.triggerHeroVoiceShout(p, 'magic');
     this.queueNetEvent({ t: 'sfx', name: 'magic' });
     this.cameras.main.flash(320, 255, 235, 210, false);
     this.queueNetEvent({ t: 'flash', dur: 320, r: 255, g: 235, b: 210 });

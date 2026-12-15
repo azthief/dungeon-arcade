@@ -1,3 +1,5 @@
+import { HeroVoices, VoiceCue } from './HeroVoices';
+import type { ClassId } from '../types/game';
 import type { ImpactKind } from '../graphics/Impact';
 import type { AudioManifestSection, SfxId } from '../assets/AssetManifest';
 import { resolvePublicAssetUrl } from '../assets/AssetManifest';
@@ -39,6 +41,7 @@ class SoundEngine {
   private bgmGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
   private muted = false;
+  private voices?: HeroVoices;
   private currentTrack: BgmTrack = 'none';
   private stepTimer: number | null = null;
   private stepIndex = 0;
@@ -181,6 +184,7 @@ class SoundEngine {
       this.bgmGain.connect(this.masterGain);
       this.sfxGain.connect(this.masterGain);
       this.masterGain.connect(this.ctx.destination);
+      this.voices = new HeroVoices(this.ctx, this.masterGain, this.bgmGain, this.sfxGain);
 
       // Decode any pre-fetched external SFX buffers now that AudioContext exists
       for (const id of Array.from(this.externalSfxRawBytes.keys())) {
@@ -212,6 +216,7 @@ class SoundEngine {
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    if (this.muted) this.voices?.stop();
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.02);
     }
@@ -1294,73 +1299,19 @@ class SoundEngine {
     noise.start(now);
   }
 
-  /**
-   * Dual-layer Hero Battle Voice Shout for special skills & ultimates:
-   * 1) Synthesized formant vocal kiai burst (always audible with zero latency)
-   * 2) Browser Web Speech Korean voice line tuned per hero class (pitch/rate)
-   */
-  public playHeroVoiceShout(
-    classId: 'paladin' | 'mercenary' | 'witchhunter' | 'cleric',
-    phraseKo: string
-  ): void {
+  public preloadVoices(classId: ClassId): void {
+    this.unlock();
+    this.voices?.preload(classId);
+  }
+
+  public playHeroVoiceShout(classId: ClassId, cue: VoiceCue, local: boolean): void {
     if (this.muted) return;
     this.unlock();
+    void this.voices?.play(classId, cue, local);
+  }
 
-    // 1. Formant-filtered arcade vocal kiai burst via Web Audio
-    if (this.ctx && this.sfxGain) {
-      const now = this.ctx.currentTime;
-      const baseHz =
-        classId === 'mercenary' ? 118 : classId === 'paladin' ? 158 : classId === 'cleric' ? 248 : 292;
-      const formantHz =
-        classId === 'mercenary' ? 680 : classId === 'paladin' ? 880 : classId === 'cleric' ? 1180 : 1420;
-      const osc = this.ctx.createOscillator();
-      const bandpass = this.ctx.createBiquadFilter();
-      const gain = this.ctx.createGain();
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(baseHz * 0.92, now);
-      osc.frequency.exponentialRampToValueAtTime(baseHz * 1.28, now + 0.09);
-      osc.frequency.exponentialRampToValueAtTime(baseHz * 1.04, now + 0.24);
-
-      bandpass.type = 'bandpass';
-      bandpass.frequency.setValueAtTime(formantHz, now);
-      bandpass.Q.setValueAtTime(3.2, now);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(0.24, now + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-
-      osc.connect(bandpass);
-      bandpass.connect(gain);
-      gain.connect(this.sfxGain);
-      osc.start(now);
-      osc.stop(now + 0.3);
-    }
-
-    // 2. Korean Speech Synthesis voice line (non-blocking, cancels stale queue)
-    try {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window && phraseKo) {
-        const synth = window.speechSynthesis;
-        synth.cancel();
-        const utt = new SpeechSynthesisUtterance(phraseKo);
-        utt.lang = 'ko-KR';
-        const tuning: Record<typeof classId, { pitch: number; rate: number }> = {
-          paladin: { pitch: 0.78, rate: 1.24 },
-          mercenary: { pitch: 0.58, rate: 1.15 },
-          witchhunter: { pitch: 1.32, rate: 1.32 },
-          cleric: { pitch: 1.12, rate: 1.14 },
-        };
-        utt.pitch = tuning[classId].pitch;
-        utt.rate = tuning[classId].rate;
-        utt.volume = 0.9;
-        const voices = synth.getVoices();
-        const koVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ko'));
-        if (koVoice) utt.voice = koVoice;
-        synth.speak(utt);
-      }
-    } catch {
-      // Silently ignore if speechSynthesis is restricted by browser policy
-    }
+  public stopVoice(): void {
+    this.voices?.stop();
   }
 }
 
