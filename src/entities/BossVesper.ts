@@ -1,3 +1,4 @@
+import type { BossPose } from '../graphics/boss/Pose';
 import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
@@ -45,7 +46,6 @@ export class BossVesper extends BossBase {
   private animTime = 0;
   private flashMs = 0;
 
-  private dragonGfx: Phaser.GameObjects.Graphics;
   private breathGfx: Phaser.GameObjects.Graphics;
   private telegraphGfx: Phaser.GameObjects.Graphics;
   private callbacks: BossCallbacks;
@@ -61,7 +61,6 @@ export class BossVesper extends BossBase {
     // Render full giant animated skeletal dragon directly!
     this.sprite.setVisible(false);
     this.telegraphGfx = scene.add.graphics().setDepth(310);
-    this.dragonGfx = scene.add.graphics().setDepth(groundY + 14);
     this.breathGfx = scene.add.graphics().setDepth(4930);
     soundEngine.playBossRoar();
   }
@@ -105,7 +104,6 @@ export class BossVesper extends BossBase {
       this.alive = false;
       this.telegraphGfx.clear();
       this.breathGfx.clear();
-      this.dragonGfx.clear();
       this.stunGfx.clear();
       return true;
     }
@@ -127,7 +125,6 @@ export class BossVesper extends BossBase {
       this.telegraphGfx.clear();
       this.breathGfx.clear();
       this.updateBasePhysics(dtSec, minX, maxX);
-      this.renderDragon();
       this.renderBossStunVisuals(dtSec);
       return;
     }
@@ -136,7 +133,6 @@ export class BossVesper extends BossBase {
       this.hurtTimer = Math.max(0, this.hurtTimer - dtMs);
       this.vx *= Math.pow(0.05, dtSec);
       this.updateBasePhysics(dtSec, minX, maxX);
-      this.renderDragon();
       this.renderBossStunVisuals(dtSec);
       return;
     }
@@ -418,7 +414,6 @@ export class BossVesper extends BossBase {
     }
 
     this.updateBasePhysics(dtSec, minX, maxX);
-    this.renderDragon();
     this.renderBossStunVisuals(dtSec);
   }
 
@@ -458,127 +453,15 @@ export class BossVesper extends BossBase {
     }
   }
 
-  private renderDragon(): void {
-    this.dragonGfx.clear();
-    if (!this.alive) return;
-
-    const cx = Math.round(this.x);
-    const cy = Math.round(this.groundY - this.z - 56);
-    const f = this.facing;
-    const flash = this.flashMs > 0;
-    const flapSpeed = this.state === 'wing_buffet' ? 18 : this.state === 'landed_recover' ? 3.2 : 7.5;
-    const flap = Math.sin(this.animTime * flapSpeed) * (this.state === 'landed_recover' ? 12 : 34);
-    const stormColor = this.phase === 2 ? 0x9b66ff : 0x5ae8ff;
-    const boneLight = flash ? 0xffffff : 0xdde7f2;
-    const boneMid = flash ? 0xffffff : 0x8ea0b8;
-    const boneDark = 0x263247;
-
-    this.dragonGfx.setDepth(this.groundY + 14);
-
-    // 1. Colossal Back & Front Skeletal Storm Wings!
-    const wingSpan = 128;
-    for (const back of [true, false]) {
-      const dir = back ? -f * 0.72 : -f * 0.28;
-      const tipX = cx + dir * wingSpan - f * (back ? 18 : -24);
-      const tipY = cy - 72 - flap * (back ? 0.85 : 1.0);
-      const elbowX = cx + dir * (wingSpan * 0.52);
-      const elbowY = cy - 42 - flap * 0.55;
-      const trailX = cx - f * (back ? 88 : 54);
-      const trailY = cy + 12 - flap * 0.2;
-
-      // Translucent crackling storm wing membrane
-      this.dragonGfx.fillStyle(stormColor, back ? 0.26 : 0.36);
-      this.dragonGfx.fillTriangle(cx - f * 12, cy - 10, tipX, tipY, trailX, trailY);
-      this.dragonGfx.fillTriangle(elbowX, elbowY, tipX, tipY, trailX + f * 22, trailY + 8);
-      // Wing bone struts
-      this.dragonGfx.lineStyle(5, boneDark, 0.96);
-      this.dragonGfx.lineBetween(cx - f * 8, cy - 14, elbowX, elbowY);
-      this.dragonGfx.lineBetween(elbowX, elbowY, tipX, tipY);
-      this.dragonGfx.lineStyle(3, boneLight, 0.96);
-      this.dragonGfx.lineBetween(cx - f * 8, cy - 14, elbowX, elbowY);
-      this.dragonGfx.lineBetween(elbowX, elbowY, tipX, tipY);
-      this.dragonGfx.lineStyle(2, stormColor, 0.82);
-      this.dragonGfx.lineBetween(elbowX, elbowY, trailX, trailY);
-    }
-
-    // 2. Whipping Segmented Skeletal Tail
-    const tailWave = Math.sin(this.animTime * 6.5) * 16;
-    const t1x = cx - f * 58;
-    const t1y = cy + 20 + tailWave * 0.4;
-    const t2x = cx - f * 102;
-    const t2y = cy + 8 - tailWave * 0.8;
-    const t3x = cx - f * 136;
-    const t3y = cy - 6 + tailWave;
-    this.dragonGfx.lineStyle(10, boneDark, 0.96);
-    this.dragonGfx.lineBetween(cx - f * 20, cy + 16, t1x, t1y);
-    this.dragonGfx.lineBetween(t1x, t1y, t2x, t2y);
-    this.dragonGfx.lineBetween(t2x, t2y, t3x, t3y);
-    this.dragonGfx.lineStyle(5, boneLight, 0.96);
-    this.dragonGfx.lineBetween(cx - f * 20, cy + 16, t1x, t1y);
-    this.dragonGfx.lineBetween(t1x, t1y, t2x, t2y);
-    this.dragonGfx.lineBetween(t2x, t2y, t3x, t3y);
-    // Tail lightning barb
-    this.dragonGfx.fillStyle(stormColor, 0.96);
-    this.dragonGfx.fillTriangle(t3x, t3y - 10, t3x, t3y + 10, t3x - f * 20, t3y);
-
-    // 3. Exposed Dragon Ribcage & Crackling Storm Heart Core
-    this.dragonGfx.fillStyle(boneDark, 0.96);
-    this.dragonGfx.fillEllipse(cx, cy + 6, 68, 44);
-    // Glowing Storm Heart inside ribcage
-    this.dragonGfx.fillStyle(stormColor, 0.85);
-    this.dragonGfx.fillCircle(cx + f * 4, cy + 6, 15 + Math.sin(this.animTime * 11) * 3);
-    this.dragonGfx.fillStyle(0xffffff, 0.95);
-    this.dragonGfx.fillCircle(cx + f * 4, cy + 6, 7);
-    // Curved white bone ribs wrapping the storm heart
-    this.dragonGfx.lineStyle(4, boneLight, 0.96);
-    for (let r = -18; r <= 18; r += 12) {
-      this.dragonGfx.lineBetween(cx + r, cy - 12, cx + r - f * 4, cy + 24);
-    }
-
-    // 4. Curved Skeletal Neck + Horned Dragon Skull!
-    const neckX = cx + f * 36;
-    const neckY = cy - 18;
-    const headX = cx + f * 58;
-    const headY = cy - 28 + Math.sin(this.animTime * 4.5) * 4;
-    this.dragonGfx.lineStyle(12, boneDark, 0.96);
-    this.dragonGfx.lineBetween(cx + f * 18, cy - 4, neckX, neckY);
-    this.dragonGfx.lineBetween(neckX, neckY, headX, headY);
-    this.dragonGfx.lineStyle(6, boneMid, 0.96);
-    this.dragonGfx.lineBetween(cx + f * 18, cy - 4, neckX, neckY);
-    this.dragonGfx.lineBetween(neckX, neckY, headX, headY);
-
-    // Dragon Skull & Snout
-    this.dragonGfx.fillStyle(boneLight, 0.98);
-    this.dragonGfx.fillEllipse(headX, headY, 34, 24);
-    this.dragonGfx.fillRect(headX + (f > 0 ? 4 : -26), headY - 6, 22, 12);
-    // Swept-back Dragon Horns
-    this.dragonGfx.fillStyle(boneMid, 0.98);
-    this.dragonGfx.fillTriangle(headX - f * 4, headY - 8, headX - f * 26, headY - 28, headX + f * 4, headY - 12);
-    this.dragonGfx.fillTriangle(headX - f * 10, headY - 2, headX - f * 30, headY - 14, headX - f * 2, headY - 6);
-    // Snapping Lower Jaw (opens wide during breath/roar!)
-    const jawOpen = this.state === 'breath_fire' || this.state === 'breath_windup' || this.state === 'phase2_roar' ? 12 : 4;
-    this.dragonGfx.fillStyle(boneMid, 0.96);
-    this.dragonGfx.fillRect(headX + (f > 0 ? 2 : -22), headY + 4 + jawOpen, 20, 6);
-    if (jawOpen > 6) {
-      this.dragonGfx.fillStyle(stormColor, 0.95);
-      this.dragonGfx.fillCircle(headX + f * 14, headY + 6, 8);
-    }
-    // Blazing Cyan-Violet Dragon Eye
-    this.dragonGfx.fillStyle(stormColor, 0.98);
-    this.dragonGfx.fillCircle(headX + f * 6, headY - 4, 4.5);
-    this.dragonGfx.fillStyle(0xffffff, 0.98);
-    this.dragonGfx.fillCircle(headX + f * 7, headY - 4, 2);
-
-    // Dragon Bone Claws hanging beneath body
-    this.dragonGfx.lineStyle(4, boneLight, 0.92);
-    this.dragonGfx.lineBetween(cx + f * 16, cy + 20, cx + f * 24, cy + 44);
-    this.dragonGfx.lineBetween(cx - f * 14, cy + 20, cx - f * 20, cy + 42);
+  public override getArtPose(): BossPose {
+    return {
+      kind: 'vesper', t: this.animTime, state: this.state, phase: this.phase, flash: this.flashMs > 0,
+    };
   }
 
   public override destroy(): void {
     this.telegraphGfx.destroy();
     this.breathGfx.destroy();
-    this.dragonGfx.destroy();
     super.destroy();
   }
 }

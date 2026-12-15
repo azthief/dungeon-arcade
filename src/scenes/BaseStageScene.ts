@@ -4833,6 +4833,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.playStillCutTransformation(b);
         },
       });
+      this.boss.syncArtwork();
       return;
     }
 
@@ -5649,6 +5650,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected updateCameraAndVisuals(realDtSec: number): void {
+    this.boss?.syncArtwork();
     const cam = this.cameras.main;
     const alive = this.getAlivePartyMembers();
     const focusX =
@@ -5815,6 +5817,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         this.boss && this.boss.alive
           ? {
               type: this.stageDef.bossType,
+              art: this.boss.getArtPose(),
               x: Math.round(this.boss.x * 10) / 10,
               groundY: Math.round(this.boss.groundY * 10) / 10,
               z: Math.round(this.boss.z * 10) / 10,

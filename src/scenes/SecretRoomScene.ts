@@ -289,6 +289,7 @@ export class SecretRoomScene extends BaseStageScene {
       onFloatingText: (x, y, text, color) => this.spawnFloatingText(x, y, text, color, '16px'),
     });
     this.boss = midBoss;
+    midBoss.syncArtwork();
     this.drawRingBurstVfx(710, 385, 110, midBoss.hudBorderColor, 480);
   }
 

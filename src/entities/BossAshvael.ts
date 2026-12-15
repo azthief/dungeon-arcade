@@ -1,3 +1,4 @@
+import type { BossPose } from '../graphics/boss/Pose';
 import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
@@ -58,8 +59,6 @@ export class BossAshvael extends BossBase {
   private telegraphGfx: Phaser.GameObjects.Graphics;
   private beamGfx: Phaser.GameObjects.Graphics;
   private auraGfx: Phaser.GameObjects.Graphics;
-  private dragonWingGfx: Phaser.GameObjects.Graphics;
-  private demonBodyGfx: Phaser.GameObjects.Graphics;
   private callbacks: BossCallbacks;
   private auraTime = 0;
   private demonFlashMs = 0;
@@ -78,8 +77,6 @@ export class BossAshvael extends BossBase {
     this.telegraphGfx = scene.add.graphics().setDepth(310);
     this.beamGfx = scene.add.graphics().setDepth(4950);
     this.auraGfx = scene.add.graphics().setDepth(309);
-    this.dragonWingGfx = scene.add.graphics().setDepth(groundY - 2);
-    this.demonBodyGfx = scene.add.graphics().setDepth(groundY + 14);
     this.playAnim('idle');
     soundEngine.playBossRoar();
   }
@@ -175,8 +172,6 @@ export class BossAshvael extends BossBase {
       this.telegraphGfx.clear();
       this.beamGfx.clear();
       this.auraGfx.clear();
-      this.dragonWingGfx.clear();
-      this.demonBodyGfx.clear();
       return true;
     }
     return false;
@@ -745,166 +740,14 @@ export class BossAshvael extends BossBase {
     }
 
     this.updateBasePhysics(dtSec, minX, maxX);
-    this.renderDragonAwakening();
-    this.renderTrueArchdemon();
   }
 
-  private renderTrueArchdemon(): void {
-    this.demonBodyGfx.clear();
-    if (!this.alive || this.round !== 2 || this.state === 'teleport_vanish') return;
-
-    const cx = Math.round(this.x);
-    const cy = Math.round(this.groundY - this.z);
-    const f = this.facing;
-    const flash = this.demonFlashMs > 0;
-    const pulse = 0.65 + 0.35 * Math.sin(this.auraTime * 9);
-    const flap = Math.sin(this.auraTime * 7.8) * 30;
-    const attacking =
-      this.state === 'combo_hit1' ||
-      this.state === 'combo_hit2' ||
-      this.state === 'nova_burst' ||
-      this.state === 'chain_dash_rush';
-
-    this.demonBodyGfx.setDepth(this.groundY + 14);
-
-    // 1. Shattered Blazing Blood-Eclipse Halo towering behind the Archdemon!
-    this.demonBodyGfx.fillStyle(0x0c0310, 0.94);
-    this.demonBodyGfx.fillCircle(cx, cy - 156, 62);
-    this.demonBodyGfx.lineStyle(6, 0xff2b55, 0.96);
-    this.demonBodyGfx.strokeCircle(cx, cy - 156, 62);
-    this.demonBodyGfx.lineStyle(3, 0xffae42, 0.8 * pulse);
-    this.demonBodyGfx.strokeCircle(cx, cy - 156, 70 + pulse * 6);
-
-    // 2. Massive 310px-Span Tattered Crimson-Black Archdemon Wings!
-    for (const side of [-1, 1]) {
-      const tipX = cx + side * 165;
-      const tipY = cy - 182 - flap;
-      const midX = cx + side * 108;
-      const midY = cy - 110 - flap * 0.45;
-      const lowX = cx + side * 134;
-      const lowY = cy - 42 - flap * 0.2;
-      this.demonBodyGfx.fillStyle(0x5c0a1e, 0.92);
-      this.demonBodyGfx.fillTriangle(cx + side * 18, cy - 110, tipX, tipY, lowX, lowY);
-      this.demonBodyGfx.fillTriangle(cx + side * 14, cy - 82, midX, midY, lowX, lowY);
-      this.demonBodyGfx.lineStyle(5, 0x160712, 0.98);
-      this.demonBodyGfx.lineBetween(cx + side * 16, cy - 114, tipX, tipY);
-      this.demonBodyGfx.lineBetween(tipX, tipY, lowX, lowY);
-      this.demonBodyGfx.lineStyle(2.5, 0xff3b68, 0.94);
-      this.demonBodyGfx.lineBetween(cx + side * 16, cy - 114, tipX, tipY);
-    }
-
-    // 3. Colossal Muscular Obsidian-Demon Legs & Torso with Molten Chest Fissures!
-    const torsoCol = flash ? 0xffffff : 0x221024;
-    // Muscular legs
-    this.demonBodyGfx.fillStyle(torsoCol, 0.98);
-    this.demonBodyGfx.fillRoundedRect(cx - 38, cy - 58, 28, 58, 8);
-    this.demonBodyGfx.fillRoundedRect(cx + 10, cy - 58, 28, 58, 8);
-    // Massive broad chest & spiked demonic pauldrons
-    this.demonBodyGfx.fillStyle(torsoCol, 0.98);
-    this.demonBodyGfx.fillRoundedRect(cx - 56, cy - 144, 112, 92, 16);
-    this.demonBodyGfx.lineStyle(3.5, 0x7c2040, 0.96);
-    this.demonBodyGfx.strokeRoundedRect(cx - 56, cy - 144, 112, 92, 16);
-    // Glowing molten-gold volcanic chest fissure!
-    this.demonBodyGfx.fillStyle(0xff4218, 0.95);
-    this.demonBodyGfx.fillTriangle(cx, cy - 134, cx - 14, cy - 98, cx + 14, cy - 98);
-    this.demonBodyGfx.fillTriangle(cx, cy - 64, cx - 12, cy - 102, cx + 12, cy - 102);
-    this.demonBodyGfx.fillStyle(0xffe066, 0.96 * pulse);
-    this.demonBodyGfx.fillEllipse(cx, cy - 100, 12, 44);
-
-    // 4. Giant Roaring Horned Archdemon Head!
-    const headY = cy - 166 + Math.sin(this.auraTime * 6) * 3;
-    this.demonBodyGfx.fillStyle(flash ? 0xffffff : 0x2a1228, 0.98);
-    this.demonBodyGfx.fillCircle(cx + f * 6, headY, 26);
-    // Massive curved obsidian-gold demon horns
-    this.demonBodyGfx.fillStyle(0x4a2c38, 0.98);
-    this.demonBodyGfx.fillTriangle(cx - 12, headY - 14, cx - 54, headY - 56, cx - 2, headY - 22);
-    this.demonBodyGfx.fillTriangle(cx + 20, headY - 14, cx + 62, headY - 56, cx + 10, headY - 22);
-    // 4 Blazing Crimson-Gold Archdemon Eyes + Roaring Brimstone Maw!
-    this.demonBodyGfx.fillStyle(0xff2b55, 0.98);
-    this.demonBodyGfx.fillCircle(cx + f * 12 - 6, headY - 6, 4.5);
-    this.demonBodyGfx.fillCircle(cx + f * 12 + 8, headY - 6, 4.5);
-    this.demonBodyGfx.fillStyle(0xffe066, 0.98);
-    this.demonBodyGfx.fillCircle(cx + f * 12 - 6, headY - 6, 2);
-    this.demonBodyGfx.fillCircle(cx + f * 12 + 8, headY - 6, 2);
-    // Blazing mouth core
-    this.demonBodyGfx.fillStyle(0xff5a24, 0.96);
-    this.demonBodyGfx.fillEllipse(cx + f * 12, headY + 10, 22, 12);
-    this.demonBodyGfx.fillStyle(0xfff0a8, 0.96);
-    this.demonBodyGfx.fillEllipse(cx + f * 12, headY + 10, 11, 6);
-
-    // 5. Giant Flaming Demon Claw Arms (lunging forward during attacks!)
-    const armReach = attacking ? 88 : 54;
-    const armY = attacking ? cy - 68 : cy - 86;
-    this.demonBodyGfx.lineStyle(18, torsoCol, 0.98);
-    this.demonBodyGfx.lineBetween(cx + f * 36, cy - 124, cx + f * armReach, armY);
-    this.demonBodyGfx.lineBetween(cx - f * 36, cy - 124, cx - f * 58, cy - 84);
-    // Blazing magma demon claws!
-    this.demonBodyGfx.fillStyle(0xff4224, 0.96);
-    this.demonBodyGfx.fillCircle(cx + f * armReach, armY, 16);
-    this.demonBodyGfx.fillStyle(0xffe066, 0.95);
-    this.demonBodyGfx.fillTriangle(
-      cx + f * (armReach + 6),
-      armY - 12,
-      cx + f * (armReach + 28),
-      armY,
-      cx + f * (armReach + 6),
-      armY + 12
-    );
-  }
-
-  private renderDragonAwakening(): void {
-    this.dragonWingGfx.clear();
-    if (!this.alive || this.round === 2 || this.phase < 2 || this.state === 'teleport_vanish') return;
-
-    const cx = Math.round(this.x);
-    const cy = Math.round(this.groundY - this.z - 88);
-    const flap = Math.sin(this.auraTime * (this.phase === 3 ? 7.5 : 5.2)) * 22;
-    const span = this.phase === 3 ? 132 : 108;
-    const wingFill = this.phase === 3 ? 0x6a092c : 0x3b0b38;
-    const wingEdge = this.phase === 3 ? 0xff3662 : 0xb84dff;
-
-    this.dragonWingGfx.setDepth(this.groundY - 2);
-
-    // Massive Blazing Blood Eclipse Solar Corona behind Ashvael's Dragon Form!
-    this.dragonWingGfx.fillStyle(0x0c0412, 0.92);
-    this.dragonWingGfx.fillCircle(cx, cy - 28, this.phase === 3 ? 52 : 40);
-    this.dragonWingGfx.lineStyle(this.phase === 3 ? 6 : 4, this.phase === 3 ? 0xff2b55 : 0xd14eff, 0.92);
-    this.dragonWingGfx.strokeCircle(cx, cy - 28, this.phase === 3 ? 52 : 40);
-
-    // Giant Left & Right Articulated Abyssal Dragon Wings!
-    for (const side of [-1, 1]) {
-      const tipX = cx + side * span;
-      const tipY = cy - 64 - flap;
-      const midX = cx + side * (span * 0.65);
-      const midY = cy - 18 - flap * 0.4;
-      const lowX = cx + side * (span * 0.82);
-      const lowY = cy + 28 - flap * 0.25;
-
-      this.dragonWingGfx.fillStyle(wingFill, 0.9);
-      this.dragonWingGfx.fillTriangle(cx, cy - 8, tipX, tipY, lowX, lowY);
-      this.dragonWingGfx.fillTriangle(cx, cy + 12, midX, midY, lowX, lowY);
-      this.dragonWingGfx.lineStyle(3.5, wingEdge, 0.96);
-      this.dragonWingGfx.lineBetween(cx, cy - 10, tipX, tipY);
-      this.dragonWingGfx.lineBetween(tipX, tipY, lowX, lowY);
-      this.dragonWingGfx.lineBetween(cx, cy - 4, midX, midY);
-    }
-
-    // Whipping Barbed Dragon Tail behind legs
-    const tailDir = -this.facing;
-    const sway = Math.sin(this.auraTime * 6.4) * 18;
-    const t1x = cx + tailDir * 58;
-    const t1y = this.groundY - this.z - 22 + sway * 0.5;
-    const t2x = cx + tailDir * 108;
-    const t2y = this.groundY - this.z - 36 - sway;
-    this.dragonWingGfx.lineStyle(9, 0x240a29, 0.95);
-    this.dragonWingGfx.lineBetween(cx, this.groundY - this.z - 28, t1x, t1y);
-    this.dragonWingGfx.lineBetween(t1x, t1y, t2x, t2y);
-    this.dragonWingGfx.lineStyle(3, wingEdge, 0.92);
-    this.dragonWingGfx.lineBetween(cx, this.groundY - this.z - 28, t1x, t1y);
-    this.dragonWingGfx.lineBetween(t1x, t1y, t2x, t2y);
-    // Spiked dragon tail spearhead
-    this.dragonWingGfx.fillStyle(wingEdge, 0.96);
-    this.dragonWingGfx.fillTriangle(t2x, t2y - 9, t2x, t2y + 9, t2x + tailDir * 22, t2y);
+  public override getArtPose(): BossPose | undefined {
+    if (this.round !== 2 && this.phase < 2) return;
+    return {
+      kind: this.round === 2 ? 'archdemon' : 'corona', t: this.auraTime, state: this.state,
+      phase: this.phase, flash: this.demonFlashMs > 0,
+    };
   }
 
   private chooseNextPattern(
@@ -1001,8 +844,6 @@ export class BossAshvael extends BossBase {
     this.telegraphGfx.destroy();
     this.beamGfx.destroy();
     this.auraGfx.destroy();
-    this.dragonWingGfx.destroy();
-    this.demonBodyGfx.destroy();
     super.destroy();
   }
 }

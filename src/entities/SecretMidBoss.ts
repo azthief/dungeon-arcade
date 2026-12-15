@@ -1,3 +1,4 @@
+import type { BossPose } from '../graphics/boss/Pose';
 import Phaser from 'phaser';
 import { StageId } from '../types/game';
 import { BossBase, BossCallbacks } from './BossBase';
@@ -185,7 +186,6 @@ export class SecretMidBoss extends BossBase {
   private flashMs = 0;
   private tongueExtend = 0;
 
-  private bodyGfx: Phaser.GameObjects.Graphics;
   private telegraphGfx: Phaser.GameObjects.Graphics;
   private callbacks: BossCallbacks;
 
@@ -208,7 +208,6 @@ export class SecretMidBoss extends BossBase {
 
     this.sprite.setVisible(false);
     this.telegraphGfx = scene.add.graphics().setDepth(310);
-    this.bodyGfx = scene.add.graphics().setDepth(groundY + 14);
     soundEngine.playBossRoar();
   }
 
@@ -252,7 +251,6 @@ export class SecretMidBoss extends BossBase {
     if (this.hp <= 0) {
       this.alive = false;
       this.telegraphGfx.clear();
-      this.bodyGfx.clear();
       this.stunGfx.clear();
       return true;
     }
@@ -272,7 +270,6 @@ export class SecretMidBoss extends BossBase {
       this.vy = 0;
       this.tongueExtend = 0;
       this.updateBasePhysics(dtSec, minX, maxX);
-      this.renderMidBoss();
       this.renderBossStunVisuals(dtSec);
       return;
     }
@@ -281,7 +278,6 @@ export class SecretMidBoss extends BossBase {
       this.hurtTimer = Math.max(0, this.hurtTimer - dtMs);
       this.vx *= Math.pow(0.05, dtSec);
       this.updateBasePhysics(dtSec, minX, maxX);
-      this.renderMidBoss();
       this.renderBossStunVisuals(dtSec);
       return;
     }
@@ -796,7 +792,6 @@ export class SecretMidBoss extends BossBase {
     } else {
       this.updateBasePhysics(dtSec, minX, maxX);
     }
-    this.renderMidBoss();
     this.renderBossStunVisuals(dtSec);
   }
 
@@ -907,150 +902,16 @@ export class SecretMidBoss extends BossBase {
     }
   }
 
-  private renderMidBoss(): void {
-    this.bodyGfx.clear();
-    if (!this.alive || this.state === 'abyss_blink_fade') return;
-
-    const cx = Math.round(this.x);
-    const cy = Math.round(this.groundY - this.z - 46);
-    const f = this.facing;
-    const flash = this.flashMs > 0;
-    const stoneMode = this.state === 'stone_guard';
-    const bodyCol = flash ? 0xffffff : stoneMode ? 0x7c8594 : this.profile.primaryColor;
-    const accCol = stoneMode ? 0xc8d6e5 : this.phase === 2 ? 0xff426e : this.profile.accentColor;
-    const bob = Math.sin(this.animTime * 5.2) * 3;
-    this.bodyGfx.setDepth(this.groundY + 14);
-
-    if (this.phase === 2) {
-      this.bodyGfx.lineStyle(2.5, accCol, 0.7);
-      this.bodyGfx.strokeEllipse(cx, this.groundY, 122, 42);
-    }
-
-    const arch = this.profile.archetype;
-    if (arch === 'mimic') {
-      const chomp = this.state === 'tongue_lash' || this.state === 'coin_spit' ? 24 : Math.abs(Math.sin(this.animTime * 8.5)) * 16;
-      this.bodyGfx.fillStyle(bodyCol, 0.98);
-      this.bodyGfx.fillRoundedRect(cx - 46, cy - 2, 92, 46, 6);
-      this.bodyGfx.lineStyle(3, 0xe8b954, 0.96);
-      this.bodyGfx.strokeRoundedRect(cx - 46, cy - 2, 92, 46, 6);
-      this.bodyGfx.fillStyle(0x1a040e, 0.98);
-      this.bodyGfx.fillRect(cx - 40, cy - 18 - chomp * 0.5, 80, 22 + chomp * 0.5);
-      // Whipping crimson tongue (extends up to 240px during tongue_lash!)
-      const tongueLen = this.tongueExtend > 10 ? this.tongueExtend : 48 + Math.sin(this.animTime * 11) * 12;
-      this.bodyGfx.lineStyle(9, 0xe62e6e, 0.96);
-      this.bodyGfx.lineBetween(cx, cy - 2, cx + f * tongueLen, cy - 4 + Math.cos(this.animTime * 12) * 6);
-      this.bodyGfx.fillStyle(0xff6b9d, 0.98);
-      this.bodyGfx.fillCircle(cx + f * tongueLen, cy - 4, 8);
-      this.bodyGfx.fillStyle(bodyCol, 0.98);
-      this.bodyGfx.fillRoundedRect(cx - 48, cy - 42 - chomp, 96, 26, 8);
-      this.bodyGfx.lineStyle(3, 0xe8b954, 0.96);
-      this.bodyGfx.strokeRoundedRect(cx - 48, cy - 42 - chomp, 96, 26, 8);
-      this.bodyGfx.fillStyle(0xffffff, 0.96);
-      for (let t = -32; t <= 32; t += 16) {
-        this.bodyGfx.fillTriangle(cx + t - 5, cy - 16 - chomp, cx + t + 5, cy - 16 - chomp, cx + t, cy - 4 - chomp);
-        this.bodyGfx.fillTriangle(cx + t - 5, cy, cx + t + 5, cy, cx + t, cy - 12);
-      }
-      for (const ox of [-18, 0, 18]) {
-        this.bodyGfx.fillStyle(accCol, 0.98);
-        this.bodyGfx.fillCircle(cx + ox, cy - 29 - chomp, 5.5);
-      }
-    } else if (arch === 'minotaur') {
-      const spin = this.state === 'axe_whirlwind' ? this.animTime * 18 : 0;
-      this.bodyGfx.fillStyle(bodyCol, 0.98);
-      this.bodyGfx.fillRoundedRect(cx - 34, cy - 36 + bob, 68, 72, 12);
-      this.bodyGfx.lineStyle(3, 0x3a1810, 0.96);
-      this.bodyGfx.strokeRoundedRect(cx - 34, cy - 36 + bob, 68, 72, 12);
-      this.bodyGfx.fillStyle(flash ? 0xffffff : 0x5c2618, 0.98);
-      this.bodyGfx.fillEllipse(cx + f * 6, cy - 46 + bob, 44, 34);
-      this.bodyGfx.fillStyle(0xf0e4cf, 0.98);
-      this.bodyGfx.fillTriangle(cx - 14, cy - 52 + bob, cx - 44, cy - 78 + bob, cx - 4, cy - 60 + bob);
-      this.bodyGfx.fillTriangle(cx + 22, cy - 52 + bob, cx + 52, cy - 78 + bob, cx + 12, cy - 60 + bob);
-      this.bodyGfx.fillStyle(accCol, 0.98);
-      this.bodyGfx.fillCircle(cx + f * 14, cy - 48 + bob, 4.5);
-      this.bodyGfx.lineStyle(2.5, 0xffd066, 0.96);
-      this.bodyGfx.strokeCircle(cx + f * 20, cy - 38 + bob, 6);
-      if (this.state === 'axe_whirlwind') {
-        const ax = cx + Math.cos(spin) * 76;
-        const ay = cy + Math.sin(spin) * 28;
-        this.bodyGfx.lineStyle(5, 0xffe066, 0.96);
-        this.bodyGfx.lineBetween(cx, cy, ax, ay);
-        this.bodyGfx.fillStyle(0xd8e6f5, 0.96);
-        this.bodyGfx.fillCircle(ax, ay, 14);
-      } else {
-        this.bodyGfx.lineStyle(5, 0x4f3a2e, 0.96);
-        this.bodyGfx.lineBetween(cx + f * 26, cy + 28, cx + f * 48, cy - 54 + bob);
-        this.bodyGfx.fillStyle(0xb8c4d4, 0.96);
-        this.bodyGfx.fillTriangle(cx + f * 44, cy - 44 + bob, cx + f * 68, cy - 64 + bob, cx + f * 66, cy - 22 + bob);
-      }
-    } else if (arch === 'cerberus') {
-      this.bodyGfx.fillStyle(bodyCol, 0.98);
-      this.bodyGfx.fillEllipse(cx - f * 8, cy + 4 + bob, 94, 48);
-      this.bodyGfx.lineStyle(3, accCol, 0.9);
-      this.bodyGfx.strokeEllipse(cx - f * 8, cy + 4 + bob, 94, 48);
-      const stride = Math.sin(this.animTime * 11) * 10;
-      this.bodyGfx.lineStyle(9, 0x260c0a, 0.96);
-      this.bodyGfx.lineBetween(cx - 28, cy + 16, cx - 34 + stride, cy + 46);
-      this.bodyGfx.lineBetween(cx + 22, cy + 16, cx + 28 - stride, cy + 46);
-      const heads = [
-        [f * 36, -24],
-        [f * 48, -4],
-        [f * 34, 14],
-      ];
-      for (const [hx, hy] of heads) {
-        this.bodyGfx.fillStyle(flash ? 0xffffff : 0x5c1f16, 0.98);
-        this.bodyGfx.fillEllipse(cx + hx, cy + hy + bob, 32, 22);
-        this.bodyGfx.fillStyle(accCol, 0.98);
-        this.bodyGfx.fillCircle(cx + hx + f * 6, cy + hy - 3 + bob, 4);
-      }
-      this.bodyGfx.lineStyle(6, accCol, 0.92);
-      this.bodyGfx.lineBetween(cx - f * 48, cy, cx - f * 78, cy - 24 + Math.sin(this.animTime * 10) * 10);
-    } else if (arch === 'gargoyle' || arch === 'griffin') {
-      const flap = stoneMode ? -16 : Math.sin(this.animTime * 9) * 26;
-      for (const side of [-1, 1]) {
-        this.bodyGfx.fillStyle(stoneMode ? 0x6c7585 : arch === 'griffin' ? 0x32568a : 0x3b2c40, 0.92);
-        this.bodyGfx.fillTriangle(cx, cy - 8, cx + side * 88, cy - 52 - flap, cx + side * 52, cy + 12);
-        this.bodyGfx.lineStyle(2.5, accCol, 0.9);
-        this.bodyGfx.lineBetween(cx, cy - 8, cx + side * 88, cy - 52 - flap);
-      }
-      this.bodyGfx.fillStyle(bodyCol, 0.98);
-      this.bodyGfx.fillEllipse(cx, cy + bob, 66, 52);
-      this.bodyGfx.lineStyle(3, accCol, 0.9);
-      this.bodyGfx.strokeEllipse(cx, cy + bob, 66, 52);
-      this.bodyGfx.fillStyle(flash ? 0xffffff : stoneMode ? 0x8a94a6 : arch === 'griffin' ? 0xdbe8f5 : 0x625268, 0.98);
-      this.bodyGfx.fillCircle(cx + f * 24, cy - 26 + bob, 18);
-      if (arch === 'griffin') {
-        this.bodyGfx.fillStyle(0xffd066, 0.98);
-        this.bodyGfx.fillTriangle(cx + f * 36, cy - 28 + bob, cx + f * 58, cy - 20 + bob, cx + f * 36, cy - 14 + bob);
-      } else {
-        this.bodyGfx.fillStyle(0x281e2c, 0.98);
-        this.bodyGfx.fillTriangle(cx + f * 18, cy - 38 + bob, cx + f * 4, cy - 64 + bob, cx + f * 28, cy - 42 + bob);
-      }
-      this.bodyGfx.fillStyle(accCol, 0.98);
-      this.bodyGfx.fillCircle(cx + f * 30, cy - 28 + bob, 4.5);
-    } else {
-      const flap = Math.sin(this.animTime * 8) * 20;
-      this.bodyGfx.fillStyle(0x521242, 0.9);
-      this.bodyGfx.fillTriangle(cx, cy - 12, cx - f * 82, cy - 56 - flap, cx - f * 32, cy + 8);
-      this.bodyGfx.fillStyle(bodyCol, 0.98);
-      this.bodyGfx.fillEllipse(cx, cy + 4 + bob, 92, 50);
-      this.bodyGfx.lineStyle(3, accCol, 0.92);
-      this.bodyGfx.strokeEllipse(cx, cy + 4 + bob, 92, 50);
-      this.bodyGfx.fillStyle(flash ? 0xffffff : 0x661a4a, 0.98);
-      this.bodyGfx.fillCircle(cx + f * 42, cy - 12 + bob, 22);
-      this.bodyGfx.fillCircle(cx + f * 20, cy - 32 + bob, 16);
-      this.bodyGfx.fillStyle(accCol, 0.98);
-      this.bodyGfx.fillCircle(cx + f * 50, cy - 15 + bob, 4.5);
-      this.bodyGfx.fillCircle(cx + f * 26, cy - 34 + bob, 4);
-      this.bodyGfx.lineStyle(7, 0x4dff6a, 0.96);
-      this.bodyGfx.lineBetween(cx - f * 44, cy, cx - f * 88, cy - 28 + Math.sin(this.animTime * 9) * 14);
-      this.bodyGfx.fillStyle(0x5cff68, 0.98);
-      this.bodyGfx.fillCircle(cx - f * 88, cy - 28 + Math.sin(this.animTime * 9) * 14, 9);
-    }
+  public override getArtPose(): BossPose {
+    return {
+      kind: this.archetype, t: this.animTime, state: this.state, phase: this.phase,
+      flash: this.flashMs > 0, tongue: this.tongueExtend,
+      moving: Math.abs(this.vx) + Math.abs(this.vy) > 5,
+    };
   }
 
   public override destroy(): void {
     this.telegraphGfx.destroy();
-    this.bodyGfx.destroy();
     super.destroy();
   }
 }

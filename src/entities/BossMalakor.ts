@@ -1,3 +1,4 @@
+import type { BossPose } from '../graphics/boss/Pose';
 import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
@@ -46,6 +47,11 @@ export class BossMalakor extends BossBase {
     this.auraGfx = scene.add.graphics().setDepth(309);
     this.playAnim('idle');
     soundEngine.playBossRoar();
+  }
+
+  public override getArtPose(): BossPose | undefined {
+    if (this.phase < 2) return;
+    return { kind: 'malakor', t: this.auraTime, phase: this.phase, state: this.state, flash: false };
   }
 
   public isInvulnerable(): boolean {

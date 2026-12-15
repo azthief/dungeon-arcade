@@ -142,6 +142,7 @@ export interface NetEnemyState {
 }
 
 export interface NetBossState {
+  art?: import('../graphics/boss/Pose').BossPose;
   type: BossType;
   x: number;
   groundY: number;

@@ -1,3 +1,5 @@
+import { usesBossSprite } from '../graphics/boss/Pose';
+import { BossArtwork } from '../graphics/boss/BossArtwork';
 import { drawStrikeCue } from '../graphics/StrikeCue';
 import { showImpact } from '../graphics/Impact';
 import Phaser from 'phaser';
@@ -102,6 +104,8 @@ interface GuestEnemyPuppet {
 }
 
 interface GuestBossPuppet {
+  artwork: BossArtwork;
+  art?: NetBossState['art'];
   type: string;
   sprite: Phaser.GameObjects.Sprite;
   shadow: Phaser.GameObjects.Image;
@@ -679,6 +683,7 @@ export class GuestWorldRenderer {
         b.sprite.setPosition(Math.round(b.x), Math.round(b.groundY - b.z));
       }
       b.sprite.setDepth(b.groundY + 12);
+      b.artwork.sync(b, b.art);
       b.shadow.setPosition(Math.round(b.x), Math.round(b.groundY)).setDepth(b.groundY - 1);
     }
 
@@ -991,6 +996,7 @@ export class GuestWorldRenderer {
   private syncBoss(bs: NetBossState | null): void {
     if (!bs || !bs.alive) {
       if (this.boss) {
+        this.boss.artwork.destroy();
         this.boss.sprite.destroy();
         this.boss.shadow.destroy();
         this.boss = null;
@@ -1000,6 +1006,7 @@ export class GuestWorldRenderer {
     const resolvedBoss = resolveFighterSprite(this.scene, `enemy_${bs.type}`);
     if (!this.boss || this.boss.type !== bs.type) {
       if (this.boss) {
+        this.boss.artwork.destroy();
         this.boss.sprite.destroy();
         this.boss.shadow.destroy();
       }
@@ -1010,6 +1017,7 @@ export class GuestWorldRenderer {
         .setScale(resolvedBoss.scale);
       this.boss = {
         type: bs.type,
+        artwork: new BossArtwork(this.scene),
         sprite,
         shadow,
         baseScale: resolvedBoss.scale,
@@ -1034,6 +1042,9 @@ export class GuestWorldRenderer {
       };
     }
 
+    this.boss.art = bs.art;
+    this.boss.sprite.setVisible(usesBossSprite(bs.art));
+    this.boss.shadow.setVisible(bs.art?.kind !== 'ignis');
     this.boss.targetX = bs.x;
     this.boss.targetGroundY = bs.groundY;
     this.boss.targetZ = bs.z;
@@ -1350,6 +1361,7 @@ export class GuestWorldRenderer {
       e.hpFill.destroy();
     }
     if (this.boss) {
+      this.boss.artwork.destroy();
       this.boss.sprite.destroy();
       this.boss.shadow.destroy();
       this.boss = null;

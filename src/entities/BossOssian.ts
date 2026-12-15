@@ -1,3 +1,4 @@
+import type { BossPose } from '../graphics/boss/Pose';
 import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
@@ -54,7 +55,6 @@ export class BossOssian extends BossBase {
   private flashTimerMs = 0;
   private antiMagicFlashMs = 0;
 
-  private bodyGfx: Phaser.GameObjects.Graphics;
   private telegraphGfx: Phaser.GameObjects.Graphics;
   private beamGfx: Phaser.GameObjects.Graphics;
   private callbacks: BossCallbacks;
@@ -70,7 +70,6 @@ export class BossOssian extends BossBase {
 
     // Hide humanoid fallback sprite — render full giant floating Beholder!
     this.sprite.setVisible(false);
-    this.bodyGfx = scene.add.graphics().setDepth(groundY + 12);
     this.telegraphGfx = scene.add.graphics().setDepth(310);
     this.beamGfx = scene.add.graphics().setDepth(4920);
     soundEngine.playBossRoar();
@@ -120,7 +119,6 @@ export class BossOssian extends BossBase {
       this.alive = false;
       this.telegraphGfx.clear();
       this.beamGfx.clear();
-      this.bodyGfx.clear();
       this.stunGfx.clear();
       return true;
     }
@@ -154,7 +152,6 @@ export class BossOssian extends BossBase {
       this.beamGfx.clear();
       this.z = 16;
       this.updateBasePhysics(dtSec, minX, maxX);
-      this.renderBeholder();
       this.renderBossStunVisuals(dtSec);
       return;
     }
@@ -163,7 +160,6 @@ export class BossOssian extends BossBase {
       this.hurtTimer = Math.max(0, this.hurtTimer - dtMs);
       this.vx *= Math.pow(0.04, dtSec);
       this.updateBasePhysics(dtSec, minX, maxX);
-      this.renderBeholder();
       this.renderBossStunVisuals(dtSec);
       return;
     }
@@ -466,7 +462,6 @@ export class BossOssian extends BossBase {
     }
 
     this.updateBasePhysics(dtSec, minX, maxX);
-    this.renderBeholder();
     this.renderBossStunVisuals(dtSec);
   }
 
@@ -513,112 +508,15 @@ export class BossOssian extends BossBase {
     }
   }
 
-  private renderBeholder(): void {
-    this.bodyGfx.clear();
-    if (!this.alive) return;
-
-    const alpha = this.state === 'teleport_fade' ? 0.25 : 1.0;
-    const cx = Math.round(this.x);
-    const cy = Math.round(this.groundY - this.z - 52);
-    const r = this.phase === 2 ? 48 : 44;
-    const flash = this.flashTimerMs > 0;
-    const accent = this.phase === 2 ? 0xb470ff : 0x4cf0ff;
-
-    this.bodyGfx.setDepth(this.groundY + 12);
-
-    // Outer arcane halo aura + pulsing hexagonal Anti-Magic Barrier!
-    this.bodyGfx.fillStyle(accent, 0.14 * alpha);
-    this.bodyGfx.fillCircle(cx, cy, r + 18 + Math.sin(this.animTime * 6) * 5);
-
-    const amBoost = this.antiMagicFlashMs > 0 ? this.antiMagicFlashMs / 460 : 0;
-    const hexR = r + 24 + amBoost * 10;
-    this.bodyGfx.lineStyle(amBoost > 0 ? 3.5 : 1.6, amBoost > 0 ? 0xf0c2ff : 0x9b66ff, (0.34 + amBoost * 0.62) * alpha);
-    this.bodyGfx.beginPath();
-    for (let h = 0; h <= 6; h++) {
-      const a = this.animTime * 0.9 + (h * Math.PI) / 3;
-      const hx = cx + Math.cos(a) * hexR;
-      const hy = cy + Math.sin(a) * hexR;
-      if (h === 0) this.bodyGfx.moveTo(hx, hy);
-      else this.bodyGfx.lineTo(hx, hy);
-    }
-    this.bodyGfx.strokePath();
-    if (amBoost > 0) {
-      this.bodyGfx.fillStyle(0xb870ff, 0.24 * amBoost);
-      this.bodyGfx.fillCircle(cx, cy, hexR);
-    }
-
-    // 6 Writhing Eye-Stalks radiating around the top/sides!
-    const stalkAngles = [-2.55, -2.15, -1.72, -1.35, -0.95, -0.52];
-    stalkAngles.forEach((baseAng, idx) => {
-      const sway = Math.sin(this.animTime * 4.5 + idx * 1.15) * 0.26;
-      const ang = baseAng + sway;
-      const sx = cx + Math.cos(ang) * (r - 4);
-      const sy = cy + Math.sin(ang) * (r - 4);
-      const midX = cx + Math.cos(ang + sway * 0.6) * (r + 22);
-      const midY = cy + Math.sin(ang + sway * 0.6) * (r + 22);
-      const tipX = cx + Math.cos(ang - sway * 0.4) * (r + 40);
-      const tipY = cy + Math.sin(ang - sway * 0.4) * (r + 40);
-
-      this.bodyGfx.lineStyle(6, 0x252a3d, 0.95 * alpha);
-      this.bodyGfx.lineBetween(sx, sy, midX, midY);
-      this.bodyGfx.lineBetween(midX, midY, tipX, tipY);
-      this.bodyGfx.lineStyle(3, 0xb8c8d8, 0.92 * alpha);
-      this.bodyGfx.lineBetween(sx, sy, midX, midY);
-      this.bodyGfx.lineBetween(midX, midY, tipX, tipY);
-
-      // Glowing stalk eyeball at tip
-      this.bodyGfx.fillStyle(0x141829, alpha);
-      this.bodyGfx.fillCircle(tipX, tipY, 8.5);
-      this.bodyGfx.fillStyle(flash ? 0xffffff : accent, 0.95 * alpha);
-      this.bodyGfx.fillCircle(tipX + this.eyeLookX * 2, tipY + this.eyeLookY * 2, 5.5);
-      this.bodyGfx.fillStyle(0xffffff, alpha);
-      this.bodyGfx.fillCircle(tipX + this.eyeLookX * 3, tipY + this.eyeLookY * 3, 2);
-    });
-
-    // Main Giant Floating Bone-Chitin Sphere
-    this.bodyGfx.fillStyle(flash ? 0xffffff : 0x222738, 0.98 * alpha);
-    this.bodyGfx.fillCircle(cx, cy, r);
-    this.bodyGfx.fillStyle(flash ? 0xffffff : 0x3b445e, 0.92 * alpha);
-    this.bodyGfx.fillCircle(cx - 4, cy - 4, r - 6);
-    this.bodyGfx.lineStyle(3.5, 0x9fb8cc, 0.92 * alpha);
-    this.bodyGfx.strokeCircle(cx, cy, r);
-
-    // Cracked bony ridges & lower fang-jaw
-    this.bodyGfx.fillStyle(0x0c0e18, 0.96 * alpha);
-    this.bodyGfx.fillEllipse(cx + this.facing * 8, cy + 25, 44, 18);
-    this.bodyGfx.fillStyle(0xe6edf5, 0.95 * alpha);
-    for (let t = -16; t <= 16; t += 8) {
-      this.bodyGfx.fillTriangle(
-        cx + this.facing * 8 + t - 3,
-        cy + 17,
-        cx + this.facing * 8 + t + 3,
-        cy + 17,
-        cx + this.facing * 8 + t,
-        cy + 27
-      );
-    }
-
-    // Giant Central Abyssal Eye (tracks player!)
-    const ex = cx + this.facing * 12;
-    const ey = cy - 4;
-    this.bodyGfx.fillStyle(0x0c0818, alpha);
-    this.bodyGfx.fillEllipse(ex, ey, 40, 32);
-    this.bodyGfx.fillStyle(flash ? 0xffffff : 0xd8f8ff, 0.96 * alpha);
-    this.bodyGfx.fillEllipse(ex, ey, 34, 26);
-    // Glowing Iris
-    const irisX = ex + this.eyeLookX * 8;
-    const irisY = ey + this.eyeLookY * 5;
-    this.bodyGfx.fillStyle(this.state === 'petrify_windup' ? 0xffe066 : accent, 0.98 * alpha);
-    this.bodyGfx.fillCircle(irisX, irisY, 11);
-    // Vertical demonic slit pupil
-    this.bodyGfx.fillStyle(0x090412, alpha);
-    this.bodyGfx.fillEllipse(irisX, irisY, 5, 16);
-    this.bodyGfx.fillStyle(0xffffff, 0.92 * alpha);
-    this.bodyGfx.fillCircle(irisX - 3, irisY - 4, 2.5);
+  public override getArtPose(): BossPose {
+    return {
+      kind: 'ossian', t: this.animTime, state: this.state, phase: this.phase,
+      flash: this.flashTimerMs > 0, barrier: this.antiMagicFlashMs / 460,
+      lookX: this.eyeLookX * this.facing, lookY: this.eyeLookY,
+    };
   }
 
   public override destroy(): void {
-    this.bodyGfx.destroy();
     this.telegraphGfx.destroy();
     this.beamGfx.destroy();
     super.destroy();

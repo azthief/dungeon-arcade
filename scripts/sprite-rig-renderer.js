@@ -424,6 +424,10 @@
       ctx.moveTo(14, 0);
       ctx.lineTo(74, 0);
       ctx.stroke();
+      for (let x = 16; x < 68; x += 13) {
+        drawPoly(ctx, [[x,-1],[x+3,-5],[x+6,0],[x+3,5]], '#fff4a3', '#751d12', 1);
+      }
+      drawPoly(ctx, [[0,0],[8,-8],[16,0],[8,8]], '#ef8548', INK, 1.6);
     } else if (type === 'ossian_staff') {
       // Tall gnarled bone necromancer staff with glowing cyan skull lantern
       drawTaperedLimb(ctx, -30, 0, 52, 0, 3.4, 3.8, ['#dfd4ba', '#9c8e72', '#4c4234'], 2.4);
@@ -445,6 +449,8 @@
       cg.addColorStop(0.5, '#ff3660');
       cg.addColorStop(1, '#7a0a24');
       drawPoly(ctx, [[7, -4.5], [76, -2], [88, 0], [76, 2], [7, 4.5]], cg, INK, 2.2);
+      drawPoly(ctx, [[-12,1],[-10,11],[3,15],[19,6],[13,5],[4,9],[-5,7]], '#ffcc68', INK, 1.4);
+      drawEllipseShaded(ctx, 6, 0, 4, 5, 0, ['#ffefa1','#e31541','#340c2c'], 1.4);
     } else if (type === 'ignis_hammer') {
       // Colossal Ironblood Magma Warhammer
       drawTaperedLimb(ctx, -26, 0, 56, 0, 4.6, 5.2, ['#787e8a', '#444852', '#1d1f26'], 2.8);
@@ -590,6 +596,17 @@
         ctx.lineTo(26 + i * 17, 26 - i * 2);
         ctx.stroke();
       }
+      // Overlapping feather plates follow the shoulder rotation.
+      for (let i=4;i>=0;i--) {
+        ctx.save();
+        ctx.translate(10+i*13,-4-i*3);
+        ctx.rotate((i-2)*-0.13);
+        const tone = bossEnamel(ctx,['#cd5f79','#7b203e','#3c1026','#150d20'],-15,45);
+        drawPoly(ctx, [[-7,3],[0,-15],[13,-13],[20,6],[14,3],[23,37],[5,19]],tone,INK,1.6);
+        drawPoly(ctx, [[-2,-7],[6,-11],[14,0],[6,-6],[10,8]],'#f27480',null);
+        ctx.restore();
+      }
+      drawPoly(ctx, [[8,-7],[21,-29],[51,-33],[79,-28],[45,-24],[18,-14]],bossEnamel(ctx,gilt,-33,23),INK,1.4);
       // Upper wing bone claw
       drawPoly(ctx, [[0, -2], [30, -36], [42, -32], [34, -44], [24, -38], [0, -8]], '#48303a', INK, 2.0);
     } else {
@@ -620,6 +637,12 @@
       ctx.moveTo(28, -34);
       ctx.lineTo(16, 24);
       ctx.stroke();
+      for(const [x,y] of [[16,28],[44,30],[68,18],[72,-24]]) {
+        drawPoly(ctx, [[24,-34],[29,-38],[x+2,y-8],[x,y+7],[x-4,y-6]],
+          bossEnamel(ctx,['#ffd07d','#a03545','#54062a'],-32,53),INK,1.4);
+      }
+      drawPoly(ctx,[[0,0],[20,-34],[28,-47],[36,-30],[27,-23]],bossEnamel(ctx,gilt,-47,46),INK,1.4);
+      drawEllipseShaded(ctx,28,-34,4.4,6,0,['#ffe895','#f22548','#540527'],1.2);
     }
     ctx.restore();
   }
@@ -1263,7 +1286,7 @@
       backElbow: 74,
       frontShoulder: 54,
       frontElbow: 48,
-      weaponAngle: 62,
+      weaponAngle: 27,
       capeWind: 150,
       capeWave: 3.4,
       wingFlap: 8,
@@ -1747,6 +1770,124 @@
 
   // ==================== HEADS / HELMS / HATS / CROWNS ====================
 
+  function bossEnamel(ctx, colors, y, h) {
+    const g = ctx.createLinearGradient(-5, y, 6, y + h);
+    colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+    return g;
+  }
+
+  const gilt = ['#fff7ac', '#efab43', '#853527', '#3c1a24'];
+  const moonsteel = ['#f7ffec', '#a3abc8', '#5b526e', '#231b31'];
+
+  function drawBossHelm(ctx, headType) {
+    const iron = headType === 'malakor_helm';
+    const widow = headType === 'carmilla_mitre';
+    const trim = iron ? moonsteel : gilt;
+    const glow = iron ? '#ff6018' : widow ? '#ff104a' : '#f13aff';
+    const metal = bossEnamel(ctx, trim, -27, 28);
+    const poly = (points, fill, stroke = INK, width = 1.6) => drawPoly(ctx, points, fill, stroke, width);
+    if (iron) {
+      for (const sign of [-1, 1]) {
+        ctx.save();
+        ctx.scale(sign, 1);
+        poly([[2,-12],[16,-21],[19,-31],[25,-24],[22,-14],[10,-4]], metal);
+        poly([[18,-30],[16,-19],[6,-11],[19,-17]], '#fff2bd', null);
+        poly([[6,-16],[13,-20],[18,-12],[9,-6]], bossEnamel(ctx, gilt, -19, 13));
+        ctx.restore();
+      }
+      poly([[-13,-10],[-5,-17],[6,-15],[13,-7],[11,9],[3,15],[-11,8]], bossEnamel(ctx, trim, -16, 28));
+      poly([[-4,-1],[14,-6],[11,7],[4,11],[-5,5]], '#1e0d1c');
+      poly([[-14,-9],[-2,-13],[2,-23],[7,-13],[13,-9],[-2,-1],[-13,1]], bossEnamel(ctx, gilt, -19, 25));
+      poly([[-1,2],[13,-4],[9,2],[2,4]], '#ff641c', null);
+      drawGlow(ctx, 6, 0, 9, glow, 0.76);
+      poly([[2,1],[11,-2],[8,1],[3,2]], '#fffcc6', null);
+      for (let x = 1; x <= 10; x += 4) poly([[x,5],[x+2,4],[x+2,12],[x,11]], '#dfc8a1', INK, 0.8);
+      poly([[-13,1],[-8,-6],[-3,-2],[-3,12],[-12,9]], metal);
+    } else {
+      // The face stays in shadow under the brow. These fine lines must still
+      // read in a 20-pixel head on the native 960-pixel playfield.
+      poly([[-12,-11],[7,-12],[3,5],[-9,12],[-8,19],[-20,12],[-17,1]], widow ? '#700e31' : '#311835');
+      poly([[-6,-5],[9,-9],[10,0],[12,2],[9,3],[8,9],[4,11],[-5,6]], bossEnamel(ctx, ['#d4858b','#ffefd0','#bf8286'], -7, 17));
+      poly([[-6,-5],[3,1],[11,-4],[9,0],[5,3],[0,3]], '#43112c', null);
+      poly([[1,0],[7,1],[4,2]], glow, null);
+      poly([[4,6],[9,5],[8,7]], '#89122f', null);
+      poly([[-12,-5],[-4,-8],[1,-4],[-4,1],[-7,12],[-10,1],[-14,7]], widow ? '#351525' : '#d0b4d4', INK, 1.2);
+      if (widow) {
+        poly([[-13,-6],[-10,-21],[0,-29],[11,-22],[12,-6]], bossEnamel(ctx, ['#ff8064','#b90e42','#480f2d'], -30, 27));
+        poly([[-11,-19],[0,-28],[10,-21],[0,-23]], '#ffcb72', null);
+        poly([[-6,-7],[-2,-20],[1,-16],[5,-21],[7,-7]], metal, INK, 1);
+      } else {
+        poly([[-13,-5],[-22,-25],[-10,-19],[-5,-24],[3,-33],[7,-19],[19,-25],[11,-7]], metal);
+        poly([[-11,-10],[-17,-20],[-4,-14],[4,-28],[7,-13],[15,-20],[10,-9]], '#431440', null);
+      }
+      poly([[-17,-17],[-3,-10],[4,-15],[11,-11],[15,-17],[11,-5],[5,-6],[3,-3],[-9,-6]], bossEnamel(ctx, gilt, -16, 13));
+      poly([[-2,-10],[3,-17],[8,-10],[3,-5]], glow, INK, 1.1);
+      poly([[1,-11],[3,-15],[4,-11],[3,-9]], '#fffbc5', null);
+      drawEllipseShaded(ctx, -6, 6, 2.2, 4.3, 0, gilt, 1.1);
+    }
+  }
+
+  function drawBossRegalia(ctx, id, spec, sk, pose) {
+    const widow = id === 'boss_carmilla';
+    const iron = id === 'boss_malakor';
+    const edge = iron ? moonsteel : gilt;
+    const s = spec.scale;
+    const wave = Math.sin(pose.capeWave || 0);
+    const enamel = [iron ? '#afc6da' : '#ff9781', spec.armorLight, spec.armorMid, spec.armorDark];
+    ctx.save();
+    ctx.translate(sk.pelvis.x, sk.pelvis.y);
+    ctx.scale(s,s);
+    // Layered hip plates and split, windblown tabard
+    const len = widow ? 31 : 24;
+    drawPoly(ctx, [[-11,-2],[8,-2],[2,len],[-6,len-7],[-19+wave*4,len+1],[-14,10]],
+      bossEnamel(ctx, spec.clothColors, -3, len), INK, 1.5);
+    drawPoly(ctx, [[-7,2],[4,4],[0,len-3],[-2,len-11],[-15+wave*4,len-5]], spec.clothColors[0], null);
+    drawPoly(ctx, [[2,0],[9,0],[4,len],[-2,len-7],[2,len-5]], bossEnamel(ctx, edge, 0, len), INK, 0.8);
+    for (let i=2;i>=0;i--) {
+      const y = 5 * i;
+      drawPoly(ctx, [[-11,y-3],[2,y],[0,y+8],[-16,y+4]], bossEnamel(ctx,enamel,y-3,10), INK, 1.3);
+      drawPoly(ctx, [[-13,y+1],[0,y+5],[0,y+7],[-15,y+3]], edge[1], null);
+    }
+    ctx.restore();
+    ctx.save();
+    ctx.translate(sk.torsoEnd.x, sk.torsoEnd.y);
+    ctx.rotate(Math.atan2(sk.torsoEnd.x-sk.pelvis.x, sk.pelvis.y-sk.torsoEnd.y));
+    ctx.scale(s,s);
+    drawPoly(ctx,[[-12,4],[-22,-16],[-5,-6],[10,-10],[14,3],[10,12],[-11,14]],
+      bossEnamel(ctx, spec.capeColors,-12,26), INK, 1.5);
+    for(let i=2;i>=0;i--) {
+      const y=3+i*6;
+      drawPoly(ctx,[[-10,y-2],[12,y-4],[10,y+6],[5,y+11],[-10,y+5]],bossEnamel(ctx,enamel,y-5,17),INK,1.6);
+      drawPoly(ctx,[[-4,y+4],[5,y+7],[11,y+3],[5,y+10]],edge[1],null);
+    }
+    drawPoly(ctx, [[4,10],[10,2],[15,8],[10,16]], edge[0],INK,1);
+    drawPoly(ctx, [[7,9],[10,5],[13,8],[10,13]], iron?'#ff5221':'#ec1740',null);
+    drawPoly(ctx,[[-12,21],[2,25],[10,21],[11,28],[1,31],[-14,27]],bossEnamel(ctx,edge,20,11),INK,1.5);
+    ctx.restore();
+  }
+
+  function drawBossPauldron(ctx, id, spec, sk) {
+    const iron = id === 'boss_malakor';
+    const widow = id === 'boss_carmilla';
+    const edge = iron ? moonsteel : gilt;
+    const gem = iron ? '#ff520e' : widow ? '#f8274c' : '#ef41ff';
+    ctx.save();
+    ctx.translate(sk.frontShJ.x,sk.frontShJ.y);
+    const size=spec.scale*(widow ? 0.85 : 1);
+    ctx.scale(size,size);
+    const trim = bossEnamel(ctx,edge,-16,24);
+    const enamel = bossEnamel(ctx,['#ffe1da',spec.armorLight,spec.armorMid,spec.armorDark],-13,23);
+    drawPoly(ctx,[[-14,-1],[-24,-17],[-10,-12],[-10,-21],[2,-8],[6,1]],trim,INK,1.6);
+    drawPoly(ctx,[[-17,4],[-14,-7],[-4,-13],[5,-10],[10,-3],[10,5],[2,11],[-9,7]],enamel,INK,1.9);
+    drawPoly(ctx,[[-17,2],[-7,4],[3,7],[9,1],[9,6],[3,12],[-9,8],[-18,6]],trim,INK,1.1);
+    drawPoly(ctx,[[-14,-4],[-5,-11],[3,-9],[-6,-7]],edge[0],null);
+    drawPoly(ctx,[[-9,-2],[-2,-10],[5,-2],[0,7]],trim,INK,1.1);
+    drawPoly(ctx,[[-6,-2],[-2,-7],[2,-2],[0,4]],gem,INK,0.8);
+    drawGlow(ctx,-2,-2,8,gem,0.56);
+    drawPoly(ctx,[[-4,-2],[-2,-6],[-1,-3],[-2,0]],'#fff9bb',null);
+    ctx.restore();
+  }
+
   function drawHead(ctx, headType, hx, hy, pitchDeg, scale = 1) {
     ctx.save();
     ctx.translate(hx, hy);
@@ -1900,19 +2041,7 @@
         ctx.fillRect(tx, 5.2, 1.2, 2.0);
       }
     } else if (headType === 'malakor_helm') {
-      // Judge of Ash towering horned dark iron cathedral helm
-      drawEllipseShaded(ctx, 0, -2, 11, 13, 0, ['#888e9c', '#404450', '#181a22'], 2.5);
-      // Massive sweeping ash-iron horns
-      drawPoly(ctx, [[-7, -10], [-18, -24], [-12, -28], [-2, -13]], '#6a6e7c', INK, 2.4);
-      drawPoly(ctx, [[5, -10], [16, -24], [10, -28], [1, -13]], '#6a6e7c', INK, 2.4);
-      // Central crown spike
-      drawPoly(ctx, [[-2, -13], [1, -24], [4, -13]], '#ff5c38', INK, 2.0);
-      // Blazing furnace visor slit
-      ctx.fillStyle = '#120608';
-      ctx.fillRect(1, -4, 10, 3.2);
-      drawGlow(ctx, 6, -2.5, 9, '#ff3e24', 0.95);
-      ctx.fillStyle = '#ffbe70';
-      ctx.fillRect(2.5, -3.2, 7, 1.6);
+      drawBossHelm(ctx, headType);
     } else if (headType === 'ossian_crown') {
       // Crowned Skeletal Arch-Lich
       drawEllipseShaded(ctx, 0, -2, 10, 11, 0, ['#f4ecda', '#c2b498', '#685c48'], 2.4);
@@ -1934,21 +2063,7 @@
       ctx.fillRect(2, -4, 2, 2);
       ctx.fillRect(7, -4, 2, 2);
     } else if (headType === 'carmilla_mitre') {
-      // Pale vampiric face with golden eyes & tall crimson archbishop mitre crown
-      drawEllipseShaded(ctx, 1, 0, 9, 10, 0, ['#f4e4e8', '#c8aeb6', '#7a626c'], 2.2);
-      // Flowing crimson-black hair
-      drawPoly(ctx, [[-8, -2], [-15, 10], [-9, 14], [-4, 4]], '#2c0a14', INK, 2.0);
-      // Tall crimson & gold Gothic Archbishop Mitre
-      drawPoly(ctx, [[-10, -6], [-8, -22], [1, -28], [9, -20], [10, -6]], '#9e1632', '#f4c85a', 2.4);
-      drawPoly(ctx, [[-10, -6], [-8, -22], [1, -28], [9, -20], [10, -6]], null, INK, 2.4);
-      // Gold crescent emblem on mitre
-      drawEllipseShaded(ctx, 2, -16, 3.8, 3.8, 0, ['#fff0a8', '#f0bc48', '#8a5c14'], 1.4);
-      // Glowing vampire crimson eyes
-      drawGlow(ctx, 4, -2, 6, '#ff2656', 0.92);
-      drawGlow(ctx, 8.5, -2, 6, '#ff2656', 0.92);
-      ctx.fillStyle = '#ffe0ea';
-      ctx.fillRect(3.2, -2.8, 2.2, 1.6);
-      ctx.fillRect(7.8, -2.8, 2.2, 1.6);
+      drawBossHelm(ctx, headType);
     } else if (headType === 'ignis_helm') {
       // Heavy anvil-plate molten golem head with furnace grille
       drawPoly(ctx, [[-11, -11], [10, -11], [13, 0], [10, 10], [-11, 10]], '#484b56', INK, 2.8);
@@ -1964,25 +2079,7 @@
       ctx.fillRect(4, -4, 1.6, 5);
       ctx.fillRect(8, -4, 1.6, 5);
     } else if (headType === 'ashvael_crown') {
-      // Sovereign of the Blood Eclipse: Pale gothic lord face + dark hair + ornate horned gold-obsidian crown
-      drawPoly(ctx, [[-9, -2], [-17, 10], [-12, 16], [-5, 6]], '#1a121c', INK, 2.0);
-      drawEllipseShaded(ctx, 1, 0, 9.2, 10.5, 0, ['#e4d8dc', '#a6969e', '#584c56'], 2.2);
-      // Ornate horned dark-gold eclipse crown
-      drawPoly(
-        ctx,
-        [[-10, -7], [-16, -22], [-9, -14], [-4, -19], [1, -26], [6, -18], [14, -23], [10, -7]],
-        '#cfa048',
-        INK,
-        2.4
-      );
-      // Ruby crown gem
-      drawEllipseShaded(ctx, 2, -12, 2.6, 3.4, 0, ['#ff8aa2', '#e0163e', '#5c0618'], 1.4);
-      // Burning crimson eclipse eyes
-      drawGlow(ctx, 4, -2.5, 7, '#ff2644', 0.96);
-      drawGlow(ctx, 8.5, -2.5, 7, '#ff2644', 0.96);
-      ctx.fillStyle = '#ffd8c8';
-      ctx.fillRect(3.2, -3.2, 2.2, 1.6);
-      ctx.fillRect(7.8, -3.2, 2.2, 1.6);
+      drawBossHelm(ctx, headType);
     }
     ctx.restore();
   }
@@ -2290,6 +2387,7 @@
   }
 
   function renderHumanoidFrame(ctx, id, pose, frameW, frameH) {
+    const boss = ['boss_malakor', 'boss_carmilla', 'boss_ashvael'].includes(id);
     const dressed = ['paladin', 'mercenary', 'witchhunter', 'cleric', 'crimson_knight'].includes(id);
     const spec = HUMANOID_SPECS[id];
     const s = spec.scale;
@@ -2300,7 +2398,7 @@
     }
 
     // First compute skeleton at nominal origin to solve exact ground-foot alignment!
-    const nominalX = frameW * 0.44;
+    const nominalX = frameW * (boss ? 0.5 : 0.44);
     const nominalY = frameH * 0.58;
     const probe = computeHumanoidSkeleton(spec, pose, nominalX, nominalY);
     const targetBottomY = frameH - 2 + (pose.airborneOffset || 0) * s;
@@ -2432,7 +2530,7 @@
         drawEllipseShaded(ctx, sk.frontKneeJ.x + 1 * s, sk.frontKneeJ.y, 4.2 * s, 4.6 * s, 0, ['#eef4fa', spec.armorMid, spec.armorDark], 1.8);
       }
       drawTaperedLimb(ctx, sk.frontKneeJ.x, sk.frontKneeJ.y, sk.frontAnkleJ.x, sk.frontAnkleJ.y, spec.legR[1] * s, spec.legR[2] * s, frontLegColors, 2.4);
-      if (dressed) drawBracer(ctx, spec, sk.frontKneeJ, sk.frontAnkleJ, spec.legR[1]);
+      if (dressed || boss) drawBracer(ctx, spec, sk.frontKneeJ, sk.frontAnkleJ, spec.legR[1]);
       drawBoot(ctx, sk.frontAnkleJ, pose.isSlide ? -30 : 0, s, frontLegColors);
     }
 
@@ -2572,6 +2670,7 @@
       1.5
     );
 
+    if (boss) drawBossRegalia(ctx, id, spec, sk, pose);
     if (dressed) drawMantle(ctx, id, sk, spec, pose);
     // 10. Head / Helm / Hat / Crown
     drawHead(ctx, spec.headType, sk.head.x, sk.head.y, pose.headPitch || 0, s);
@@ -2602,8 +2701,9 @@
     }
     drawTaperedLimb(ctx, sk.frontElJ.x, sk.frontElJ.y, sk.frontHandJ.x, sk.frontHandJ.y, spec.armR[1] * s, spec.armR[2] * s, frontArmColors, 2.3);
 
-    if (dressed) {
-      drawPauldron(ctx, sk, spec);
+    if (dressed || boss) {
+      if (boss) drawBossPauldron(ctx, id, spec, sk);
+      else drawPauldron(ctx, sk, spec);
       drawBracer(ctx, spec, sk.frontElJ, sk.frontHandJ, spec.armR[1]);
     }
     // Primary weapon in front hand
@@ -3103,11 +3203,11 @@
     { id: 'blood_bat', kind: 'blood_bat', frameW: 128, frameH: 128 },
     { id: 'magma_spider', kind: 'magma_spider', frameW: 128, frameH: 128 },
     // Bosses (5) — 15 frames @ 192x192
-    { id: 'boss_malakor', kind: 'boss', frameW: 192, frameH: 192 },
+    { id: 'boss_malakor', kind: 'boss', frameW: 384, frameH: 320, columns: 5, floorY: 288 },
     { id: 'boss_ossian', kind: 'boss', frameW: 192, frameH: 192 },
-    { id: 'boss_carmilla', kind: 'boss', frameW: 192, frameH: 192 },
+    { id: 'boss_carmilla', kind: 'boss', frameW: 384, frameH: 320, columns: 5, floorY: 288 },
     { id: 'boss_ignis', kind: 'boss', frameW: 192, frameH: 192 },
-    { id: 'boss_ashvael', kind: 'boss', frameW: 192, frameH: 192 },
+    { id: 'boss_ashvael', kind: 'boss', frameW: 384, frameH: 320, columns: 5, floorY: 288 },
   ];
 
   const heroPoses = getHeroPoses();
@@ -3125,8 +3225,11 @@
     const hctx = hiCanvas.getContext('2d');
 
     const outCanvas = document.createElement('canvas');
-    outCanvas.width = def.frameW * frameCount;
-    outCanvas.height = def.frameH;
+    // Leave room for full overhead strikes and unfolded wings without
+    // exceeding a 4096px texture limit. Phaser reads panels in row order.
+    const columns = def.columns || frameCount;
+    outCanvas.width = def.frameW * columns;
+    outCanvas.height = def.frameH * Math.ceil(frameCount / columns);
     const octx = outCanvas.getContext('2d');
     octx.imageSmoothingEnabled = true;
     octx.imageSmoothingQuality = 'high';
@@ -3141,7 +3244,8 @@
       } else if (def.kind === 'enemy') {
         renderHumanoidFrame(hctx, def.id, enemyPoses[f], def.frameW, def.frameH);
       } else if (def.kind === 'boss') {
-        renderHumanoidFrame(hctx, def.id, bossPoses[f], def.frameW, def.frameH);
+        // The last row of pixels below the floor accommodates the follow-through.
+        renderHumanoidFrame(hctx, def.id, bossPoses[f], def.frameW, def.floorY ?? def.frameH);
       } else if (def.kind === 'hellhound') {
         renderHellhoundFrame(hctx, f, def.frameW, def.frameH);
       } else if (def.kind === 'blood_bat') {
@@ -3151,12 +3255,14 @@
       }
 
       hctx.restore();
-      octx.drawImage(hiCanvas, 0, 0, hiCanvas.width, hiCanvas.height, f * def.frameW, 0, def.frameW, def.frameH);
+      octx.drawImage(hiCanvas, 0, 0, hiCanvas.width, hiCanvas.height, (f % columns) * def.frameW, Math.floor(f / columns) * def.frameH, def.frameW, def.frameH);
     }
 
     return {
       id: def.id,
       kind: def.kind,
+      floorY: def.floorY ?? def.frameH,
+      columns,
       frameW: def.frameW,
       frameH: def.frameH,
       frameCount,
@@ -3219,14 +3325,14 @@
         const drawSize = cellH - 30;
         ctx.drawImage(
           r.canvas,
-          fIdx * r.frameW,
-          0,
+          (fIdx % r.columns) * r.frameW,
+          Math.floor(fIdx / r.columns) * r.frameH,
           r.frameW,
           r.frameH,
           x0 + (cellW - drawSize) * 0.5,
-          fy + 2,
+          fy + 2 + drawSize * (1-r.floorY/r.frameW),
           drawSize,
-          drawSize
+          drawSize * r.frameH/r.frameW
         );
         ctx.fillStyle = '#bfb0c8';
         ctx.font = '10px monospace';
@@ -3241,12 +3347,13 @@
     const results = SHEET_DEFINITIONS.map((def) => renderSingleSheet(def));
     const previewDataUrl = includePreview ? renderPreviewContactSheet(results) : null;
     return {
-      sheets: results.map(({ id, kind, frameW, frameH, frameCount, dataUrl }) => ({
+      sheets: results.map(({ id, kind, frameW, frameH, frameCount, columns, dataUrl }) => ({
         id,
         kind,
         frameW,
         frameH,
         frameCount,
+        columns,
         dataUrl,
       })),
       previewDataUrl,

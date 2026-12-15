@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>붉은 일식의 성채 · 보스 도감</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: radial-gradient(ellipse at 50% 12%, #291624, transparent 72%), #0c0a11;
+        color: #ffefda;
+        font:
+          14px 'Apple SD Gothic Neo',
+          'Noto Sans KR',
+          sans-serif;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+      }
+      main {
+        width: min(96vw, 1240px, calc((100svh - 170px) * 2.11));
+        min-width: min(96vw, 690px);
+        margin: 7px auto;
+      }
+      header,
+      footer,
+      nav,
+      .ctrl {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      header,
+      footer {
+        justify-content: space-between;
+      }
+      header {
+        margin: 0 0 12px;
+      }
+      header span {
+        font:
+          700 10px Georgia,
+          serif;
+        letter-spacing: 0.22em;
+        color: #dba46c;
+      }
+      h1 {
+        font-size: clamp(19px, 2vw, 27px);
+        margin: 2px 0 0;
+        letter-spacing: -0.05em;
+      }
+      h1 small {
+        font-size: 0.62em;
+        color: #dda667;
+        font-weight: 500;
+        margin-left: 12px;
+        letter-spacing: 0;
+      }
+      button,
+      a {
+        font: inherit;
+        color: #f1e5d8;
+        background: #1f1924;
+        border: 1px solid #483542;
+        border-radius: 4px;
+        cursor: pointer;
+        text-decoration: none;
+        min-height: 34px;
+        padding: 7px 14px;
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      button:hover,
+      a:hover {
+        border-color: #d6a468;
+        color: #ffdfae;
+      }
+      button[aria-pressed='true'] {
+        background: linear-gradient(#632439, #391324);
+        border-color: #db9c56;
+        color: #ffdf98;
+        box-shadow: 0 0 14px #b23b4423 inset;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: wait;
+      }
+      nav {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        margin: 0 0 9px;
+      }
+      nav button {
+        font-size: 13px;
+        padding: 6px;
+      }
+      nav button b {
+        color: #dbab72;
+        font:
+          700 14px Georgia,
+          serif;
+        margin-right: 7px;
+      }
+      figure {
+        position: relative;
+        margin: 0;
+        background: #0e0b14;
+        aspect-ratio: 960/451;
+        border-radius: 5px;
+        outline: 1px solid #996b48;
+        overflow: hidden;
+        isolation: isolate;
+        box-shadow: 0 16px 35px #06020a77;
+      }
+      iframe {
+        position: absolute;
+        left: 0;
+        top: -13.96%;
+        height: 119.735%;
+        width: 100%;
+        border: 0;
+        pointer-events: none;
+      }
+      figure:after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        box-shadow: 0 0 80px #06040dbb inset;
+        background: linear-gradient(0deg, #100b18 0%, #100b18ce 8%, transparent 24%, transparent 85%, #110d1966);
+        pointer-events: none;
+      }
+      #status {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        z-index: 5;
+        background: #140e19;
+        color: #eed6b5;
+        font-weight: 700;
+      }
+      #status[hidden] {
+        display: none;
+      }
+      .label {
+        position: absolute;
+        bottom: 4%;
+        left: 26%;
+        transform: translateX(-50%);
+        z-index: 3;
+        text-align: center;
+        white-space: nowrap;
+        text-shadow: 0 1px 4px #000;
+      }
+      .label.alt {
+        left: 73%;
+      }
+      .label b {
+        display: block;
+        font:
+          700 clamp(9px, 1vw, 12px) Georgia,
+          serif;
+        letter-spacing: 0.18em;
+        color: #f0b46e;
+      }
+      .label strong {
+        font-size: clamp(15px, 1.6vw, 21px);
+        display: block;
+        margin-top: 3px;
+      }
+      .label.alt b {
+        color: #ff8888;
+      }
+      footer {
+        margin-top: 11px;
+        gap: 10px;
+      }
+      footer span {
+        color: #cbbac4;
+        line-height: 1.45;
+        font-size: 13px;
+      }
+      a {
+        background: #f2cf91;
+        color: #2a1021;
+        display: flex;
+        align-items: center;
+        padding-inline: 16px;
+        border-color: #ffe2a2;
+      }
+      a:hover {
+        background: #ffdfa2;
+        color: #1b0c16;
+      }
+      button:focus-visible,
+      a:focus-visible {
+        outline: 2px solid #fff5b2;
+        outline-offset: 2px;
+      }
+      @media (max-width: 850px) {
+        nav button {
+          font-size: 12px;
+        }
+        nav button b {
+          font-size: 12px;
+        }
+        footer span {
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 710px) {
+        nav {
+          grid-template-columns: repeat(3, 1fr);
+        }
+        footer {
+          flex-wrap: wrap;
+        }
+        footer span {
+          order: 2;
+          width: 100%;
+        }
+        button,
+        a {
+          padding: 6px 10px;
+        }
+        h1 small {
+          display: none;
+        }
+        .label strong {
+          font-size: 12px;
+        }
+        .label b {
+          font-size: 8px;
+        }
+        .label {
+          bottom: 2%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <span>CITADEL OF THE BLOOD ECLIPSE</span>
+          <h1>보스 도감<small id="place"></small></h1>
+        </div>
+        <a href="./index.html?skipIntro=1" target="_blank" rel="noopener">게임 시작 ↗</a>
+      </header>
+      <nav aria-label="스테이지"></nav>
+      <figure>
+        <iframe
+          src="./index.html?skipIntro=1"
+          tabindex="-1"
+          title="중간보스와 스테이지 보스 동작 미리보기"
+        ></iframe>
+        <div class="label"><b>◆ MID-BOSS ◆</b><strong id="left"></strong></div>
+        <div class="label alt"><b>◆ BOSS ◆</b><strong id="right"></strong></div>
+        <div id="status" role="status">성채의 문을 여는 중…</div>
+      </figure>
+      <footer>
+        <div class="ctrl">
+          <button id="base">기본형</button><button id="awaken">각성</button
+          ><button id="final" hidden>최종형</button>
+        </div>
+        <span id="tip"></span>
+        <div class="ctrl"><button id="attack">공격 동작</button><button id="pause">일시정지</button></div>
+      </footer>
+    </main>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        iframe = $('iframe'),
+        statusBox = $('#status'),
+        wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const list = [
+        ['1', '대성당', '미노타우로스', '말라코르'],
+        ['2A', '납골당', '거대 미믹', '오시안'],
+        ['2B', '수도원', '진홍 가고일', '카밀라'],
+        ['3', '용광로', '케르베로스', '이그니스'],
+        ['4', '첨탑 다리', '폭풍 그리폰', '베스페르'],
+        ['5', '알현실', '일식 키메라', '아슈바엘'],
+      ];
+      const hints = [
+        '돌진 직전 숙이는 뿔과 불꽃이 이는 도끼',
+        '혀를 뻗는 미믹과 석화 직전 금빛으로 빛나는 마안',
+        '날개를 접는 석화 방어와 거미 여왕의 변신',
+        '각 머리의 화염 숨결과 이그니스의 장갑 노심',
+        '그리폰의 깃털과 베스페르의 날갯짓',
+        '독사 꼬리와 일식의 군주가 펼치는 마룡의 날개',
+      ];
+      let g,
+        Mid,
+        s,
+        a,
+        b,
+        t = 0,
+        id = 5,
+        form = 3,
+        attack = true,
+        paused = false,
+        busy = true,
+        ready = false;
+      const buttons = list.map(([n, label], i) => {
+        const btn = document.createElement('button');
+        btn.innerHTML = '<b>' + n + '</b>' + label;
+        btn.onclick = () => openStage(i);
+        $('nav').append(btn);
+        return btn;
+      });
+      const pressed = (b, v) => b.setAttribute('aria-pressed', String(v));
+      const key = (i) => 'Stage' + list[i][0] + 'Scene';
+      function ui() {
+        buttons.forEach((btn, i) => {
+          pressed(btn, id === i);
+          btn.disabled = busy;
+        });
+        ['base', 'awaken', 'final'].forEach((n, i) => {
+          const btn = $('#' + n);
+          pressed(btn, form === i + 1);
+          btn.disabled = busy;
+        });
+        $('#attack').disabled = $('#pause').disabled = busy;
+        $('#final').hidden = id !== 5;
+        pressed($('#attack'), attack);
+        $('#base').textContent = id === 3 ? '노심 잠금' : '기본형';
+        $('#awaken').textContent = id === 3 ? '노심 개방' : '각성';
+        $('#pause').textContent = paused ? '재생' : '일시정지';
+        $('#tip').textContent = hints[id];
+        $('#left').textContent = list[id][2];
+        $('#right').textContent =
+          id === 2 && form === 2
+            ? '카밀라 · 거미 여왕'
+            : id === 5 && form === 3
+              ? '아슈바엘 · 대악마'
+              : list[id][3];
+      }
+      async function go(target, data) {
+        const next = g.scene.getScene(target);
+        await new Promise((resolve) => {
+          next.events.once('create', resolve);
+          g.scene.getScenes(true)[0].scene.start(target, data);
+        });
+        next.helpOpen = true;
+        return next;
+      }
+      async function openStage(i) {
+        if (!ready || busy) return;
+        busy = true;
+        id = i;
+        form = i === 5 ? 3 : i === 2 || i === 3 ? 2 : 1;
+        ui();
+        statusBox.hidden = false;
+        statusBox.textContent = '스테이지를 여는 중…';
+        try {
+          // Stage updates are frozen. Only the poses and textures run in the viewer.
+          s = await go(key(i), { classId: 'paladin' });
+          $('#place').textContent = s.stageDef.titleKo;
+          const x = s.stageDef.bossArenaMaxX - 960;
+          s.cameras.main.scrollX = x;
+          s.updateParallaxBackgrounds(x);
+          s.showGoBanner(false);
+          for (const obj of s.children.list) {
+            if (obj.depth >= 600 || (obj.depth > 250 && obj.scrollFactorX !== 0)) obj.setVisible(false);
+          }
+          s.player.sprite.setVisible(false);
+          s.player.shadow.setVisible(false);
+          s.props.forEach((o) => o.sprite.setVisible(false));
+          const noop = {};
+          a = new Mid(s, s.stageDef.id, x + 244, 393, noop);
+          b = s.createStageBoss(x + (i === 3 ? 705 : 699), 393, noop);
+          a.facing = 1;
+          b.facing = -1;
+          if (i === 3) {
+            b.x = x + 777;
+            b.groundY = 361;
+            b.arenaMinX = x;
+          }
+          a.shadow.setPosition(a.x, 393).setDepth(392);
+          b.shadow.setPosition(b.x, 393).setDepth(392);
+          b.sprite.anims.stop();
+          b.sprite.setFlipX(true);
+          b.sprite.setPosition(b.x, 393).setDepth(404);
+          changeForm(form);
+          busy = false;
+          ui();
+          await wait(85);
+          statusBox.hidden = true;
+        } catch (err) {
+          fail(err);
+        }
+      }
+      function changeForm(v) {
+        form = v;
+        t = 0;
+        a.phase = v === 1 ? 1 : 2;
+        b.phase = v;
+        if (id === 5) b.round = v === 3 ? 2 : 1;
+        b.sprite.setVisible(id === 0 || (id === 2 && v === 1) || (id === 5 && v < 3));
+        b.shadow.setScale(id === 5 && v === 3 ? 2.7 : id === 2 && v === 2 ? 2.2 : 1.75);
+        b.sprite.setAlpha(1);
+        ui();
+        pose();
+      }
+      function pose() {
+        const beat = attack ? t % 4.7 : 0;
+        const wind = beat > 1.2 && beat < 2.1,
+          hit = beat >= 2.1 && beat < 2.8;
+        a.animTime = b.auraTime = b.animTime = t;
+        a.state = hit
+          ? ['axe_whirlwind', 'tongue_lash', 'blood_cross', 'tri_breath', 'gale_flap', 'lion_roar'][id]
+          : wind
+            ? ['bull_charge_windup', 'tongue_windup', 'stone_guard', 'tri_breath', 'thunder_call', 'serpent_venom'][
+                id
+              ]
+            : 'idle';
+        a.tongueExtend = id === 1 && hit ? Math.sin(((beat - 2.1) * Math.PI) / 0.7) * 240 : 0;
+        b.state = hit
+          ? ['cleave_hit', 'petrify_flash', 'dive_drop', 'forge', 'breath_fire', 'combo_hit1'][id]
+          : wind
+            ? ['cleave_windup', 'petrify_windup', 'dive_leap', 'forge', 'breath_windup', 'nova_windup'][id]
+            : 'idle';
+        b.eyeLookX = -0.8;
+        b.eyeLookY = Math.sin(t * 2) * 0.4;
+        b.z =
+          id === 4
+            ? 53 + Math.sin(t * 3) * 9
+            : id === 1
+              ? 32 + Math.cos(t * 3) * 8
+              : id === 2 && form > 1 && (wind || hit)
+                ? Math.max(0, Math.sin(((beat - 1.2) * Math.PI) / 1.6)) * 94
+                : 0;
+        if (b.sprite.visible) {
+          const f =
+            beat >= 1.82 && beat < 2.66 ? 7 + Math.min(3, Math.floor((beat - 1.82) * 4.8)) : Math.floor(t * 4) % 3;
+          b.sprite.setFrame(f);
+        }
+        if (id === 3) {
+          b.coreExposedMs = form === 2 ? 4000 : 0;
+          for (const [index, h] of [b.leftHand, b.rightHand].entries()) {
+            h.x = b.x - (index ? 161 : 263);
+            h.groundY = index ? 395 : 355;
+            h.targetX = h.x;
+            h.targetY = h.groundY;
+            h.state = 'hover';
+            h.z = 64 + Math.sin(t * 4 + index) * 11;
+            if (!index && attack && beat > 1.2 && beat < 3.6) {
+              h.timerMs = (860 * (2.1 - beat)) / 0.9;
+              h.state = wind ? 'windup' : 'embedded';
+              h.z = wind ? 105 : 0;
+            }
+          }
+        }
+        a.syncArtwork();
+        b.syncArtwork();
+      }
+      let last = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.06, (now - last) * 0.001);
+        last = now;
+        if (!busy && s && !paused) {
+          t += dt;
+          pose();
+        }
+        requestAnimationFrame(tick);
+      }
+      function fail(e) {
+        console.error(e);
+        statusBox.hidden = false;
+        statusBox.textContent = '미리보기를 불러오지 못했습니다. 페이지를 새로고침해 주세요.';
+      }
+      async function init() {
+        ui();
+        for (let i = 0; i < 300; i++) {
+          g = iframe.contentWindow.__DUNGEON_GAME__;
+          if (g?.scene.isActive('TitleScene')) break;
+          await wait(75);
+        }
+        if (!g?.scene.isActive('TitleScene')) throw Error('boot timed out');
+        // Obtain the actual mid-boss class from the same Phaser instance as the scene.
+        const secret = await go('SecretRoomScene', { stageId: 'stage1' });
+        Mid = secret.boss.constructor;
+        secret.toggleMute();
+        busy = false;
+        ready = true;
+        await openStage(5);
+        requestAnimationFrame(tick);
+      }
+      $('#pause').onclick = () => {
+        paused = !paused;
+        ui();
+      };
+      $('#attack').onclick = () => {
+        attack = !attack;
+        t = attack ? 1.21 : 0;
+        paused = false;
+        pose();
+        ui();
+      };
+      ['base', 'awaken', 'final'].forEach((n, i) => ($('#' + n).onclick = () => changeForm(i + 1)));
+      init().catch(fail);
+    </script>
+  </body>
+</html>

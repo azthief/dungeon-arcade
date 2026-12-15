@@ -1,3 +1,4 @@
+import type { BossPose } from '../graphics/boss/Pose';
 import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
@@ -55,9 +56,6 @@ export class BossIgnis extends BossBase {
   private leftHand: BehemothHand;
   private rightHand: BehemothHand;
 
-  private bodyGfx: Phaser.GameObjects.Graphics;
-  private handGfx: Phaser.GameObjects.Graphics;
-  private telegraphGfx: Phaser.GameObjects.Graphics;
   private callbacks: BossCallbacks;
 
   constructor(scene: Phaser.Scene, x: number, groundY: number, callbacks: BossCallbacks) {
@@ -110,9 +108,6 @@ export class BossIgnis extends BossBase {
       flashMs: 0,
     };
 
-    this.telegraphGfx = scene.add.graphics().setDepth(310);
-    this.bodyGfx = scene.add.graphics().setDepth(355);
-    this.handGfx = scene.add.graphics().setDepth(490);
     soundEngine.playBossRoar();
   }
 
@@ -241,9 +236,6 @@ export class BossIgnis extends BossBase {
 
     if (this.hp <= 0) {
       this.alive = false;
-      this.telegraphGfx.clear();
-      this.bodyGfx.clear();
-      this.handGfx.clear();
       this.stunGfx.clear();
       return true;
     }
@@ -270,14 +262,12 @@ export class BossIgnis extends BossBase {
 
     if (this.introTimerMs > 0) {
       this.introTimerMs = Math.max(0, this.introTimerMs - dtMs);
-      this.renderBehemoth();
       return;
     }
 
     if (this.stunTimer > 0) {
       this.stunTimer = Math.max(0, this.stunTimer - dtMs);
       this.coreExposedMs = Math.max(this.coreExposedMs, 400);
-      this.renderBehemoth();
       this.renderBossStunVisuals(dtSec);
       return;
     }
@@ -322,7 +312,6 @@ export class BossIgnis extends BossBase {
       this.coreActionTimerMs = this.phase === 2 ? 2700 : 3500;
     }
 
-    this.renderBehemoth();
     this.renderBossStunVisuals(dtSec);
   }
 
@@ -448,138 +437,16 @@ export class BossIgnis extends BossBase {
     }
   }
 
-  private renderBehemoth(): void {
-    this.telegraphGfx.clear();
-    this.bodyGfx.clear();
-    this.handGfx.clear();
-    if (!this.alive) return;
-
-    const cx = Math.round(this.x);
-    const cy = Math.round(this.groundY);
-    const pulse = 0.65 + 0.35 * Math.sin(this.animTime * 6.5);
-    const exposed = this.coreExposedMs > 0;
-    const coreFlash = this.coreFlashMs > 0;
-
-    // 1. Massive Wall-Mounted Ironblood Furnace Chassis on Right Edge
-    // Giant iron shoulder citadel & smokestacks
-    this.bodyGfx.fillStyle(0x1f171c, 0.98);
-    this.bodyGfx.fillRect(cx - 72, cy - 235, 160, 295);
-    this.bodyGfx.fillStyle(0x362a30, 0.98);
-    this.bodyGfx.fillRect(cx - 86, cy - 210, 125, 250);
-    this.bodyGfx.lineStyle(4, this.phase === 2 ? 0xff5a24 : 0x6b5860, 0.96);
-    this.bodyGfx.strokeRect(cx - 86, cy - 210, 125, 250);
-
-    // Armored Horned Furnace Head at top
-    this.bodyGfx.fillStyle(0x2b2228, 0.98);
-    this.bodyGfx.fillRoundedRect(cx - 78, cy - 246, 86, 62, 10);
-    // Curved iron horns
-    this.bodyGfx.fillStyle(0x5c4c54, 0.98);
-    this.bodyGfx.fillTriangle(cx - 72, cy - 232, cx - 108, cy - 266, cx - 54, cy - 246);
-    this.bodyGfx.fillTriangle(cx - 4, cy - 232, cx + 28, cy - 266, cx - 22, cy - 246);
-    // Blazing molten visor eyes
-    this.bodyGfx.fillStyle(this.phase === 2 ? 0xff3b24 : 0xffcc42, 0.98);
-    this.bodyGfx.fillRect(cx - 66, cy - 216, 22, 9);
-    this.bodyGfx.fillRect(cx - 32, cy - 216, 22, 9);
-    this.bodyGfx.fillStyle(0xffffff, 0.9);
-    this.bodyGfx.fillRect(cx - 60, cy - 214, 10, 4);
-    this.bodyGfx.fillRect(cx - 26, cy - 214, 10, 4);
-
-    // Central Furnace Core Reactor
-    const coreX = cx - 44;
-    const coreY = cy - 92;
-    this.bodyGfx.fillStyle(0x140908, 0.98);
-    this.bodyGfx.fillCircle(coreX, coreY, 44);
-    if (exposed) {
-      // Wide-open blinding molten core (1.55x damage!)
-      this.bodyGfx.fillStyle(coreFlash ? 0xffffff : 0xff5218, 0.98);
-      this.bodyGfx.fillCircle(coreX, coreY, 38 + pulse * 4);
-      this.bodyGfx.fillStyle(0xffe066, 0.96);
-      this.bodyGfx.fillCircle(coreX, coreY, 24 + pulse * 3);
-      this.bodyGfx.fillStyle(0xffffff, 0.95);
-      this.bodyGfx.fillCircle(coreX, coreY, 12);
-      this.bodyGfx.lineStyle(3, 0xffe880, 0.9 * pulse);
-      this.bodyGfx.strokeCircle(coreX, coreY, 48 + pulse * 6);
-    } else {
-      // Closed iron shield shutters sealing the core (0 damage until fists are broken!)
-      this.bodyGfx.fillStyle(coreFlash ? 0x8ea0b8 : 0x3a2f36, 0.98);
-      this.bodyGfx.fillCircle(coreX, coreY, 40);
-      this.bodyGfx.lineStyle(3, 0x8a757e, 0.96);
-      this.bodyGfx.strokeCircle(coreX, coreY, 40);
-      // Heavy interlocking shield bars + faint ember slit
-      this.bodyGfx.fillStyle(0x221a20, 0.98);
-      this.bodyGfx.fillRect(coreX - 36, coreY - 12, 72, 24);
-      this.bodyGfx.fillStyle(0xb83814, 0.55 * pulse);
-      this.bodyGfx.fillRect(coreX - 28, coreY - 2, 56, 4);
-      this.bodyGfx.lineStyle(2.5, 0x705d64, 0.95);
-      this.bodyGfx.lineBetween(coreX - 26, coreY - 26, coreX + 26, coreY + 26);
-      this.bodyGfx.lineBetween(coreX + 26, coreY - 26, coreX - 26, coreY + 26);
-    }
-
-    // 2. Render Both Articulated Iron Fists + Telegraphs + Chains!
-    for (const h of [this.leftHand, this.rightHand]) {
-      const shoulderX = cx - 64;
-      const shoulderY = h.id === 'left_hand' ? cy - 165 : cy - 120;
-      const hy = Math.round(h.groundY - h.z - 26);
-      const hx = Math.round(h.x);
-
-      // Telegraph target rings when slamming or sweeping
-      if (h.state === 'windup') {
-        const prog = Phaser.Math.Clamp(1 - h.timerMs / 860, 0, 1);
-        this.telegraphGfx.fillStyle(0xff4218, 0.22 + 0.34 * prog);
-        this.telegraphGfx.fillEllipse(h.targetX, h.targetY, 128, 62);
-        this.telegraphGfx.lineStyle(3, 0xffd066, 0.92);
-        this.telegraphGfx.strokeEllipse(h.targetX, h.targetY, 128 * (1.25 - prog * 0.25), 62 * (1.25 - prog * 0.25));
-      } else if (h.state === 'sweep_windup') {
-        this.telegraphGfx.fillStyle(0xff4818, 0.24 * pulse);
-        this.telegraphGfx.fillRect(this.arenaMinX + 40, h.targetY - 26, cx - 140 - (this.arenaMinX + 40), 52);
-        this.telegraphGfx.lineStyle(2.5, 0xffd066, 0.9);
-        this.telegraphGfx.strokeRect(this.arenaMinX + 40, h.targetY - 26, cx - 140 - (this.arenaMinX + 40), 52);
-      }
-
-      // Ground shadow under fist
-      this.handGfx.fillStyle(0x000000, h.state === 'broken' ? 0.2 : 0.45);
-      this.handGfx.fillEllipse(hx, h.groundY + 4, 84, 26);
-
-      // Heavy iron chain links connecting Behemoth shoulder to fist
-      const segs = 6;
-      for (let s = 1; s < segs; s++) {
-        const t = s / segs;
-        const lx = Phaser.Math.Linear(shoulderX, hx + 22, t);
-        const ly = Phaser.Math.Linear(shoulderY, hy, t) + Math.sin(t * Math.PI) * 18;
-        this.handGfx.fillStyle(0x473b42, 0.95);
-        this.handGfx.fillCircle(lx, ly, 8);
-        this.handGfx.lineStyle(2, 0x8a757e, 0.9);
-        this.handGfx.strokeCircle(lx, ly, 8);
-      }
-
-      // Colossal Iron Gauntlet Fist
-      const fistAlpha = h.state === 'broken' ? 0.42 : 0.98;
-      const fillCol = h.flashMs > 0 ? 0xffffff : h.state === 'broken' ? 0x261d22 : 0x45373e;
-      this.handGfx.fillStyle(fillCol, fistAlpha);
-      this.handGfx.fillRoundedRect(hx - 36, hy - 28, 72, 54, 10);
-      this.handGfx.lineStyle(3, h.state === 'embedded' ? 0xffe066 : this.phase === 2 ? 0xff5e24 : 0x8a757e, fistAlpha);
-      this.handGfx.strokeRoundedRect(hx - 36, hy - 28, 72, 54, 10);
-
-      // Glowing molten knuckle vents
-      if (h.state !== 'broken') {
-        this.handGfx.fillStyle(this.phase === 2 ? 0xff4218 : 0xffae36, 0.92);
-        for (let k = -22; k <= 14; k += 18) {
-          this.handGfx.fillRect(hx + k, hy + 8, 12, 10);
-        }
-        // Fist Armor HP Bar above fist when embedded/sweeping
-        const hpRatio = Phaser.Math.Clamp(h.hp / h.maxHp, 0, 1);
-        this.handGfx.fillStyle(0x14080a, 0.9);
-        this.handGfx.fillRect(hx - 32, hy - 40, 64, 7);
-        this.handGfx.fillStyle(h.state === 'embedded' ? 0xffe066 : 0xff7a36, 0.96);
-        this.handGfx.fillRect(hx - 31, hy - 39, Math.round(62 * hpRatio), 5);
-      }
-    }
-  }
-
-  public override destroy(): void {
-    this.telegraphGfx.destroy();
-    this.bodyGfx.destroy();
-    this.handGfx.destroy();
-    super.destroy();
+  public override getArtPose(): BossPose {
+    return {
+      kind: 'ignis', t: this.animTime, state: 'forge', phase: this.phase,
+      flash: this.coreFlashMs > 0, open: this.coreExposedMs > 0, leftEdge: this.arenaMinX + 40 - this.x,
+      hands: [this.leftHand, this.rightHand].map(h => ({
+        x: h.x - this.x, y: h.groundY - this.groundY, height: h.z,
+        state: h.state, hp: h.hp / h.maxHp, flash: h.flashMs > 0,
+        targetX: h.targetX - this.x, targetY: h.targetY - this.groundY,
+        windup: Phaser.Math.Clamp(1 - h.timerMs / (this.phase === 2 ? 700 : 860), 0, 1),
+      })),
+    };
   }
 }

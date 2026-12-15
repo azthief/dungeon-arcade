@@ -167,8 +167,8 @@ async function main() {
       fs.writeFileSync(outPath, buf);
       console.log(
         `[spritegen] Wrote ${path.relative(ROOT, outPath)} (${s.frameW}x${s.frameH} x ${s.frameCount} frames = ${
-          s.frameW * s.frameCount
-        }x${s.frameH}, ${(buf.length / 1024).toFixed(1)} KB)`
+          s.frameW * s.columns
+        }x${s.frameH * Math.ceil(s.frameCount / s.columns)}, ${(buf.length / 1024).toFixed(1)} KB)`
       );
     }
 

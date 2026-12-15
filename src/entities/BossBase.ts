@@ -1,3 +1,5 @@
+import { BossArtwork } from '../graphics/boss/BossArtwork';
+import type { BossPose } from '../graphics/boss/Pose';
 import Phaser from 'phaser';
 import { RegularEnemyType } from '../types/game';
 import { Fighter } from './Fighter';
@@ -61,6 +63,10 @@ export interface BossCallbacks {
   ) => void;
   onRequestTrueFinalTransform?: (boss: BossBase) => void;
 }
+
+const stunHeight: Partial<Record<BossPose['kind'], number>> = {
+  archdemon: 245, ignis: 285, mimic: 124, vesper: 138, arachne: 138,
+};
 
 export abstract class BossBase extends Fighter {
   public abstract readonly displayNameKo: string;
@@ -126,7 +132,11 @@ export abstract class BossBase extends Fighter {
     if (!this.alive || this.stunTimer <= 0) return;
     this.stunOrbitTime += dtSec;
     const cx = Math.round(this.x);
-    const cy = Math.round(this.groundY - this.z - Math.max(104, this.displayHeightPx - 14));
+    // The sheet includes empty space for large swings, so place the marker
+    // above the actual head, independent of the underlying frame dimensions.
+    const kind = this.getArtPose()?.kind;
+    const height = (kind && stunHeight[kind]) ?? 165;
+    const cy = Math.round(this.groundY - this.z - height);
     this.stunGfx.lineStyle(2, 0xffe46b, 0.65);
     this.stunGfx.strokeEllipse(cx, cy, 48, 14);
     for (let i = 0; i < 4; i++) {
@@ -140,7 +150,20 @@ export abstract class BossBase extends Fighter {
     }
   }
 
+  private artwork?: BossArtwork;
+
+  public getArtPose(): BossPose | undefined {
+    return undefined;
+  }
+
+  public syncArtwork(): void {
+    const pose = this.getArtPose();
+    if (pose) this.artwork ??= new BossArtwork(this.scene);
+    this.artwork?.sync(this, pose, this.sprite.alpha);
+  }
+
   public override destroy(): void {
+    this.artwork?.destroy();
     this.stunGfx.destroy();
     super.destroy();
   }
