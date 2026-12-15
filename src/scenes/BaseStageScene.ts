@@ -1373,7 +1373,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     drawHudPlate(frame, 12, 10, 340, 96);
     const centerHudX = width / 2 + 26;
     drawHudPlate(frame, centerHudX - 146, 10, 292, 55);
-    this.eclipseHud = new EclipseHud(this, frame, centerHudX + 154);
+    this.eclipseHud = new EclipseHud(this, frame, centerHudX + 154, action => this.inputMgr.queueEclipse(action));
 
     const trim = this.add.graphics().setScrollFactor(0).setDepth(6004);
     trim.fillStyle(0xffffff, 0.25).fillRect(95, 36, this.hudHpBarWidth, 3);
@@ -1622,6 +1622,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           '• 일식 충전  ─  근접 공격이 명중하면 ¼칸, 강공격은 ½칸, 공격 직전 저스트 가드에 성공하면 1칸',
           '• 섬광 돌파 [R / 패드 R3]  ─  1칸을 써서 지상에서 적을 관통하며 짧게 회피합니다.',
           '• 일식 해방 [가드 + R / 패드 B + R3]  ─  3칸으로 특수기를 즉시 충전하고 6초 동안 공격력을 30% 높입니다.',
+          '• 마우스 조작  ─  오른쪽 위 일식 패널에서 사용할 기술을 클릭하세요.',
           '• 숫자 퀵슬롯 (즉시 사용) : [1] 단검  [2] 성수병  [3] 치유 물약  [4] 마법 스크롤  [5] 무기 순환 교체',
           '• 링 메뉴 & 주무기 교체 : [Tab/Q/E] → [←/→] 회전 → [J/Z/Enter] 사용·장착 / [Esc] 닫기 (협동 중 비정지)',
           '• 숨겨진 방 입장 : 벽면의 빛나는 고딕 비밀 문 앞에서 [↑] 또는 [E] (비전투 시)',

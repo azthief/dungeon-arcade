@@ -120,6 +120,7 @@ export class InputManager {
   private dirBuffer: DirBufferEntry[] = [];
   private lastAttackJustTime = -9999;
   private lastJumpJustTime = -9999;
+  private pendingEclipse: EclipseAction | null = null;
 
   constructor(scene: Phaser.Scene) {
     this.scene = scene;
@@ -172,6 +173,14 @@ export class InputManager {
       for (const [name, code] of Object.entries(mapping)) {
         this.keys[name] = kb.addKey(code, true, false);
       }
+      // Phaser clears JustDown on key-up, which can precede the next frame.
+      // Latch the chord on its first down event, before either key is released.
+      this.keys.R.on('down', (key: Phaser.Input.Keyboard.Key) => {
+        if (key.ctrlKey || key.metaKey || key.altKey) return;
+        const guarding = this.isDown('L') || this.isDown('C') || this.prevPadButtons[1];
+        this.queueEclipse(guarding ? 'release' : 'step');
+      });
+
       // Prevent browser Tab/Backspace/Esc navigation interference
       kb.addCapture([
         Phaser.Input.Keyboard.KeyCodes.TAB,
@@ -323,6 +332,11 @@ export class InputManager {
     return false;
   }
 
+  /** HUD and keyboard presses follow the same hitstop, menu and co-op rules. */
+  public queueEclipse(action: EclipseAction): void {
+    this.pendingEclipse ??= action;
+  }
+
   public sample(nowMs: number): InputSnapshot {
     const pad = this.pollGamepad();
 
@@ -458,6 +472,8 @@ export class InputManager {
     }
 
     const guardHeld = this.isDown('L') || this.isDown('C') || !!pad.btnDown[1];
+    const eclipseAction = this.pendingEclipse ?? (pad.btnJustDown[11] ? (guardHeld ? 'release' : 'step') : null);
+    this.pendingEclipse = null;
     const guardPressed = this.justDown('L') || this.justDown('C') || !!pad.btnJustDown[1];
     const specialPressed = this.justDown('U') || this.justDown('V') || !!pad.btnJustDown[3];
     const ringTogglePressed = this.justDown('TAB') || !!pad.btnJustDown[5];
@@ -491,7 +507,7 @@ export class InputManager {
       guardHeld,
       guardPressed,
       specialPressed,
-      eclipseAction: this.justDown('R') || pad.btnJustDown[11] ? (guardHeld ? 'release' : 'step') : null,
+      eclipseAction,
       specialCommandDir,
       stunStrikeDir,
       risingLauncherPressed,

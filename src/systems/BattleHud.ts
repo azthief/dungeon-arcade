@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { EclipseGauge, MAX_ECLIPSE, SEGMENT } from './EclipseGauge';
+import { type EclipseAction, EclipseGauge, MAX_ECLIPSE, SEGMENT } from './EclipseGauge';
 
 export const UI_FONT = '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif';
 
@@ -29,7 +29,12 @@ export class EclipseHud {
   private release: Phaser.GameObjects.Text;
   private previous = -1;
 
-  constructor(scene: Phaser.Scene, frame: Phaser.GameObjects.Graphics, private x: number) {
+  constructor(
+    scene: Phaser.Scene,
+    frame: Phaser.GameObjects.Graphics,
+    private x: number,
+    onAction: (action: EclipseAction) => void,
+  ) {
     drawHudPlate(frame, x, 10, 172, 96);
     const text = (dx: number, y: number, label: string, color: string, size = 12) =>
       scene.add.text(x + dx, y, label, {
@@ -40,6 +45,19 @@ export class EclipseHud {
     text(34, 23, '일식', '#ffe5b2', 14);
     this.status = text(158, 23, '', '#a4edff').setOrigin(1, 0.5);
     this.bars = scene.add.graphics().setDepth(6001).setScrollFactor(0);
+    // The full row is a target, including the shortcut and charge cost.
+    const actionRow = (y: number, action: EclipseAction, color: number) => {
+      const row = scene.add.rectangle(x + 86, y, 156, 20, color, 0.055)
+        .setScrollFactor(0).setDepth(6001).setStrokeStyle(1, color, 0.22)
+        .setInteractive({ useHandCursor: true });
+      row.on('pointerover', () => row.setFillStyle(color, 0.18));
+      row.on('pointerout', () => row.setFillStyle(color, 0.055));
+      row.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+        if (pointer.leftButtonDown()) onAction(action);
+      });
+    };
+    actionRow(66, 'step', 0x72dfff);
+    actionRow(88, 'release', 0xffc363);
     text(14, 66, 'R', '#9ee9ff');
     text(14, 88, '가드 + R', '#ffdb8e');
     this.step = text(69, 66, '섬광 돌파', '#ffffff');
