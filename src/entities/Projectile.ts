@@ -13,6 +13,7 @@ export type ProjectileKind =
   | 'magma_web'
   | 'lava_wave'
   | 'magma_orb'
+  | 'storm_bolt'
   | 'eclipse_slash';
 
 export class Projectile {
@@ -31,6 +32,9 @@ export class Projectile {
   public active = true;
   public piercing: boolean;
   public undeadBonus: number;
+  public inflictsPoison = false;
+  public reflected = false;
+  public ownerPlayer?: import('./Player').Player;
   public hitSet = new Set<object>();
 
   constructor(
@@ -73,6 +77,7 @@ export class Projectile {
       magma_web: 'proj_magma_web',
       lava_wave: 'proj_lava_wave',
       magma_orb: 'proj_magma_orb',
+      storm_bolt: 'proj_storm_bolt',
       eclipse_slash: 'proj_eclipse_slash',
     };
 
@@ -85,7 +90,7 @@ export class Projectile {
       this.sprite.setScale(1.52);
     } else if (kind === 'blood_wave') {
       this.sprite.setScale(1.35);
-    } else if (kind === 'soul_orb' || kind === 'magma_orb' || kind === 'holy_orb') {
+    } else if (kind === 'soul_orb' || kind === 'magma_orb' || kind === 'holy_orb' || kind === 'storm_bolt') {
       this.sprite.setScale(1.24);
     } else if (kind === 'magma_web') {
       this.sprite.setScale(1.05);

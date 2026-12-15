@@ -50,6 +50,8 @@ export interface PlayerCallbacks {
   onMercenaryWhirlwindTick?: (player: Player) => void;
   onWitchHunterAirStep?: (player: Player) => void;
   onClericJumpLand?: (player: Player) => void;
+  onPoisonTick?: (player: Player, damage: number, died: boolean) => void;
+  onStatusChanged?: (player: Player, status: 'sleep' | 'wake_timeout' | 'wake_hit' | 'wake_ally' | 'poison') => void;
   onSlideDust: (x: number, groundY: number, dir: 1 | -1) => void;
   onBackhopBurst: (x: number, groundY: number, z: number, facing: 1 | -1) => void;
   onBackhopAfterimage: (x: number, y: number, flipX: boolean, textureKey: string, frameIndex: number, tint: number) => void;
@@ -118,6 +120,13 @@ export class Player extends Fighter {
   private passiveAuraGfx: Phaser.GameObjects.Graphics;
   private passiveAuraTime = 0;
   private knockdownFxGfx: Phaser.GameObjects.Graphics;
+  private statusFxGfx: Phaser.GameObjects.Graphics;
+  private sleepZzzTexts: Phaser.GameObjects.Text[] = [];
+
+  // Status Effects: Sleep (Beholder eye-beam: 10s, wakes on hit or ally touch) & Poison (Arachne: 5s, green tint + DoT)
+  public sleepTimerMs = 0;
+  public poisonTimerMs = 0;
+  private poisonTickTimerMs = 0;
   private knockdownLaunchElapsed = 0;
   private knockdownDownTimer = 0;
   private knockdownGetupTimer = 0;
@@ -171,11 +180,70 @@ export class Player extends Fighter {
     this.callbacks = callbacks;
     this.passiveAuraGfx = scene.add.graphics().setDepth(groundY + 1);
     this.knockdownFxGfx = scene.add.graphics().setDepth(groundY + 24);
+    this.statusFxGfx = scene.add.graphics().setDepth(groundY + 26);
+    this.sleepZzzTexts = ['Z', 'z', 'z'].map((ch, idx) =>
+      scene.add
+        .text(x, groundY - 80, ch, {
+          fontSize: idx === 0 ? '16px' : idx === 1 ? '13px' : '11px',
+          fontStyle: 'bold',
+          color: '#a8d4ff',
+          stroke: '#10142e',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5)
+        .setDepth(3400)
+        .setVisible(false)
+    );
     this.playAnim('idle');
   }
 
   public isSliding(): boolean {
     return this.slideTimer > 0;
+  }
+
+  public isSleeping(): boolean {
+    return this.sleepTimerMs > 0;
+  }
+
+  public isPoisoned(): boolean {
+    return this.poisonTimerMs > 0;
+  }
+
+  public applySleep(durationMs = 10000): boolean {
+    if (!this.alive || this.sleepTimerMs > 0) return false;
+    this.sleepTimerMs = durationMs;
+    this.guarding = false;
+    this.slideTimer = 0;
+    this.attackTimer = 0;
+    this.whirlwindTimer = 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.callbacks.onStatusChanged?.(this, 'sleep');
+    return true;
+  }
+
+  public wakeFromSleep(reason: 'timeout' | 'hit' | 'ally'): void {
+    if (this.sleepTimerMs <= 0) return;
+    this.sleepTimerMs = 0;
+    this.sleepZzzTexts.forEach((t) => t.setVisible(false));
+    if (this.poisonTimerMs <= 0 && this.hitFlashTimer <= 0) {
+      this.sprite.clearTint();
+    }
+    if (this.alive && this.knockdownPhase === 'none') {
+      this.playAnim('idle', false);
+    }
+    const key = reason === 'hit' ? 'wake_hit' : reason === 'ally' ? 'wake_ally' : 'wake_timeout';
+    this.callbacks.onStatusChanged?.(this, key);
+  }
+
+  public applyPoison(durationMs = 5000): void {
+    if (!this.alive) return;
+    const wasPoisoned = this.poisonTimerMs > 0;
+    this.poisonTimerMs = Math.max(this.poisonTimerMs, durationMs);
+    if (!wasPoisoned) {
+      this.poisonTickTimerMs = 800;
+      this.callbacks.onStatusChanged?.(this, 'poison');
+    }
   }
 
   public isLowProfile(): boolean {
@@ -437,6 +505,9 @@ export class Player extends Fighter {
     const finalDmg = Math.round(rawDamage);
     this.lastTakenDamage = finalDmg;
     this.hp = Math.max(0, this.hp - finalDmg);
+    if (this.sleepTimerMs > 0) {
+      this.wakeFromSleep('hit');
+    }
     this.attackTimer = 0;
     this.whirlwindTimer = 0;
     this.comboStep = 0;
@@ -554,7 +625,47 @@ export class Player extends Fighter {
       }
       this.renderPassiveAura();
       this.renderKnockdownFx();
+      this.renderStatusEffects();
     };
+
+    // Update Poison DoT status (5s toxic green tint + periodic damage ticks)
+    if (this.poisonTimerMs > 0 && this.alive) {
+      this.poisonTimerMs = Math.max(0, this.poisonTimerMs - dtMs);
+      this.poisonTickTimerMs -= dtMs;
+      if (this.poisonTickTimerMs <= 0) {
+        this.poisonTickTimerMs = 800;
+        const dotDmg = 6;
+        const prev = this.hp;
+        this.hp = Math.max(0, this.hp - dotDmg);
+        this.recordDamageTrailHit(prev);
+        const died = this.hp <= 0;
+        if (died) {
+          this.alive = false;
+          this.poisonTimerMs = 0;
+          this.sleepTimerMs = 0;
+          this.playAnim('down', false);
+        }
+        this.callbacks.onPoisonTick?.(this, dotDmg, died);
+      }
+      if (this.poisonTimerMs <= 0 && this.sleepTimerMs <= 0 && this.hitFlashTimer <= 0) {
+        this.sprite.clearTint();
+      }
+    }
+
+    // Active Sleep Lock (Beholder Eye-Beam: lasts 10s, wakes only on timeout, taking damage, or ally touch!)
+    if (this.sleepTimerMs > 0 && this.alive) {
+      this.sleepTimerMs = Math.max(0, this.sleepTimerMs - dtMs);
+      this.guarding = false;
+      this.slideTimer = 0;
+      this.vx = 0;
+      this.vy = 0;
+      this.playAnim('down', true);
+      if (this.sleepTimerMs <= 0) {
+        this.wakeFromSleep('timeout');
+      }
+      finalizePhysics();
+      return;
+    }
 
     // Priority 0 (Highest): Mega Crash (Attack + Jump simultaneous desperation burst)
     if (
@@ -732,22 +843,7 @@ export class Player extends Fighter {
         this.callbacks.onSlideDust(this.x - this.slideDir * 14, this.groundY, this.slideDir);
       }
 
-      if (progress >= 0.05 && progress <= 0.82) {
-        this.callbacks.onMeleeHitbox({
-          x: this.x + this.slideDir * 24,
-          groundY: this.groundY,
-          rangeX: 46,
-          rangeY: 28,
-          damage: Math.max(6, Math.round(this.getEffectiveAtk() * 0.72)),
-          knockbackX: 165,
-          launchZ: 155,
-          heavy: false,
-          undeadBonus: this.classDef.undeadBonus,
-          facing: this.slideDir,
-          hitSet: this.slideHitSet,
-          isLowSweep: true,
-        });
-      }
+      // Slide is a pure evasive low-profile dash (no attack damage!)
 
       if (this.slideTimer <= 0) {
         this.slideTimer = 0;
@@ -1649,9 +1745,57 @@ export class Player extends Fighter {
     );
   }
 
+  private renderStatusEffects(): void {
+    if (!this.statusFxGfx.active) return;
+    this.statusFxGfx.clear();
+
+    if (!this.alive || !this.sprite.visible) {
+      this.sleepZzzTexts.forEach((t) => t.setVisible(false));
+      return;
+    }
+
+    // Toxic Green Poison visual + rising venom bubbles
+    if (this.poisonTimerMs > 0) {
+      if (this.hitFlashTimer <= 0) {
+        this.sprite.setTint(0x5cff68);
+      }
+      this.statusFxGfx.setDepth(this.groundY + 26);
+      for (let i = 0; i < 4; i++) {
+        const phase = (this.passiveAuraTime * 1.9 + i * 0.25) % 1;
+        const bx = this.x + Math.sin(this.passiveAuraTime * 4 + i * 1.7) * 20;
+        const by = this.groundY - this.z - 12 - phase * 68;
+        this.statusFxGfx.fillStyle(0x4dff6a, 0.85 * (1 - phase));
+        this.statusFxGfx.fillCircle(bx, by, 4.5 - phase * 2);
+        this.statusFxGfx.lineStyle(1, 0xd8ffdc, 0.7 * (1 - phase));
+        this.statusFxGfx.strokeCircle(bx, by, 4.5 - phase * 2);
+      }
+    } else if (this.sleepTimerMs > 0 && this.hitFlashTimer <= 0) {
+      this.sprite.setTint(0x9eb8ff);
+    }
+
+    // Floating animated "Z z z" bubbles while Sleeping!
+    if (this.sleepTimerMs > 0) {
+      this.statusFxGfx.setDepth(this.groundY + 26);
+      this.statusFxGfx.lineStyle(2, 0x9ec8ff, 0.55);
+      this.statusFxGfx.strokeEllipse(this.x, this.groundY, 64, 22);
+      this.sleepZzzTexts.forEach((t, idx) => {
+        const phase = (this.passiveAuraTime * 0.85 + idx * 0.33) % 1;
+        const zx = this.x + 12 + phase * 24 + Math.sin(this.passiveAuraTime * 3 + idx) * 4;
+        const zy = this.groundY - this.z - 52 - phase * 48;
+        t.setPosition(Math.round(zx), Math.round(zy))
+          .setAlpha(Math.sin(phase * Math.PI))
+          .setVisible(true);
+      });
+    } else {
+      this.sleepZzzTexts.forEach((t) => t.setVisible(false));
+    }
+  }
+
   public override destroy(): void {
     this.passiveAuraGfx.destroy();
     this.knockdownFxGfx.destroy();
+    this.statusFxGfx.destroy();
+    this.sleepZzzTexts.forEach((t) => t.destroy());
     super.destroy();
   }
 }

@@ -17,7 +17,8 @@ const COOP_STAGE_CHOICES: Array<{ id: StageId; label: string }> = [
   { id: 'stage2a', label: 'STAGE 2A · 지하 납골당' },
   { id: 'stage2b', label: 'STAGE 2B · 핏빛 수도원' },
   { id: 'stage3', label: 'STAGE 3 · 피의 용광로' },
-  { id: 'stage4', label: 'STAGE 4 · 심연의 알현실' },
+  { id: 'stage4', label: 'STAGE 4 · 폭풍의 첨탑 다리' },
+  { id: 'stage5', label: 'STAGE 5 · 심연의 알현실' },
 ];
 
 export class LobbyScene extends Phaser.Scene {

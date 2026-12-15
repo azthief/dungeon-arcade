@@ -70,6 +70,7 @@ export class ResultScene extends Phaser.Scene {
     const isStage1Clear = victory && stageId === 'stage1';
     const isStage2Clear = victory && (stageId === 'stage2a' || stageId === 'stage2b');
     const isStage3Clear = victory && stageId === 'stage3';
+    const isStage4Clear = victory && stageId === 'stage4';
 
     if (this.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
       this.cameras.main.setPostPipeline(ARCADE_PIPELINE_KEY);
@@ -292,7 +293,7 @@ export class ResultScene extends Phaser.Scene {
         })
         .setOrigin(0.5);
       this.add
-        .text(width / 2 - 160, nextY + 19, '구울 · 가시 함정 · 보스: 백골의 대사제 오시안', {
+        .text(width / 2 - 160, nextY + 19, '암흑 화로 · 낙석 · 보스: 비홀더 오시안 (마법 면역)', {
           fontSize: '10px',
           color: '#bdd8e6',
         })
@@ -308,7 +309,7 @@ export class ResultScene extends Phaser.Scene {
         })
         .setOrigin(0.5);
       this.add
-        .text(width / 2 + 160, nextY + 19, '핏빛 기사 · 낙하 촛대 · 보스: 적월의 대주교 카밀라', {
+        .text(width / 2 + 160, nextY + 19, '피 제단 파괴 · 샹들리에 · 보스: 혈거미 여왕 카밀라', {
           fontSize: '10px',
           color: '#e6bec8',
         })
@@ -329,7 +330,7 @@ export class ResultScene extends Phaser.Scene {
         .text(
           width / 2,
           nextY + 4,
-          '용암 분출구 · 낙하 용융 슬래그 · 비밀 대장간 밀실 · 보스 「철혈의 골렘 이그니스」가 기다립니다!',
+          '용암 컨베이어 · 증기 밸브 · 벽면형 보스 「용광로 거수 이그니스 (양손 파괴→노심 개방)」!',
           {
             fontSize: '11px',
             color: '#f5dec9',
@@ -349,10 +350,44 @@ export class ResultScene extends Phaser.Scene {
         .setOrigin(0.5);
     } else if (isStage3Clear) {
       const nextY = 362;
+      this.add.rectangle(width / 2, nextY, 660, 82, 0x0d1b2e, 0.94).setStrokeStyle(1.5, 0x62d8ff);
+
+      this.add
+        .text(width / 2, nextY - 22, 'NEXT CHAPTER — 행상인 상점 & STAGE 4 「폭풍의 첨탑 다리」 개방!', {
+          fontSize: '12px',
+          fontStyle: 'bold',
+          color: '#9cf4ff',
+          letterSpacing: 1,
+        })
+        .setOrigin(0.5);
+      this.add
+        .text(
+          width / 2,
+          nextY + 4,
+          '폭풍 강풍 · 하늘 낙뢰 · 피뢰침 방전 · 비인간형 보스 「폭풍의 해골룡 베스페르」 강림!',
+          {
+            fontSize: '11px',
+            color: '#e0f4ff',
+          }
+        )
+        .setOrigin(0.5);
+      this.add
+        .text(
+          width / 2,
+          nextY + 24,
+          '행상인 상점에서 정비한 뒤 폭풍이 몰아치는 첨탑 다리로 진격하세요!',
+          {
+            fontSize: '10.5px',
+            color: '#ffe082',
+          }
+        )
+        .setOrigin(0.5);
+    } else if (isStage4Clear) {
+      const nextY = 362;
       this.add.rectangle(width / 2, nextY, 660, 82, 0x1b081a, 0.94).setStrokeStyle(1.5, 0xff4275);
 
       this.add
-        .text(width / 2, nextY - 22, 'FINAL CHAPTER — 최종 행상인 상점 & STAGE 4 「심연의 알현실」 개방!', {
+        .text(width / 2, nextY - 22, 'FINAL CHAPTER — 최종 행상인 상점 & STAGE 5 「심연의 알현실」 개방!', {
           fontSize: '12px',
           fontStyle: 'bold',
           color: '#ff8da8',
@@ -363,7 +398,7 @@ export class ResultScene extends Phaser.Scene {
         .text(
           width / 2,
           nextY + 4,
-          '심연의 균열 · 왕좌의 비밀 보물고 · 3페이즈 최종 보스 「일식의 군주 아슈바엘 (Ashvael)」 강림!',
+          '붉은 일식 심판 & 태양 안전지대 · 최종 보스 「일식의 군주 아슈바엘 (마룡 각성)」 강림!',
           {
             fontSize: '11px',
             color: '#f2d9e6',
@@ -425,13 +460,30 @@ export class ResultScene extends Phaser.Scene {
         btnY,
         290,
         46,
-        '다음 (최종 상점 & Stage 4)',
-        '▶ 최종 상점 & Stage 4',
+        '다음 (상점 & Stage 4 첨탑다리)',
+        '▶ 상점 & Stage 4 첨탑다리',
         true,
         () => this.proceedToMerchantAndBranch('stage4', stageId)
       );
       this.addActionButton(width / 2 + 58, btnY, 204, 46, 'Stage 3 다시 도전', '▶ Stage 3 다시 도전', false, () =>
         this.startStage('stage3')
+      );
+      this.addActionButton(width / 2 + 258, btnY, 166, 46, '타이틀 [Esc]', '▶ 타이틀', false, () =>
+        this.returnToTitle()
+      );
+    } else if (isStage4Clear) {
+      this.addActionButton(
+        width / 2 - 222,
+        btnY,
+        290,
+        46,
+        '다음 (최종 상점 & Stage 5)',
+        '▶ 최종 상점 & Stage 5',
+        true,
+        () => this.proceedToMerchantAndBranch('stage5', stageId)
+      );
+      this.addActionButton(width / 2 + 58, btnY, 204, 46, 'Stage 4 다시 도전', '▶ Stage 4 다시 도전', false, () =>
+        this.startStage('stage4')
       );
       this.addActionButton(width / 2 + 258, btnY, 166, 46, '타이틀 [Esc]', '▶ 타이틀', false, () =>
         this.returnToTitle()
@@ -592,7 +644,7 @@ export class ResultScene extends Phaser.Scene {
   }
 
   private proceedToMerchantAndBranch(
-    nextDestination: 'stage2_branch' | 'stage3' | 'stage4' = 'stage2_branch',
+    nextDestination: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5' = 'stage2_branch',
     fromStageId: StageId = 'stage1'
   ): void {
     if (this.transitioning || coopManager.isGuest()) return;

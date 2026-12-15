@@ -6,6 +6,8 @@ import { CarryoverState, SecretDoorPlacement, StageId } from '../types/game';
 import { InputSnapshot } from '../systems/InputManager';
 import { FieldPickup } from '../entities/PropAndPickup';
 import { PlayerHitboxEvent } from '../entities/Player';
+import { Projectile } from '../entities/Projectile';
+import { SecretMidBoss } from '../entities/SecretMidBoss';
 import { getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
 import { resolvePropSprite, resolveSecretDoorSprite, SecretDoorVisualState } from '../assets/AssetManifest';
@@ -192,7 +194,7 @@ export class SecretRoomScene extends BaseStageScene {
     }
 
     this.lockBanner = this.add
-      .text(this.exitDoorX, doorY - 150, '봉인됨 (적 섬멸 필요)', {
+      .text(this.exitDoorX, doorY - 150, '봉인됨 (중간보스 격파 필요)', {
         fontSize: '10.5px',
         fontStyle: 'bold',
         color: '#ff8a9e',
@@ -217,7 +219,7 @@ export class SecretRoomScene extends BaseStageScene {
       .setDepth(4500)
       .setVisible(false);
 
-    // Spawn Ambush Elite Enemies (Host & Solo only; Guest renders from Host snapshots)
+    // Spawn Stage-Specific Secret Room Mid-Boss + Escort Guard (Host & Solo only; Guest renders from Host snapshots)
     this.waveActive = true;
     this.arenaMinX = 0;
     this.arenaMaxX = this.scale.width;
@@ -225,10 +227,13 @@ export class SecretRoomScene extends BaseStageScene {
       this.pendingSpawns = 0;
       return;
     }
-    this.pendingSpawns = this.doorDef.enemies.length;
 
-    this.doorDef.enemies.forEach((sp, idx) => {
-      this.time.delayedCall(260 + idx * 240, () => {
+    // Spawn 2 escort enemies from doorDef + the iconic Secret Chamber Mid-Boss!
+    const escorts = this.doorDef.enemies.slice(0, 2);
+    this.pendingSpawns = escorts.length;
+
+    escorts.forEach((sp, idx) => {
+      this.time.delayedCall(260 + idx * 260, () => {
         if (!this.scene.isActive() || this.stageEnded) {
           this.pendingSpawns = Math.max(0, this.pendingSpawns - 1);
           return;
@@ -238,14 +243,101 @@ export class SecretRoomScene extends BaseStageScene {
         this.pendingSpawns = Math.max(0, this.pendingSpawns - 1);
       });
     });
+
+    // Spawn Secret Mid-Boss with Boss HP HUD!
+    const midBoss = new SecretMidBoss(this, this.stageDef.id, 710, 405, {
+      onPhase2Awaken: (b) => {
+        this.cameras.main.shake(280, 0.011);
+        this.showBanner(b.phase2BannerKo, '#ff8aa0', 1800);
+      },
+      onBossMeleeHit: (dmg, knockX, launchZ) => {
+        if (!this.boss) return;
+        for (const m of this.getAlivePartyMembers()) {
+          if (Math.abs(m.player.x - this.boss.x) <= 155 && Math.abs(m.player.groundY - this.boss.groundY) <= 64) {
+            this.applyDamageToPlayer(dmg, this.boss.x, knockX, launchZ, m.player);
+          }
+        }
+      },
+      onSpawnProjectile: (kind, x, gy, z, vx, vy, dmg, lifeMs = 1850) => {
+        this.projectiles.push(new (this.getProjectileCtor())(this, kind, false, x, gy, z, vx, 0, dmg, lifeMs, false, vy));
+      },
+      onSpawnPoisonProjectile: (kind, x, gy, z, vx, vy, dmg, lifeMs = 1850) => {
+        const p = new (this.getProjectileCtor())(this, kind, false, x, gy, z, vx, 0, dmg, lifeMs, false, vy);
+        p.inflictsPoison = true;
+        p.sprite.setTint(0x5cff68);
+        this.projectiles.push(p);
+      },
+      onSpawnTelegraphStrike: (x, gy, dmg, style, delayMs = 850, radiusX = 48, radiusY = 28, onHitPlayer) => {
+        const gfx = this.add.graphics().setDepth(gy - 2);
+        this.strikeTasks.push({
+          x,
+          groundY: gy,
+          damage: dmg,
+          timerMs: delayMs,
+          totalMs: delayMs,
+          style,
+          radiusX,
+          radiusY,
+          onHitPlayer,
+          gfx,
+        });
+      },
+      onSummonMinion: (type, sx, sy) => {
+        if (!this.stageEnded) this.spawnRegularEnemy(type, sx, sy);
+      },
+      onCameraShake: (dur, inten) => this.cameras.main.shake(dur, inten),
+      onFloatingText: (x, y, text, color) => this.spawnFloatingText(x, y, text, color, '16px'),
+    });
+    this.boss = midBoss;
+    this.drawRingBurstVfx(710, 385, 110, midBoss.hudBorderColor, 480);
+  }
+
+  private getProjectileCtor() {
+    return Projectile;
   }
 
   protected override onStageIntro(): void {
     this.stageHudLabel.setText(`SECRET ROOM · ${this.doorDef.roomTitleKo}`).setColor('#d8a6ff');
     this.cameras.main.fadeIn(280, 8, 4, 14);
-    this.showBanner(`숨겨진 밀실 — ${this.doorDef.roomTitleKo} (${this.doorDef.roomTitleEn})`, '#e0b3ff', 2400);
+    if (this.boss instanceof SecretMidBoss) {
+      this.bossHudShown = true;
+      this.bossHudFadeOut = false;
+      this.bossHudContainer.setVisible(true).setAlpha(1);
+      const nameTextObj = this.bossHudContainer.list[1] as Phaser.GameObjects.Text | undefined;
+      nameTextObj?.setText(`MID-BOSS · ${this.boss.displayNameKo}  |  ${this.boss.displayNameEn}`);
+    }
+    const introMsg =
+      this.boss instanceof SecretMidBoss
+        ? this.boss.introBannerKo
+        : `숨겨진 밀실 — ${this.doorDef.roomTitleKo} (${this.doorDef.roomTitleEn})`;
+    this.showBanner(introMsg, '#ffe082', 2600);
     this.showGoBanner(false);
     this.secretDoorCooldownMs = 420;
+  }
+
+  protected override onBossDefeated(): void {
+    // Secret Room Mid-Boss defeated! Award bonus score & gold and keep room alive until chest looted!
+    if (!this.boss) return;
+    const mid = this.boss;
+    this.boss = null;
+    this.bossHudFadeOut = true;
+    this.kills++;
+    this.score += mid.scoreValue;
+    this.gold += 250;
+    soundEngine.playBossSlam();
+    soundEngine.playTreasureFanfare();
+    this.cameras.main.flash(260, 255, 232, 168);
+    this.cameras.main.shake(320, 0.013);
+    this.drawRingBurstVfx(mid.x, mid.groundY - 40, 140, 0xffe066, 520);
+    this.spawnFloatingText(mid.x, mid.groundY - 96, `MID-BOSS 격파! +${mid.scoreValue} PTS`, '#ffe875', '19px');
+    this.spawnFloatingText(mid.x, mid.groundY - 68, '+250 G 보너스!', '#ffd25a', '16px');
+    mid.destroy();
+    this.tweens.add({
+      targets: this.bossHudContainer,
+      alpha: 0,
+      duration: 420,
+      onComplete: () => this.bossHudContainer.setVisible(false),
+    });
   }
 
   private spawnGrandTreasureChest(): void {
@@ -378,8 +470,12 @@ export class SecretRoomScene extends BaseStageScene {
 
   protected override updateWaves(): void {
     if (this.stageEnded || this.roomCleared) return;
+    if (this.boss && (!this.boss.alive || this.boss.hp <= 0)) {
+      this.onBossDefeated();
+    }
     const anyAlive = this.enemies.some((e) => e.alive);
-    if (!anyAlive && this.pendingSpawns <= 0) {
+    const bossAlive = Boolean(this.boss && this.boss.alive);
+    if (!anyAlive && !bossAlive && this.pendingSpawns <= 0) {
       this.roomCleared = true;
       this.waveActive = false;
       this.spawnGrandTreasureChest();
@@ -397,7 +493,7 @@ export class SecretRoomScene extends BaseStageScene {
           ease: 'Sine.easeInOut',
         });
       }
-      this.showBanner('★ 매복 섬멸! 고급 보물상자 출현 & 귀환 문 개방 ★', '#8effb2', 2600);
+      this.showBanner('★ 중간보스 격파! 고급 보물상자 출현 & 귀환 문 개방 ★', '#8effb2', 2600);
     }
   }
 

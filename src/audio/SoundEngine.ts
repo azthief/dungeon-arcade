@@ -14,6 +14,8 @@ export type BgmTrack =
   | 'boss3'
   | 'stage4'
   | 'boss4'
+  | 'stage5'
+  | 'boss5'
   | 'shop'
   | 'secret'
   | 'victory'
@@ -374,8 +376,30 @@ class SoundEngine {
         arpWave: 'sawtooth',
         drums: 'foundry',
       },
-      // Stage 4: Throne of the Eclipse — grand final-assault gothic symphony
+      // Stage 4: Tempest Spire Bridge — high-altitude gale & lightning gothic rush
       stage4: {
+        bpm: 150,
+        lead: [64, 67, 71, 0, 72, 71, 67, 66, 64, 0, 71, 74, 76, 74, 71, 69, 76, 0, 79, 78, 76, 72, 71, 67, 66, 69, 71, 74, 72, 71, 67, 0],
+        bass: [40, 40, 47, 40, 36, 36, 43, 36, 35, 35, 42, 35, 39, 39, 47, 39, 40, 40, 52, 40, 43, 43, 50, 43, 41, 41, 48, 41, 39, 39, 40, 40],
+        arp: [52, 55, 59, 64, 48, 52, 55, 60, 47, 51, 54, 59, 52, 59, 64, 67],
+        leadWave: 'square',
+        leadFilter: 2100,
+        arpWave: 'triangle',
+        drums: 'stage',
+      },
+      // Stage 4 Boss: Vesper, The Storm Wyrm — soaring dragon battle metal
+      boss4: {
+        bpm: 172,
+        lead: [76, 74, 71, 76, 79, 78, 76, 71, 72, 74, 76, 79, 78, 74, 71, 67, 76, 79, 83, 81, 79, 76, 74, 72, 71, 74, 78, 76, 74, 71, 69, 67],
+        bass: [40, 40, 40, 52, 36, 36, 36, 48, 38, 38, 38, 50, 35, 35, 47, 35, 40, 40, 52, 40, 43, 43, 55, 43, 45, 45, 48, 45, 47, 47, 39, 39],
+        arp: [52, 59, 64, 67, 60, 64, 67, 72, 59, 63, 66, 71, 52, 59, 64, 71],
+        leadWave: 'sawtooth',
+        leadFilter: 2350,
+        arpWave: 'square',
+        drums: 'metal',
+      },
+      // Stage 5: Throne of the Eclipse — grand final-assault gothic symphony
+      stage5: {
         bpm: 144,
         lead: [62, 0, 65, 69, 70, 69, 65, 64, 62, 0, 69, 73, 74, 73, 70, 69, 74, 0, 77, 76, 74, 70, 69, 65, 64, 67, 70, 69, 65, 64, 61, 0],
         bass: [38, 38, 45, 38, 34, 34, 41, 34, 33, 33, 40, 33, 37, 37, 45, 37, 38, 38, 50, 38, 41, 41, 48, 41, 39, 39, 46, 39, 37, 37, 38, 38],
@@ -386,7 +410,7 @@ class SoundEngine {
         drums: 'eclipse',
       },
       // Final Boss: Ashvael, Sovereign of the Blood Eclipse — Pipe Organ + High-Tempo Metal
-      boss4: {
+      boss5: {
         bpm: 176,
         lead: [74, 73, 74, 69, 77, 76, 74, 70, 69, 73, 76, 77, 76, 73, 69, 64, 74, 77, 81, 82, 81, 77, 76, 74, 73, 76, 79, 77, 76, 74, 73, 69],
         bass: [38, 38, 38, 50, 34, 34, 34, 46, 33, 33, 33, 45, 37, 37, 45, 37, 38, 38, 50, 38, 41, 41, 53, 41, 43, 43, 46, 43, 45, 45, 37, 37],
@@ -461,9 +485,9 @@ class SoundEngine {
         // Gothic pipe-organ fifth & octave harmonic layers for Stage 2B, Stage 4, Boss 4, and True Ending
         if (track === 'stage2b' && i % 2 === 0) {
           this.playSynthNote(this.midiToFreq(leadNote - 12), now, (stepMs / 1000) * 0.9, 'triangle', 0.08, this.bgmGain, 900);
-        } else if (track === 'stage4') {
+        } else if (track === 'stage4' || track === 'stage5') {
           this.playSynthNote(this.midiToFreq(leadNote - 12), now, (stepMs / 1000) * 0.92, 'triangle', 0.09, this.bgmGain, 1100);
-        } else if (track === 'boss4') {
+        } else if (track === 'boss4' || track === 'boss5') {
           // Layered pipe-organ octave + fifth over heavy metal lead
           this.playSynthNote(this.midiToFreq(leadNote - 12), now, (stepMs / 1000) * 0.9, 'square', 0.08, this.bgmGain, 1300);
           if (i % 2 === 0) {
@@ -1225,6 +1249,75 @@ class SoundEngine {
     filter.connect(nGain);
     nGain.connect(this.sfxGain);
     noise.start(now);
+  }
+
+  /**
+   * Dual-layer Hero Battle Voice Shout for special skills & ultimates:
+   * 1) Synthesized formant vocal kiai burst (always audible with zero latency)
+   * 2) Browser Web Speech Korean voice line tuned per hero class (pitch/rate)
+   */
+  public playHeroVoiceShout(
+    classId: 'paladin' | 'mercenary' | 'witchhunter' | 'cleric',
+    phraseKo: string
+  ): void {
+    if (this.muted) return;
+    this.unlock();
+
+    // 1. Formant-filtered arcade vocal kiai burst via Web Audio
+    if (this.ctx && this.sfxGain) {
+      const now = this.ctx.currentTime;
+      const baseHz =
+        classId === 'mercenary' ? 118 : classId === 'paladin' ? 158 : classId === 'cleric' ? 248 : 292;
+      const formantHz =
+        classId === 'mercenary' ? 680 : classId === 'paladin' ? 880 : classId === 'cleric' ? 1180 : 1420;
+      const osc = this.ctx.createOscillator();
+      const bandpass = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(baseHz * 0.92, now);
+      osc.frequency.exponentialRampToValueAtTime(baseHz * 1.28, now + 0.09);
+      osc.frequency.exponentialRampToValueAtTime(baseHz * 1.04, now + 0.24);
+
+      bandpass.type = 'bandpass';
+      bandpass.frequency.setValueAtTime(formantHz, now);
+      bandpass.Q.setValueAtTime(3.2, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+
+      osc.connect(bandpass);
+      bandpass.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.3);
+    }
+
+    // 2. Korean Speech Synthesis voice line (non-blocking, cancels stale queue)
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window && phraseKo) {
+        const synth = window.speechSynthesis;
+        synth.cancel();
+        const utt = new SpeechSynthesisUtterance(phraseKo);
+        utt.lang = 'ko-KR';
+        const tuning: Record<typeof classId, { pitch: number; rate: number }> = {
+          paladin: { pitch: 0.78, rate: 1.24 },
+          mercenary: { pitch: 0.58, rate: 1.15 },
+          witchhunter: { pitch: 1.32, rate: 1.32 },
+          cleric: { pitch: 1.12, rate: 1.14 },
+        };
+        utt.pitch = tuning[classId].pitch;
+        utt.rate = tuning[classId].rate;
+        utt.volume = 0.9;
+        const voices = synth.getVoices();
+        const koVoice = voices.find((v) => v.lang.toLowerCase().startsWith('ko'));
+        if (koVoice) utt.voice = koVoice;
+        synth.speak(utt);
+      }
+    } catch {
+      // Silently ignore if speechSynthesis is restricted by browser policy
+    }
   }
 }
 

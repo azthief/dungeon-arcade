@@ -3,7 +3,7 @@ import { CLASS_LIST } from '../data/classes';
 import { ClassId, StageId } from '../types/game';
 import type { BgmTrack } from '../audio/SoundEngine';
 
-export type BackgroundSlotId = StageId | 'ending_dawn';
+export type BackgroundSlotId = StageId | 'ending_dawn' | 'stillcut_ashvael_demon';
 
 export type IconSlotId =
   | 'iron_default'
@@ -427,6 +427,7 @@ export function resolveFighterSprite(scene: Phaser.Scene, baseTextureKey: string
     baseTextureKey === 'enemy_ossian' ||
     baseTextureKey === 'enemy_carmilla' ||
     baseTextureKey === 'enemy_ignis' ||
+    baseTextureKey === 'enemy_vesper' ||
     baseTextureKey === 'enemy_ashvael';
   return {
     textureKey: baseTextureKey,

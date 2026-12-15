@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { HazardPlacement, HazardType } from '../types/game';
 import { Player } from './Player';
+import { Enemy } from './Enemy';
 import { soundEngine } from '../audio/SoundEngine';
 
 type HazardState = 'idle' | 'telegraph' | 'active';
@@ -20,6 +21,8 @@ export class StageHazard {
   private telegraphDurationMs: number;
   private activeDurationMs: number;
   private hitCooldownMs = 0;
+  private enemyHitCooldownMs = 0;
+  private suppressedMs = 0;
   private animTime = 0;
   private gfx: Phaser.GameObjects.Graphics;
   private dropGfx: Phaser.GameObjects.Graphics;
@@ -35,22 +38,41 @@ export class StageHazard {
 
     this.radiusX =
       def.radiusX ??
-      (def.type === 'curse_circle' || def.type === 'falling_chandelier' || def.type === 'molten_slag' || def.type === 'abyss_rift'
+      (def.type === 'curse_circle' ||
+      def.type === 'falling_chandelier' ||
+      def.type === 'molten_slag' ||
+      def.type === 'abyss_rift' ||
+      def.type === 'lightning_strike'
         ? 56
         : def.type === 'lava_geyser'
           ? 50
           : 46);
     this.radiusY =
       def.radiusY ??
-      (def.type === 'curse_circle' || def.type === 'falling_chandelier' || def.type === 'molten_slag' || def.type === 'abyss_rift' ? 26 : 22);
+      (def.type === 'curse_circle' ||
+      def.type === 'falling_chandelier' ||
+      def.type === 'molten_slag' ||
+      def.type === 'abyss_rift' ||
+      def.type === 'lightning_strike'
+        ? 26
+        : 22);
     this.telegraphDurationMs =
-      def.type === 'curse_circle' || def.type === 'falling_chandelier' || def.type === 'molten_slag' || def.type === 'abyss_rift' ? 920 : 840;
+      def.type === 'lightning_strike'
+        ? 860
+        : def.type === 'curse_circle' ||
+            def.type === 'falling_chandelier' ||
+            def.type === 'molten_slag' ||
+            def.type === 'abyss_rift'
+          ? 920
+          : 840;
     this.activeDurationMs =
       def.type === 'falling_chandelier' || def.type === 'molten_slag'
         ? 560
-        : def.type === 'curse_circle' || def.type === 'lava_geyser' || def.type === 'abyss_rift'
-          ? 860
-          : 680;
+        : def.type === 'lightning_strike'
+          ? 520
+          : def.type === 'curse_circle' || def.type === 'lava_geyser' || def.type === 'abyss_rift'
+            ? 860
+            : 680;
 
     this.gfx = scene.add.graphics().setDepth(this.groundY - 4);
     this.dropGfx = scene.add.graphics().setDepth(this.groundY + 26);
@@ -87,15 +109,34 @@ export class StageHazard {
     this.updateParty(dtSec, [player], (_target, dmg, sx, kx, lz) => onHitPlayer(dmg, sx, kx, lz));
   }
 
+  public suppress(durationMs: number): void {
+    this.suppressedMs = Math.max(this.suppressedMs, durationMs);
+    this.state = 'idle';
+    this.timerMs = this.intervalMs;
+    this.dropGfx.clear();
+  }
+
   public updateParty(
     dtSec: number,
     players: Player[],
-    onHitPlayer: (target: Player, damage: number, sourceX: number, knockX: number, launchZ: number) => void
+    onHitPlayer: (target: Player, damage: number, sourceX: number, knockX: number, launchZ: number) => void,
+    enemies?: Enemy[],
+    onHitEnemy?: (enemy: Enemy, damage: number, sourceX: number, knockX: number, launchZ: number) => void
   ): void {
     if (!this.active) return;
     const dtMs = dtSec * 1000;
     this.animTime += dtSec;
     if (this.hitCooldownMs > 0) this.hitCooldownMs -= dtMs;
+    if (this.enemyHitCooldownMs > 0) this.enemyHitCooldownMs -= dtMs;
+
+    if (this.suppressedMs > 0) {
+      this.suppressedMs = Math.max(0, this.suppressedMs - dtMs);
+      this.drawIdle();
+      // Subtle cooling steam ring while suppressed
+      this.gfx.lineStyle(2, 0x9ef0ff, 0.55);
+      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.9, this.radiusY * 1.8);
+      return;
+    }
 
     const alivePlayers = players.filter((p) => p.alive);
     const distToPlayer =
@@ -126,6 +167,8 @@ export class StageHazard {
         if (distToPlayer < 560) {
           if (this.type === 'falling_chandelier' || this.type === 'molten_slag') {
             soundEngine.playBossSlam();
+          } else if (this.type === 'lightning_strike') {
+            soundEngine.playLightning();
           } else {
             soundEngine.playTrapTrigger();
           }
@@ -158,6 +201,25 @@ export class StageHazard {
         }
         if (hitAny) {
           this.hitCooldownMs = 550;
+        }
+      }
+
+      // Hazards ALSO damage and launch enemies pushed into them!
+      if (enemies && onHitEnemy && this.enemyHitCooldownMs <= 0) {
+        let hitAnyEnemy = false;
+        for (const e of enemies) {
+          if (!e.alive) continue;
+          if (
+            Math.abs(e.x - this.x) <= this.radiusX + 4 &&
+            Math.abs(e.groundY - this.groundY) <= this.radiusY + 6 &&
+            e.z < maxHitZ + 12
+          ) {
+            onHitEnemy(e, Math.round(this.damage * 1.35), this.x, 155, 185);
+            hitAnyEnemy = true;
+          }
+        }
+        if (hitAnyEnemy) {
+          this.enemyHitCooldownMs = 620;
         }
       }
 
@@ -220,6 +282,12 @@ export class StageHazard {
       this.gfx.lineBetween(this.x - 32, this.groundY + 2, this.x - 8, this.groundY - 4);
       this.gfx.lineBetween(this.x - 8, this.groundY - 4, this.x + 12, this.groundY + 5);
       this.gfx.lineBetween(this.x + 12, this.groundY + 5, this.x + 34, this.groundY - 2);
+    } else if (this.type === 'lightning_strike') {
+      // Storm-scorched rune ring on bridge flagstones
+      this.gfx.lineStyle(1.5, 0x6ce8ff, 0.36);
+      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.65, this.radiusY * 1.5);
+      this.gfx.lineStyle(1, 0xb880ff, 0.3);
+      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.05, this.radiusY * 0.95);
     }
   }
 
@@ -337,6 +405,25 @@ export class StageHazard {
         const py = this.groundY - ((this.animTime * 54 + (i + 2) * 14) % 30) * progress;
         this.dropGfx.fillStyle(i === 0 ? 0xff3662 : 0xc77dff, 0.9);
         this.dropGfx.fillCircle(this.x + i * 18, py, 3.5);
+      }
+    } else if (this.type === 'lightning_strike') {
+      // Crackling electric target sigil on stone bridge before sky lightning strikes
+      this.gfx.fillStyle(0x38c8ff, 0.18 + 0.32 * progress);
+      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2, this.radiusY * 1.85);
+      this.gfx.lineStyle(2.5, 0x9cf4ff, 0.95 * pulse);
+      this.gfx.strokeEllipse(
+        this.x,
+        this.groundY,
+        this.radiusX * 2 * (1.22 - progress * 0.22),
+        this.radiusY * 1.85 * (1.22 - progress * 0.22)
+      );
+      this.gfx.lineStyle(1.5, 0xd19eff, 0.85);
+      this.gfx.strokeEllipse(this.x, this.groundY, this.radiusX * 1.1 * progress, this.radiusY * 1.1 * progress);
+      // Pre-strike static sparks jumping upward
+      for (let i = -1; i <= 1; i++) {
+        const sy = this.groundY - ((this.animTime * 75 + (i + 2) * 19) % 34) * progress;
+        this.dropGfx.fillStyle(i === 0 ? 0xffffff : 0x7ef2ff, 0.92);
+        this.dropGfx.fillCircle(this.x + i * 16, sy, 3);
       }
     }
   }
@@ -473,6 +560,29 @@ export class StageHazard {
       this.dropGfx.lineStyle(2, 0xffd466, 0.88 * fade);
       this.dropGfx.lineBetween(this.x - 24, this.groundY, this.x - 10, this.groundY - pillarH * 0.55);
       this.dropGfx.lineBetween(this.x + 24, this.groundY, this.x + 12, this.groundY - pillarH * 0.65);
+    } else if (this.type === 'lightning_strike') {
+      // Blinding sky-to-bridge lightning column + jagged forks
+      this.gfx.fillStyle(0x5ae8ff, 0.58 * fade);
+      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 2.15, this.radiusY * 1.95);
+      this.gfx.fillStyle(0xffffff, 0.72 * fade);
+      this.gfx.fillEllipse(this.x, this.groundY, this.radiusX * 1.15, this.radiusY * 1.0);
+      // Main jagged bolt from sky top (y=0) to groundY
+      const segs = 7;
+      let prevX = this.x;
+      let prevY = 0;
+      for (let s = 1; s <= segs; s++) {
+        const t = s / segs;
+        const ny = this.groundY * t;
+        const nx = s === segs ? this.x : this.x + Math.sin(this.animTime * 48 + s * 2.7) * 18;
+        this.dropGfx.lineStyle(11 * fade, 0x56d8ff, 0.45 * fade);
+        this.dropGfx.lineBetween(prevX, prevY, nx, ny);
+        this.dropGfx.lineStyle(5 * fade, 0xd8f8ff, 0.92 * fade);
+        this.dropGfx.lineBetween(prevX, prevY, nx, ny);
+        this.dropGfx.lineStyle(2 * fade, 0xffffff, 0.98 * fade);
+        this.dropGfx.lineBetween(prevX, prevY, nx, ny);
+        prevX = nx;
+        prevY = ny;
+      }
     }
   }
 

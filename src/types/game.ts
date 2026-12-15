@@ -1,6 +1,6 @@
 export type ClassId = 'paladin' | 'mercenary' | 'witchhunter' | 'cleric';
 
-export type StageId = 'stage1' | 'stage2a' | 'stage2b' | 'stage3' | 'stage4';
+export type StageId = 'stage1' | 'stage2a' | 'stage2b' | 'stage3' | 'stage4' | 'stage5';
 
 export type RegularEnemyType =
   | 'skeleton'
@@ -8,11 +8,13 @@ export type RegularEnemyType =
   | 'wraith'
   | 'ghoul'
   | 'crimson_knight'
+  | 'mirror_knight'
+  | 'shadow_thief'
   | 'hellhound'
   | 'blood_bat'
   | 'magma_spider';
 
-export type BossType = 'malakor' | 'ossian' | 'carmilla' | 'ignis' | 'ashvael';
+export type BossType = 'malakor' | 'ossian' | 'carmilla' | 'ignis' | 'vesper' | 'ashvael';
 
 export type EnemyType = RegularEnemyType | BossType;
 
@@ -35,7 +37,37 @@ export type HazardType =
   | 'flame_vent'
   | 'lava_geyser'
   | 'molten_slag'
-  | 'abyss_rift';
+  | 'abyss_rift'
+  | 'lightning_strike';
+
+export type StageGimmickType =
+  | 'cathedral_bell'
+  | 'soul_brazier'
+  | 'blood_altar'
+  | 'chandelier_drop'
+  | 'steam_valve'
+  | 'lightning_rod';
+
+export type StageMechanicType =
+  | 'none'
+  | 'catacombs_darkness'
+  | 'tempest_wind'
+  | 'blood_eclipse_pulse';
+
+export type WaveGimmickEvent =
+  | 'rolling_boulders'
+  | 'destroy_altars'
+  | 'foundry_conveyor'
+  | 'storm_gauntlet';
+
+export interface GimmickPlacement {
+  id: string;
+  type: StageGimmickType;
+  x: number;
+  groundY: number;
+  maxHp?: number;
+  labelKo?: string;
+}
 
 export interface ClassStats {
   hp: number;
@@ -144,6 +176,7 @@ export interface WaveDefinition {
   lockMaxX: number;
   isBoss?: boolean;
   bannerText?: string;
+  gimmickEvent?: WaveGimmickEvent;
   spawns: WaveSpawn[];
 }
 

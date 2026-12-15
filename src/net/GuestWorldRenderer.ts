@@ -160,6 +160,7 @@ const PROJ_TEX_MAP: Record<ProjectileKind, string> = {
   magma_web: 'proj_magma_web',
   lava_wave: 'proj_lava_wave',
   magma_orb: 'proj_magma_orb',
+  storm_bolt: 'proj_storm_bolt',
   eclipse_slash: 'proj_eclipse_slash',
 };
 

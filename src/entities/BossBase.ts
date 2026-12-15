@@ -47,6 +47,19 @@ export interface BossCallbacks {
   onCameraShake: (durationMs: number, intensity: number) => void;
   onFloatingText?: (x: number, y: number, text: string, color: string) => void;
   onBossAttackSlash?: (boss: BossBase, style: 'blade' | 'heavy', color: number) => void;
+  onInflictPlayerSleep?: (target: Player, durationMs?: number) => void;
+  onInflictPlayerPoison?: (target: Player, durationMs?: number) => void;
+  onSpawnPoisonProjectile?: (
+    kind: ProjectileKind,
+    x: number,
+    groundY: number,
+    z: number,
+    vx: number,
+    vy: number,
+    damage: number,
+    lifeMs?: number
+  ) => void;
+  onRequestTrueFinalTransform?: (boss: BossBase) => void;
 }
 
 export abstract class BossBase extends Fighter {
@@ -63,6 +76,7 @@ export abstract class BossBase extends Fighter {
 
   public phase: 1 | 2 | 3 = 1;
   public scoreValue = 3000;
+  public magicImmune = false;
   protected stunGfx: Phaser.GameObjects.Graphics;
   protected stunOrbitTime = 0;
 
@@ -129,6 +143,38 @@ export abstract class BossBase extends Fighter {
   public override destroy(): void {
     this.stunGfx.destroy();
     super.destroy();
+  }
+
+  /**
+   * Returns active hittable targets for melee & projectile collision.
+   * Multi-part or giant non-humanoid bosses override this to expose fists, core, or wide bodies.
+   */
+  public getHitTargets(): Array<{
+    x: number;
+    groundY: number;
+    rx: number;
+    ry: number;
+    partId?: string;
+    damageMult?: number;
+  }> {
+    return [{ x: this.x, groundY: this.groundY, rx: 46, ry: 34 }];
+  }
+
+  /**
+   * Optional part-aware damage handler (defaults to standard takeDamage).
+   */
+  public takePartDamage(
+    _partId: string | undefined,
+    amount: number,
+    dirX: number,
+    knockbackX: number,
+    launchZ: number
+  ): boolean {
+    return this.takeDamage(amount, dirX, knockbackX, launchZ);
+  }
+
+  public onMagicBlocked(): void {
+    // Subclasses like Beholder Ossian can flash an anti-magic barrier
   }
 
   public abstract isInvulnerable(): boolean;

@@ -215,6 +215,38 @@ const ENEMY_PALETTES: Record<EnemyType, CharacterPalette> = {
     slashOuter: '#ff2454',
     eyeColor: '#ff3662',
   },
+  mirror_knight: {
+    outline: '#0a0f1c',
+    armorDark: '#3a4a66',
+    armorMid: '#8ba4c8',
+    armorLight: '#e6f6ff',
+    cloakDark: '#1b2847',
+    cloakMid: '#4668a8',
+    cloakLight: '#8ceeff',
+    skin: '#222b3d',
+    accent: '#9cf8ff',
+    weaponDark: '#526885',
+    weaponLight: '#ffffff',
+    slashInner: '#ffffff',
+    slashOuter: '#7ef4ff',
+    eyeColor: '#7ef4ff',
+  },
+  shadow_thief: {
+    outline: '#0c0907',
+    armorDark: '#221c29',
+    armorMid: '#3f344d',
+    armorLight: '#6b597d',
+    cloakDark: '#1f1410',
+    cloakMid: '#4a2e1e',
+    cloakLight: '#d9a441',
+    skin: '#d9b496',
+    accent: '#ffe066',
+    weaponDark: '#524b5c',
+    weaponLight: '#d8e4f0',
+    slashInner: '#fff4c2',
+    slashOuter: '#ffd066',
+    eyeColor: '#ffe066',
+  },
   hellhound: {
     outline: '#0d0406',
     armorDark: '#1b1117',
@@ -278,6 +310,22 @@ const ENEMY_PALETTES: Record<EnemyType, CharacterPalette> = {
     slashInner: '#fff4b8',
     slashOuter: '#ff4818',
     eyeColor: '#ffe066',
+  },
+  vesper: {
+    outline: '#070a14',
+    armorDark: '#2c3a4f',
+    armorMid: '#7c8ea8',
+    armorLight: '#dce8f5',
+    cloakDark: '#1b264d',
+    cloakMid: '#3a5eb8',
+    cloakLight: '#7ef2ff',
+    skin: '#d8e4f0',
+    accent: '#7ef2ff',
+    weaponDark: '#3658a8',
+    weaponLight: '#aef8ff',
+    slashInner: '#ffffff',
+    slashOuter: '#4ce8ff',
+    eyeColor: '#7ef4ff',
   },
   ashvael: {
     outline: '#09030d',
@@ -1313,7 +1361,7 @@ export function generateAllSprites(scene: Phaser.Scene): void {
   });
 
   // 2. Generate 5 standard humanoid enemy spritesheets
-  (['skeleton', 'cultist', 'wraith', 'ghoul', 'crimson_knight'] as EnemyType[]).forEach((enemyType) => {
+  (['skeleton', 'cultist', 'wraith', 'ghoul', 'crimson_knight', 'mirror_knight', 'shadow_thief'] as EnemyType[]).forEach((enemyType) => {
     const pc = new PixelCanvas(unitFramePx * totalFrames, unitFramePx, scale);
     const pal = ENEMY_PALETTES[enemyType];
     for (let f = 0; f < totalFrames; f++) {
@@ -1336,11 +1384,15 @@ export function generateAllSprites(scene: Phaser.Scene): void {
 
   // 3. Generate Boss spritesheets (larger 84x84 virtual pixels -> 168x168)
   const bossFramePx = 84;
-  (['malakor', 'ossian', 'carmilla', 'ignis', 'ashvael'] as EnemyType[]).forEach((bossType) => {
+  (['malakor', 'ossian', 'carmilla', 'ignis', 'vesper', 'ashvael'] as EnemyType[]).forEach((bossType) => {
     const bossPc = new PixelCanvas(bossFramePx * totalFrames, bossFramePx, scale);
     for (let f = 0; f < totalFrames; f++) {
-      if (bossType === 'ignis') {
-        drawIgnisBossFrame(bossPc, f, bossFramePx, ENEMY_PALETTES.ignis);
+      if (bossType === 'ossian') {
+        drawOssianBeholderFrame(bossPc, f, bossFramePx, ENEMY_PALETTES.ossian);
+      } else if (bossType === 'ignis') {
+        drawIgnisBehemothFrame(bossPc, f, bossFramePx, ENEMY_PALETTES.ignis);
+      } else if (bossType === 'vesper') {
+        drawVesperDragonFrame(bossPc, f, bossFramePx, ENEMY_PALETTES.vesper);
       } else if (bossType === 'ashvael') {
         drawAshvaelBossFrame(bossPc, f, bossFramePx, ENEMY_PALETTES.ashvael);
       } else {
@@ -1351,6 +1403,15 @@ export function generateAllSprites(scene: Phaser.Scene): void {
     createFighterAnims(scene, `enemy_${bossType}`);
   });
 
+  // 3B. Dedicated non-humanoid Stage Select preview sprites for Phase-2 Monster Bosses (Carmilla Spider Queen & Ashvael Dragon)
+  const arachnePc = new PixelCanvas(bossFramePx, bossFramePx, scale);
+  drawCarmillaArachnePreview(arachnePc, bossFramePx);
+  registerCanvasTexture(scene, 'boss_preview_carmilla_arachne', arachnePc.canvas);
+
+  const ashDragonPc = new PixelCanvas(bossFramePx, bossFramePx, scale);
+  drawAshvaelDragonPreview(ashDragonPc, bossFramePx);
+  registerCanvasTexture(scene, 'boss_preview_ashvael_dragon', ashDragonPc.canvas);
+
   // 4. Props, Pickups, Projectiles, Ring Icons, Merchant NPC & Backgrounds
   generatePropsAndPickups(scene);
   generateProjectilesAndFX(scene);
@@ -1359,7 +1420,157 @@ export function generateAllSprites(scene: Phaser.Scene): void {
   generateCatacombsBackgrounds(scene);
   generateCloisterBackgrounds(scene);
   generateFoundryBackgrounds(scene);
+  generateTempestSpireBackgrounds(scene);
   generateEclipseThroneBackgrounds(scene);
+}
+
+function drawOssianBeholderFrame(pc: PixelCanvas, frame: number, framePx: number, _pal: CharacterPalette): void {
+  const ox = frame * framePx;
+  const cx = ox + 42;
+  const bob = Math.round(Math.sin(frame * 1.5) * 3);
+  const cy = 44 + bob;
+  // 6 writhing bone eye stalks
+  const stalks = [
+    [-22, -24],
+    [-12, -30],
+    [-2, -32],
+    [10, -30],
+    [20, -24],
+    [26, -12],
+  ];
+  for (let i = 0; i < stalks.length; i++) {
+    const [sx, sy] = stalks[i];
+    const sway = Math.round(Math.sin(frame * 1.4 + i) * 3);
+    pc.line(cx + Math.round(sx * 0.4), cy + Math.round(sy * 0.4), cx + sx + sway, cy + sy, '#9fb8cc', 2);
+    pc.circle(cx + sx + sway, cy + sy, 4, '#141829');
+    pc.circle(cx + sx + sway, cy + sy, 2, '#4cf0ff');
+    pc.px(cx + sx + sway, cy + sy, '#ffffff');
+  }
+  // Giant floating bone-chitin sphere
+  pc.circle(cx, cy, 20, '#0d111f');
+  pc.circle(cx, cy, 18, '#3b445e');
+  pc.circle(cx - 2, cy - 2, 14, '#566485');
+  // Fang jaw
+  pc.rect(cx - 10, cy + 9, 20, 6, '#0c0e18');
+  for (let t = -8; t <= 8; t += 4) {
+    pc.rect(cx + t, cy + 9, 2, 4, '#e6edf5');
+  }
+  // Giant central Abyssal Eye
+  pc.circle(cx + 3, cy - 2, 10, '#0c0818');
+  pc.circle(cx + 3, cy - 2, 8, '#d8f8ff');
+  pc.circle(cx + 5, cy - 2, 5, '#4cf0ff');
+  pc.rect(cx + 4, cy - 6, 2, 8, '#090412');
+  pc.px(cx + 3, cy - 4, '#ffffff');
+}
+
+function drawIgnisBehemothFrame(pc: PixelCanvas, frame: number, framePx: number, _pal: CharacterPalette): void {
+  const ox = frame * framePx;
+  const cx = ox + 46;
+  const bob = Math.round(Math.sin(frame * 1.3) * 2);
+  // Massive furnace citadel torso on right
+  pc.outlinedRect(cx - 14, 18, 38, 56, '#362a30', '#12090c');
+  // Horned furnace helm at top
+  pc.outlinedRect(cx - 12, 8, 30, 16, '#2b2228', '#12090c');
+  pc.line(cx - 10, 12, cx - 22, 4, '#7a666c', 3);
+  pc.line(cx + 16, 12, cx + 26, 4, '#7a666c', 3);
+  // Glowing visor eyes
+  pc.rect(cx - 7, 14, 7, 3, '#ffcc42');
+  pc.rect(cx + 4, 14, 7, 3, '#ffcc42');
+  // Central Blazing Molten Furnace Core
+  pc.circle(cx + 4, 46, 14, '#140908');
+  pc.circle(cx + 4, 46, 11, '#ff5218');
+  pc.circle(cx + 4, 46, 7, '#ffe066');
+  pc.circle(cx + 4, 46, 3, '#ffffff');
+  // Two articulated chained Iron Fists floating forward!
+  const fist1Y = 34 + bob;
+  const fist2Y = 58 - bob;
+  pc.line(cx - 12, 34, cx - 28, fist1Y, '#6b5860', 2);
+  pc.line(cx - 12, 54, cx - 32, fist2Y, '#6b5860', 2);
+  pc.outlinedRect(cx - 40, fist1Y - 8, 18, 15, '#4a3d42', '#12090c');
+  pc.rect(cx - 37, fist1Y + 1, 12, 4, '#ffae36');
+  pc.outlinedRect(cx - 42, fist2Y - 8, 18, 15, '#4a3d42', '#12090c');
+  pc.rect(cx - 39, fist2Y + 1, 12, 4, '#ff5e24');
+}
+
+function drawCarmillaArachnePreview(pc: PixelCanvas, framePx: number): void {
+  const cx = Math.floor(framePx / 2);
+  const cy = 46;
+  // 8 articulated crimson spider legs
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 4; i++) {
+      const kx = cx + side * (16 + i * 5);
+      const ky = cy - 12 - (i % 2) * 6;
+      const fx = cx + side * (26 + i * 4);
+      const fy = cy + 16 + (i - 1) * 3;
+      pc.line(cx + side * 6, cy, kx, ky, '#b81a44', 3);
+      pc.line(kx, ky, fx, fy, '#ff2e63', 2);
+    }
+  }
+  // Bulbous Blood-Moon Spider Abdomen
+  pc.circle(cx - 12, cy - 6, 16, '#260814');
+  pc.circle(cx - 12, cy - 6, 13, '#3b0c20');
+  pc.circle(cx - 12, cy - 6, 6, '#ff2b5c');
+  pc.circle(cx - 13, cy - 7, 3, '#ffd066');
+  // Cephalothorax + 6 glowing crimson eyes + fangs
+  pc.circle(cx + 8, cy + 2, 12, '#3b0c20');
+  pc.circle(cx + 12, cy - 2, 2, '#ff3864');
+  pc.circle(cx + 15, cy, 2, '#ff3864');
+  pc.circle(cx + 10, cy + 2, 2, '#ff3864');
+  pc.line(cx + 12, cy + 9, cx + 15, cy + 16, '#ffe6f0', 2);
+  pc.line(cx + 16, cy + 8, cx + 19, cy + 15, '#ffe6f0', 2);
+}
+
+function drawAshvaelDragonPreview(pc: PixelCanvas, framePx: number): void {
+  const cx = Math.floor(framePx / 2);
+  const cy = 46;
+  // Blazing Blood Eclipse Solar Corona
+  pc.circle(cx, cy - 14, 18, '#ff2b55');
+  pc.circle(cx, cy - 14, 15, '#0c0412');
+  // Massive Crimson-Violet Abyssal Dragon Wings
+  for (const side of [-1, 1]) {
+    pc.line(cx, cy - 4, cx + side * 36, cy - 28, '#ff3662', 3);
+    pc.line(cx + side * 36, cy - 28, cx + side * 28, cy + 10, '#7d0d34', 4);
+    pc.line(cx, cy, cx + side * 26, cy - 12, '#b84dff', 3);
+    pc.line(cx, cy + 4, cx + side * 28, cy + 10, '#6a092c', 4);
+  }
+  // Armored Dragon-Sovereign Torso & Horned Crown
+  pc.outlinedRect(cx - 10, cy - 12, 20, 32, '#2a1638', '#09030d');
+  pc.outlinedRect(cx - 7, cy - 24, 14, 12, '#36214f', '#09030d');
+  pc.line(cx - 6, cy - 24, cx - 14, cy - 34, '#ff7096', 2);
+  pc.line(cx + 6, cy - 24, cx + 14, cy - 34, '#ff7096', 2);
+  pc.rect(cx - 4, cy - 19, 3, 2, '#ff2b55');
+  pc.rect(cx + 2, cy - 19, 3, 2, '#ff2b55');
+  // Eclipse Greatsword
+  pc.line(cx + 12, cy + 18, cx + 26, cy - 22, '#ff3662', 3);
+  pc.line(cx + 13, cy + 16, cx + 25, cy - 20, '#ffe8f0', 1);
+}
+
+function drawVesperDragonFrame(pc: PixelCanvas, frame: number, framePx: number, pal: CharacterPalette): void {
+  const ox = frame * framePx;
+  const cx = ox + 42;
+  const flap = Math.sin(frame * 1.4) * 7;
+  // Wide tattered storm dragon wings
+  pc.outlinedRect(cx - 34, 16 - Math.round(flap), 24, 18, pal.cloakMid, pal.outline);
+  pc.outlinedRect(cx + 10, 14 - Math.round(flap), 24, 18, pal.cloakMid, pal.outline);
+  pc.rect(cx - 30, 20 - Math.round(flap), 16, 4, pal.cloakLight);
+  pc.rect(cx + 14, 18 - Math.round(flap), 16, 4, pal.cloakLight);
+  // Skeletal dragon ribcage & spine
+  pc.outlinedRect(cx - 14, 32, 28, 24, pal.armorMid, pal.outline);
+  for (let r = 0; r < 4; r++) {
+    pc.rect(cx - 10, 35 + r * 5, 20, 2, pal.armorLight);
+  }
+  // Glowing cyan storm heart core
+  pc.circle(cx, 44, 5, pal.accent);
+  pc.circle(cx, 44, 2, '#ffffff');
+  // Dragon skull head & horns
+  pc.outlinedRect(cx - 10, 16, 22, 16, pal.armorLight, pal.outline);
+  pc.rect(cx + 6, 22, 12, 8, pal.armorLight);
+  pc.rect(cx - 12, 10, 4, 8, pal.armorMid);
+  pc.rect(cx + 6, 10, 4, 8, pal.armorMid);
+  pc.rect(cx + 2, 21, 5, 3, pal.eyeColor);
+  // Whipping bone tail
+  pc.outlinedRect(cx - 26, 54, 18, 6, pal.armorMid, pal.outline);
+  pc.outlinedRect(cx - 34, 58, 12, 5, pal.armorLight, pal.outline);
 }
 
 function createFighterAnims(scene: Phaser.Scene, key: string): void {
@@ -2226,6 +2437,36 @@ function generateProjectilesAndFX(scene: Phaser.Scene): void {
   es.slashArc(11, 11, 15, -80, 80, '#ffd4e6', '#ff1f55', 7);
   es.slashArc(14, 11, 11, -65, 65, '#ffffff', '#b84dff', 3);
   registerCanvasTexture(scene, 'proj_eclipse_slash', es.canvas);
+
+  // Stage 4 Boss Vesper Storm Lightning Orb/Bolt (24x18 @ 2x)
+  const stormBolt = new PixelCanvas(24, 18, 2);
+  stormBolt.circle(12, 9, 7, '#38b6ff');
+  stormBolt.circle(13, 9, 5, '#9cf4ff');
+  stormBolt.circle(14, 9, 3, '#ffffff');
+  stormBolt.rect(2, 8, 9, 2, '#9cf4ff');
+  registerCanvasTexture(scene, 'proj_storm_bolt', stormBolt.canvas);
+
+  // Stage 4 Tempest Spire Lightning Brazier (4 frames, 24x38 @ 2x)
+  const stb = new PixelCanvas(96, 38, 2);
+  for (let f = 0; f < 4; f++) {
+    const ox = f * 24;
+    stb.outlinedRect(ox + 9, 22, 6, 13, '#2c3a4f', '#070a14');
+    stb.outlinedRect(ox + 4, 15, 16, 8, '#4a6080', '#070a14');
+    stb.rect(ox + 5, 16, 14, 2, '#9cf4ff');
+    const sway = f === 1 ? -1 : f === 3 ? 1 : 0;
+    stb.circle(ox + 12 + sway, 12, 6, '#3898ff');
+    stb.circle(ox + 12 + sway, 11, 4, '#7ef4ff');
+    stb.circle(ox + 12, 12, 2, '#ffffff');
+  }
+  registerCanvasSpriteSheet(scene, 'fx_storm_brazier', stb.canvas, 48, 76);
+  if (!scene.anims.exists('storm_brazier_burn')) {
+    scene.anims.create({
+      key: 'storm_brazier_burn',
+      frames: scene.anims.generateFrameNumbers('fx_storm_brazier', { start: 0, end: 3 }),
+      frameRate: 12,
+      repeat: -1,
+    });
+  }
 
   // Stage 4 Obsidian-Gold Abyssal Eclipse Brazier (4 frames, 24x38 @ 2x)
   const eb = new PixelCanvas(96, 38, 2);
@@ -3659,4 +3900,99 @@ function generateEclipseThroneBackgrounds(scene: Phaser.Scene): void {
     dctx.fill();
   }
   registerCanvasTexture(scene, 'bg_dawn_sky', dawn);
+}
+
+function generateTempestSpireBackgrounds(scene: Phaser.Scene): void {
+  // 1. Stormy Violet-Cyan Sky (960 x 340)
+  const sky = document.createElement('canvas');
+  sky.width = 960;
+  sky.height = 340;
+  const sctx = sky.getContext('2d')!;
+  const grad = sctx.createLinearGradient(0, 0, 0, 340);
+  grad.addColorStop(0, '#070c1c');
+  grad.addColorStop(0.5, '#182447');
+  grad.addColorStop(1, '#263a5c');
+  sctx.fillStyle = grad;
+  sctx.fillRect(0, 0, 960, 340);
+  // Distant storm glow & forked sky lightning
+  const glow = sctx.createRadialGradient(480, 90, 20, 480, 120, 340);
+  glow.addColorStop(0, 'rgba(120, 220, 255, 0.35)');
+  glow.addColorStop(1, 'rgba(18, 24, 56, 0)');
+  sctx.fillStyle = glow;
+  sctx.fillRect(0, 0, 960, 340);
+  sctx.strokeStyle = 'rgba(165, 244, 255, 0.72)';
+  sctx.lineWidth = 2.5;
+  [210, 720].forEach((bx) => {
+    sctx.beginPath();
+    sctx.moveTo(bx, 0);
+    sctx.lineTo(bx - 16, 75);
+    sctx.lineTo(bx + 12, 130);
+    sctx.lineTo(bx - 22, 220);
+    sctx.stroke();
+  });
+  registerCanvasTexture(scene, 'bg_spire_sky', sky);
+
+  // 2. Far Distant Castle Spires (640 x 340)
+  const far = document.createElement('canvas');
+  far.width = 640;
+  far.height = 340;
+  const fctx = far.getContext('2d')!;
+  fctx.fillStyle = '#10182e';
+  for (let x = 0; x < 640; x += 128) {
+    const h = 150 + ((x * 3) % 70);
+    fctx.fillRect(x + 20, 340 - h, 56, h);
+    fctx.beginPath();
+    fctx.moveTo(x + 12, 340 - h);
+    fctx.lineTo(x + 48, 340 - h - 75);
+    fctx.lineTo(x + 84, 340 - h);
+    fctx.fill();
+  }
+  registerCanvasTexture(scene, 'bg_spire_far', far);
+
+  // 3. Mid Bridge Battlements & Gargoyle Pillars (640 x 340)
+  const mid = document.createElement('canvas');
+  mid.width = 640;
+  mid.height = 340;
+  const mctx = mid.getContext('2d')!;
+  mctx.fillStyle = '#1b263d';
+  mctx.fillRect(0, 260, 640, 80);
+  for (let x = 0; x < 640; x += 160) {
+    mctx.fillStyle = '#25334f';
+    mctx.fillRect(x + 16, 150, 38, 190);
+    mctx.fillStyle = '#364a6e';
+    mctx.fillRect(x + 12, 144, 46, 12);
+    // Hanging bridge chains
+    mctx.strokeStyle = '#3d5073';
+    mctx.lineWidth = 3;
+    mctx.beginPath();
+    mctx.moveTo(x + 54, 175);
+    mctx.quadraticCurveTo(x + 115, 225, x + 176, 175);
+    mctx.stroke();
+  }
+  registerCanvasTexture(scene, 'bg_spire_mid', mid);
+
+  // 4. Rain-Slicked Gothic Stone Bridge Floor (640 x 224)
+  const floor = createPerspectiveStageFloor({
+    topColor: '#2a374f',
+    midColor: '#1f2b40',
+    botColor: '#111826',
+    tileTones: ['#2d3b54', '#243147', '#1c2638', '#33425e', '#192233'],
+    mortarColor: '#0c111c',
+    bevelLight: 'rgba(156, 232, 255, 0.2)',
+    bevelDark: 'rgba(5, 8, 16, 0.55)',
+    curbTop: '#4c6285',
+    curbMid: '#2d3b54',
+    curbTrim: '#0b101a',
+    ledgeTop: '#425678',
+    ledgeBody: '#151e30',
+    seed: 444,
+    decorate: (fl) => {
+      fl.fillStyle = 'rgba(110, 220, 255, 0.12)';
+      fl.fillRect(0, 74, 640, 48);
+      fl.fillStyle = 'rgba(156, 240, 255, 0.32)';
+      fl.fillRect(0, 76, 640, 2);
+      fl.fillRect(0, 120, 640, 2);
+    },
+  });
+  registerCanvasTexture(scene, 'bg_spire_floor', floor);
 }

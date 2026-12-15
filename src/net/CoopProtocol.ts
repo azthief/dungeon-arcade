@@ -286,7 +286,7 @@ export interface TransitionMemberStatus {
 
 export interface TransitionSyncPayload {
   kind: 'transition_sync';
-  nextDestination: 'stage2_branch' | 'stage3' | 'stage4';
+  nextDestination: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5';
   fromStageId: StageId;
   members: TransitionMemberStatus[];
   decision?: BranchVoteResult;
@@ -321,7 +321,7 @@ export interface StageResultSyncPayload {
 
 export interface OpenShopSyncPayload {
   kind: 'open_shop';
-  nextDestination: 'stage2_branch' | 'stage3' | 'stage4';
+  nextDestination: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5';
   fromStageId: StageId;
   partyCarryovers: Record<number, CarryoverState>;
 }

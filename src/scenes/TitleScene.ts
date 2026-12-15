@@ -21,7 +21,8 @@ const START_STAGE_OPTIONS: Array<{ id: StageId | 'shop'; label: string; color: n
   { id: 'stage2a', label: 'ST 2A · 납골당', color: 0x4cf0ff, hex: '#8cf2ff' },
   { id: 'stage2b', label: 'ST 2B · 수도원', color: 0xff5a78, hex: '#ff96aa' },
   { id: 'stage3', label: 'ST 3 · 용광로', color: 0xff8c2e, hex: '#ffbe70' },
-  { id: 'stage4', label: 'ST 4 · 알현실', color: 0xff4275, hex: '#ff8fb0' },
+  { id: 'stage4', label: 'ST 4 · 첨탑다리', color: 0x62d8ff, hex: '#9cf4ff' },
+  { id: 'stage5', label: 'ST 5 · 알현실', color: 0xff4275, hex: '#ff8fb0' },
 ];
 
 export class TitleScene extends Phaser.Scene {
@@ -134,8 +135,8 @@ export class TitleScene extends Phaser.Scene {
       .setOrigin(0.5);
 
     this.add
-      .text(width / 2, 92, 'STAGE 1 대성당 ➔ STAGE 2 분기 (납골당/수도원) ➔ STAGE 3 피의 용광로 ➔ STAGE 4 심연의 알현실', {
-        fontSize: '11px',
+      .text(width / 2, 92, 'ST 1 대성당 ➔ ST 2 분기 (납골당/수도원) ➔ ST 3 용광로 ➔ ST 4 폭풍 첨탑다리 ➔ ST 5 심연의 알현실', {
+        fontSize: '10.5px',
         color: '#d9b8a3',
       })
       .setOrigin(0.5);
@@ -348,15 +349,15 @@ export class TitleScene extends Phaser.Scene {
 
     this.stagePills = [];
     START_STAGE_OPTIONS.forEach((opt, i) => {
-      const px = width / 2 - 310 + i * 134;
+      const px = width / 2 - 348 + i * 116;
       const rect = this.add
-        .rectangle(px, stageStripY, 126, 24, 0x1a0e20, 0.92)
+        .rectangle(px, stageStripY, 110, 24, 0x1a0e20, 0.92)
         .setStrokeStyle(1.5, 0x593a4d)
         .setInteractive({ useHandCursor: true })
         .on('pointerdown', () => this.selectStage(i));
       const text = this.add
         .text(px, stageStripY, opt.label, {
-          fontSize: '9.5px',
+          fontSize: '9px',
           fontStyle: 'bold',
           color: '#cbb8c4',
         })
@@ -629,7 +630,7 @@ export class TitleScene extends Phaser.Scene {
             hp: chosen.stats.hp,
             maxHp: chosen.stats.hp,
             score: 0,
-            gold: stageOpt.id === 'stage4' ? 1000 : stageOpt.id === 'stage3' ? 750 : 450,
+            gold: stageOpt.id === 'stage5' ? 1200 : stageOpt.id === 'stage4' ? 950 : stageOpt.id === 'stage3' ? 750 : 450,
             kills: 0,
             maxCombo: 0,
             elapsedSeconds: 0,

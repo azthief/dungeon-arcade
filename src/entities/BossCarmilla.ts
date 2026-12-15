@@ -25,10 +25,10 @@ type CarmillaState =
  * 4. Crimson Siphon Zone (telegraphed blood-drain ritual circles; hitting player heals Carmilla!)
  */
 export class BossCarmilla extends BossBase {
-  public readonly displayNameKo = '적월의 대주교 카밀라';
-  public readonly displayNameEn = 'ARCHBISHOP CARMILLA';
-  public readonly phase2BannerKo = '카밀라 — 적월의 혈의식 개방! (PHASE 2)';
-  public readonly phase2LabelKo = 'PHASE 2 — 적월의 혈의식';
+  public readonly displayNameKo = '적월의 혈거미 여왕 카밀라';
+  public readonly displayNameEn = 'CARMILLA, BLOOD ARACHNE QUEEN';
+  public readonly phase2BannerKo = '카밀라 — 혈거미 여왕 「블러드 아라크네」 괴수 변신! (PHASE 2)';
+  public readonly phase2LabelKo = 'PHASE 2 — 혈거미 여왕 각성';
   public readonly hudBarColorPhase1 = 0xc91a4a;
   public readonly hudBarColorPhase2 = 0xff2e63;
   public readonly hudBorderColor = 0xe8b04b;
@@ -45,19 +45,28 @@ export class BossCarmilla extends BossBase {
   private diveTargetY = 400;
   private telegraphGfx: Phaser.GameObjects.Graphics;
   private auraGfx: Phaser.GameObjects.Graphics;
+  private spiderGfx: Phaser.GameObjects.Graphics;
+  private spiderFlashMs = 0;
   private callbacks: BossCallbacks;
   private auraTime = 0;
 
   constructor(scene: Phaser.Scene, x: number, groundY: number, callbacks: BossCallbacks) {
-    super(scene, 'enemy_carmilla', x, groundY, 560, 1.48);
+    super(scene, 'enemy_carmilla', x, groundY, 580, 1.55);
     this.scoreValue = 4000;
     this.isUndead = true;
     this.facing = -1;
     this.callbacks = callbacks;
     this.telegraphGfx = scene.add.graphics().setDepth(310);
     this.auraGfx = scene.add.graphics().setDepth(309);
+    this.spiderGfx = scene.add.graphics().setDepth(groundY + 14);
     this.playAnim('idle');
     soundEngine.playBossRoar();
+  }
+
+  public override getHitTargets() {
+    return this.phase === 2
+      ? [{ x: this.x, groundY: this.groundY, rx: 66, ry: 42 }]
+      : [{ x: this.x, groundY: this.groundY, rx: 46, ry: 34 }];
   }
 
   public isInvulnerable(): boolean {
@@ -78,6 +87,7 @@ export class BossCarmilla extends BossBase {
     const prevHp = this.hp;
     this.hp = Math.max(0, this.hp - amount);
     this.recordDamageTrailHit(prevHp);
+    this.spiderFlashMs = 90;
     this.triggerHitFlash(80);
 
     if (this.state === 'stalk' || this.state === 'recover') {
@@ -87,17 +97,21 @@ export class BossCarmilla extends BossBase {
       }
     }
 
-    if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
+    if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.58) {
       this.phase = 2;
       this.state = 'phase2_roar';
-      this.stateTimer = 1150;
+      this.stateTimer = 1250;
       this.telegraphGfx.clear();
       this.vx = 0;
       this.vy = 0;
       this.z = 0;
       this.vz = 0;
-      this.playAnim('magic', false);
+      // Hide humanoid sprite and reveal Giant 8-Legged Blood Arachne Queen!
+      this.sprite.setVisible(false);
+      this.shadow.setScale(2.2);
+      soundEngine.playBossSlam();
       soundEngine.playBossRoar();
+      this.callbacks.onFloatingText?.(this.x, this.groundY - 140, '괴수 변신! 블러드 아라크네!', '#ff5c8a');
       this.callbacks.onPhase2Awaken(this);
     }
 
@@ -111,15 +125,17 @@ export class BossCarmilla extends BossBase {
       this.playAnim('hurt', false);
       this.telegraphGfx.clear();
       this.auraGfx.clear();
+      this.spiderGfx.clear();
       return true;
     }
     return false;
   }
 
-  public updateBoss(dtSec: number, player: Player, minX: number, maxX: number): void {
+  public updateBoss(dtSec: number, player: Player, minX: number, maxX: number, activeMinionCount = 0): void {
     if (!this.alive) return;
     const dtMs = dtSec * 1000;
     this.auraTime += dtSec;
+    if (this.spiderFlashMs > 0) this.spiderFlashMs = Math.max(0, this.spiderFlashMs - dtMs);
 
     if (this.attackCooldown > 0) {
       this.attackCooldown -= dtMs;
@@ -227,7 +243,10 @@ export class BossCarmilla extends BossBase {
 
         if (!this.hitTriggered && Math.abs(player.x - this.x) <= 72 && absY <= 34 && player.z < 52) {
           this.hitTriggered = true;
-          this.callbacks.onBossMeleeHit(this.phase === 2 ? 25 : 20, 290, 185);
+          this.callbacks.onBossMeleeHit(this.phase === 2 ? 22 : 20, 290, 185);
+          if (this.phase === 2 && player.alive) {
+            this.callbacks.onInflictPlayerPoison?.(player, 5000);
+          }
         }
 
         if (this.stateTimer <= 0 || this.x <= minX + 34 || this.x >= maxX - 34) {
@@ -279,26 +298,12 @@ export class BossCarmilla extends BossBase {
             1900
           );
           if (this.phase === 2) {
-            this.callbacks.onSpawnProjectile(
-              'blood_wave',
-              this.x + this.facing * 36,
-              this.groundY,
-              30,
-              this.facing * (speedX * 0.92),
-              -85,
-              19,
-              1900
-            );
-            this.callbacks.onSpawnProjectile(
-              'blood_wave',
-              this.x + this.facing * 36,
-              this.groundY,
-              30,
-              this.facing * (speedX * 0.92),
-              85,
-              19,
-              1900
-            );
+            // Phase 2 Blood Arachne sprays 3-way toxic venom web orbs that inflict 5s Poison!
+            const spawnVenom = this.callbacks.onSpawnPoisonProjectile ?? this.callbacks.onSpawnProjectile;
+            [-85, 0, 85].forEach((vy) => {
+              spawnVenom('magma_web', this.x + this.facing * 38, this.groundY, 30, this.facing * (speedX * 0.88), vy, 16, 1950);
+            });
+            this.callbacks.onFloatingText?.(this.x, this.groundY - 115, '맹독 거미줄 분사!', '#6eff78');
           }
         }
         if (this.stateTimer <= 0) {
@@ -347,11 +352,24 @@ export class BossCarmilla extends BossBase {
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(260, 0.014);
           if (Math.abs(player.x - this.x) <= 98 && Math.abs(player.groundY - this.groundY) <= 46 && player.z < 50) {
-            this.callbacks.onBossMeleeHit(this.phase === 2 ? 28 : 22, 290, 230);
+            this.callbacks.onBossMeleeHit(this.phase === 2 ? 25 : 22, 290, 230);
+            if (this.phase === 2 && player.alive) {
+              this.callbacks.onInflictPlayerPoison?.(player, 5000);
+            }
           }
-          // Twin crimson waves from impact
-          this.callbacks.onSpawnProjectile('blood_wave', this.x + 38, this.groundY, 16, 330, 0, 19, 1400);
-          this.callbacks.onSpawnProjectile('blood_wave', this.x - 38, this.groundY, 16, -330, 0, 19, 1400);
+          // Phase 2 Spider Queen also sprays venomous crimson web orbs & hatches blood brood!
+          if (this.phase === 2) {
+            const spawnVenom = this.callbacks.onSpawnPoisonProjectile ?? this.callbacks.onSpawnProjectile;
+            spawnVenom('magma_web', this.x + 26, this.groundY, 26, 260, -55, 14, 1700);
+            spawnVenom('magma_web', this.x - 26, this.groundY, 26, -260, 55, 14, 1700);
+            if (activeMinionCount < 2) {
+              const bx = Phaser.Math.Clamp(this.x + (Math.random() < 0.5 ? -80 : 80), minX + 55, maxX - 55);
+              this.callbacks.onSummonMinion('blood_bat', bx, this.groundY);
+            }
+          } else {
+            this.callbacks.onSpawnProjectile('blood_wave', this.x + 38, this.groundY, 16, 330, 0, 19, 1400);
+            this.callbacks.onSpawnProjectile('blood_wave', this.x - 38, this.groundY, 16, -330, 0, 19, 1400);
+          }
         }
         if (this.stateTimer <= 0) {
           this.z = 0;
@@ -424,6 +442,85 @@ export class BossCarmilla extends BossBase {
     } else {
       this.updateBasePhysics(dtSec, minX, maxX);
     }
+    this.renderSpiderQueen();
+  }
+
+  private renderSpiderQueen(): void {
+    this.spiderGfx.clear();
+    if (!this.alive || this.phase < 2) return;
+
+    const cx = Math.round(this.x);
+    const cy = Math.round(this.groundY - this.z - 42);
+    const flash = this.spiderFlashMs > 0;
+    const f = this.facing;
+    this.spiderGfx.setDepth(this.groundY + 14);
+
+    // Ceiling crimson silk tether during ceiling dive leap!
+    if (this.state === 'dive_leap' || this.state === 'dive_drop') {
+      this.spiderGfx.lineStyle(2.5, 0xff8fa3, 0.82);
+      this.spiderGfx.lineBetween(cx, 0, cx, cy - 28);
+    }
+
+    // 8 Articulated Spider Legs (4 per side) animated with skittering gait!
+    const skitter = Math.abs(this.vx) > 5 || Math.abs(this.vy) > 5 ? 14 : 4;
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = 0; i < 4; i++) {
+        const phase = this.auraTime * skitter + i * 1.45 + (side < 0 ? Math.PI : 0);
+        const lift = Math.max(0, Math.sin(phase)) * 12;
+        const spreadX = side * (26 + i * 14);
+        const kneeX = cx + spreadX * 0.92;
+        const kneeY = cy - 24 - (i % 2) * 10 - lift * 0.6;
+        const footX = cx + side * (46 + i * 14) + Math.cos(phase) * 7;
+        const footY = this.groundY - this.z + (i - 1.5) * 7 - lift;
+
+        this.spiderGfx.lineStyle(6, 0x1a0710, 0.96);
+        this.spiderGfx.lineBetween(cx + side * 14, cy + 4, kneeX, kneeY);
+        this.spiderGfx.lineBetween(kneeX, kneeY, footX, footY);
+        this.spiderGfx.lineStyle(3, flash ? 0xffffff : 0xb81a44, 0.96);
+        this.spiderGfx.lineBetween(cx + side * 14, cy + 4, kneeX, kneeY);
+        this.spiderGfx.lineBetween(kneeX, kneeY, footX, footY);
+      }
+    }
+
+    // Bulbous Blood-Moon Spider Abdomen behind torso
+    const abdX = cx - f * 32;
+    const abdY = cy - 12 + Math.sin(this.auraTime * 6) * 3;
+    this.spiderGfx.fillStyle(flash ? 0xffffff : 0x260814, 0.98);
+    this.spiderGfx.fillEllipse(abdX, abdY, 72, 54);
+    this.spiderGfx.lineStyle(3, 0xff2e63, 0.92);
+    this.spiderGfx.strokeEllipse(abdX, abdY, 72, 54);
+    // Glowing crimson hourglass / blood-moon sigil on abdomen
+    this.spiderGfx.fillStyle(0xff2b5c, 0.9);
+    this.spiderGfx.fillCircle(abdX, abdY, 15);
+    this.spiderGfx.fillStyle(0xffd066, 0.85);
+    this.spiderGfx.fillCircle(abdX - f * 4, abdY - 3, 7);
+
+    // Armored Spider Cephalothorax + Ornate Crimson Crown
+    this.spiderGfx.fillStyle(flash ? 0xffffff : 0x3b0c20, 0.98);
+    this.spiderGfx.fillEllipse(cx + f * 12, cy + 4, 52, 38);
+    this.spiderGfx.lineStyle(2.5, 0xe8b04b, 0.92);
+    this.spiderGfx.strokeEllipse(cx + f * 12, cy + 4, 52, 38);
+
+    // 6 Glowing Spider Eyes + Venomous Fangs
+    const eyeBaseX = cx + f * 24;
+    const eyeOffsets = [
+      [-6, -6, 4.5],
+      [2, -8, 5],
+      [9, -4, 4],
+      [-4, 1, 3.5],
+      [4, 2, 3.5],
+      [10, 3, 3],
+    ];
+    for (const [ox, oy, er] of eyeOffsets) {
+      this.spiderGfx.fillStyle(0xff3864, 0.98);
+      this.spiderGfx.fillCircle(eyeBaseX + ox * f * 0.6, cy + oy, er);
+      this.spiderGfx.fillStyle(0xffffff, 0.92);
+      this.spiderGfx.fillCircle(eyeBaseX + ox * f * 0.6, cy + oy - 1, er * 0.4);
+    }
+    // Dripping curved fangs
+    this.spiderGfx.fillStyle(0xffe6f0, 0.96);
+    this.spiderGfx.fillTriangle(cx + f * 28, cy + 12, cx + f * 38, cy + 14, cx + f * 33, cy + 28);
+    this.spiderGfx.fillTriangle(cx + f * 18, cy + 14, cx + f * 26, cy + 14, cx + f * 22, cy + 27);
   }
 
   private chooseNextPattern(player: Player): void {
@@ -482,6 +579,7 @@ export class BossCarmilla extends BossBase {
   public override destroy(): void {
     this.telegraphGfx.destroy();
     this.auraGfx.destroy();
+    this.spiderGfx.destroy();
     super.destroy();
   }
 }

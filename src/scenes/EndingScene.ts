@@ -78,7 +78,7 @@ export class EndingScene extends Phaser.Scene {
 
   public init(data?: StageResultData): void {
     this.resultData = {
-      stageId: 'stage4',
+      stageId: 'stage5',
       stageTitleKo: data?.stageTitleKo ?? '심연의 알현실',
       bossNameKo: data?.bossNameKo ?? '일식의 군주 아슈바엘',
       victory: true,

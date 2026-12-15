@@ -63,6 +63,16 @@
     },
     "stage4": {
       "enabled": true,
+      "path": "assets/backgrounds/bg_stage_spire.png",
+      "parallaxFactor": 0.08,
+      "overlayAlpha": 0.14,
+      "cropTopRatio": 0.03,
+      "cropBottomRatio": 0.25,
+      "horizonY": 318,
+      "floorOverlayAlpha": 1
+    },
+    "stage5": {
+      "enabled": true,
       "path": "assets/backgrounds/bg_stage4.png",
       "parallaxFactor": 0.08,
       "overlayAlpha": 0.14,
@@ -75,6 +85,11 @@
       "enabled": true,
       "path": "assets/backgrounds/bg_ending_dawn.png",
       "overlayAlpha": 0.36
+    },
+    "stillcut_ashvael_demon": {
+      "enabled": true,
+      "path": "assets/backgrounds/stillcut_ashvael_demon.png",
+      "overlayAlpha": 0
     }
   },
   "icons": {
@@ -438,7 +453,7 @@
       }
     },
     "enemy_ossian": {
-      "enabled": true,
+      "enabled": false,
       "mode": "spritesheet",
       "path": "assets/sprites/boss_ossian_sheet.png",
       "frameWidth": 192,
@@ -488,7 +503,7 @@
       }
     },
     "enemy_ignis": {
-      "enabled": true,
+      "enabled": false,
       "mode": "spritesheet",
       "path": "assets/sprites/boss_ignis_sheet.png",
       "frameWidth": 192,
@@ -604,7 +619,9 @@
       "stage3": { "enabled": false, "path": "assets/audio/bgm/stage3.ogg", "volume": 0.65, "loop": true },
       "boss3": { "enabled": false, "path": "assets/audio/bgm/boss3.ogg", "volume": 0.72, "loop": true },
       "stage4": { "enabled": false, "path": "assets/audio/bgm/stage4.ogg", "volume": 0.68, "loop": true },
-      "boss4": { "enabled": false, "path": "assets/audio/bgm/boss4.ogg", "volume": 0.75, "loop": true },
+      "boss4": { "enabled": false, "path": "assets/audio/bgm/boss4.ogg", "volume": 0.74, "loop": true },
+      "stage5": { "enabled": false, "path": "assets/audio/bgm/stage5.ogg", "volume": 0.68, "loop": true },
+      "boss5": { "enabled": false, "path": "assets/audio/bgm/boss5.ogg", "volume": 0.75, "loop": true },
       "shop": { "enabled": false, "path": "assets/audio/bgm/shop.ogg", "volume": 0.6, "loop": true },
       "secret": { "enabled": false, "path": "assets/audio/bgm/secret.ogg", "volume": 0.65, "loop": true },
       "victory": { "enabled": false, "path": "assets/audio/bgm/victory.ogg", "volume": 0.7, "loop": false },

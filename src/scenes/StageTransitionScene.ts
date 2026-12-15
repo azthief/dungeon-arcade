@@ -166,7 +166,7 @@ const SUPPLY_OFFERS: ShopOffer[] = [
 
 export class StageTransitionScene extends Phaser.Scene {
   private carryover!: CarryoverState;
-  private nextDestination: 'stage2_branch' | 'stage3' | 'stage4' = 'stage2_branch';
+  private nextDestination: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5' = 'stage2_branch';
   private fromStageId: StageId = 'stage1';
   private inputMgr!: InputManager;
   private mode: 'shop' | 'branch' = 'shop';
@@ -238,7 +238,7 @@ export class StageTransitionScene extends Phaser.Scene {
 
   public init(data?: {
     carryover?: CarryoverState;
-    nextDestination?: 'stage2_branch' | 'stage3' | 'stage4';
+    nextDestination?: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5';
     fromStageId?: StageId;
   }): void {
     this.nextDestination = data?.nextDestination ?? 'stage2_branch';
@@ -597,11 +597,13 @@ export class StageTransitionScene extends Phaser.Scene {
           ? this.nextDestination === 'stage2_branch'
             ? '▶  STAGE 2 분기 투표 & 준비  ➔'
             : '▶  다음 스테이지 출정 준비  ➔'
-          : this.nextDestination === 'stage4'
-            ? '▶  FINAL STAGE 4 「심연의 알현실」 최종 결전 출정  ➔'
-            : this.nextDestination === 'stage3'
-              ? '▶  STAGE 3 「피의 용광로」 출정으로 진행  ➔'
-              : '▶  STAGE 2 분기 루트 선택으로 진행  ➔',
+          : this.nextDestination === 'stage5'
+            ? '▶  FINAL STAGE 5 「심연의 알현실」 최종 결전 출정  ➔'
+            : this.nextDestination === 'stage4'
+              ? '▶  STAGE 4 「폭풍의 첨탑 다리」 출정으로 진행  ➔'
+              : this.nextDestination === 'stage3'
+                ? '▶  STAGE 3 「피의 용광로」 출정으로 진행  ➔'
+                : '▶  STAGE 2 분기 루트 선택으로 진행  ➔',
         {
           fontSize: isCoop ? '13.5px' : '15px',
           fontStyle: 'bold',
@@ -630,11 +632,13 @@ export class StageTransitionScene extends Phaser.Scene {
       .text(
         width / 2,
         height - 22,
-        this.nextDestination === 'stage4'
+        this.nextDestination === 'stage5'
           ? '방향키: 선택  |  1/2 또는 Q/E: 탭 전환 (무기·비급 / 보급품)  |  Enter/J/클릭: 구매·장착  |  Tab/Esc: 최종 결전 출정'
-          : this.nextDestination === 'stage3'
-            ? '방향키: 선택  |  1/2 또는 Q/E: 탭 전환 (무기·비급 / 보급품)  |  Enter/J/클릭: 구매·장착  |  Tab/Esc: Stage 3 출정'
-            : '방향키: 선택  |  1/2 또는 Q/E: 탭 전환 (무기·비급 / 보급품)  |  Enter/J/클릭: 구매·장착  |  Tab/Esc: 분기 선택',
+          : this.nextDestination === 'stage4'
+            ? '방향키: 선택  |  1/2 또는 Q/E: 탭 전환 (무기·비급 / 보급품)  |  Enter/J/클릭: 구매·장착  |  Tab/Esc: Stage 4 출정'
+            : this.nextDestination === 'stage3'
+              ? '방향키: 선택  |  1/2 또는 Q/E: 탭 전환 (무기·비급 / 보급품)  |  Enter/J/클릭: 구매·장착  |  Tab/Esc: Stage 3 출정'
+              : '방향키: 선택  |  1/2 또는 Q/E: 탭 전환 (무기·비급 / 보급품)  |  Enter/J/클릭: 구매·장착  |  Tab/Esc: 분기 선택',
         {
           fontSize: '10px',
           color: '#cbb8c4',
@@ -659,24 +663,30 @@ export class StageTransitionScene extends Phaser.Scene {
     this.routeBCard = undefined;
     this.stage3Card = undefined;
 
-    if (this.nextDestination === 'stage3' || this.nextDestination === 'stage4') {
-      const isStage4 = this.nextDestination === 'stage4';
-      const fromLabel = isStage4
-        ? 'STAGE 3 피의 용광로 (CLEAR)'
-        : this.fromStageId === 'stage2b'
-          ? 'STAGE 2B 핏빛 수도원 (CLEAR)'
-          : 'STAGE 2A 지하 납골당 (CLEAR)';
+    if (this.nextDestination === 'stage3' || this.nextDestination === 'stage4' || this.nextDestination === 'stage5') {
+      const targetStage = this.nextDestination;
+      const isStage5 = targetStage === 'stage5';
+      const isStage4 = targetStage === 'stage4';
+      const fromLabel = isStage5
+        ? 'STAGE 4 폭풍의 첨탑 다리 (CLEAR)'
+        : isStage4
+          ? 'STAGE 3 피의 용광로 (CLEAR)'
+          : this.fromStageId === 'stage2b'
+            ? 'STAGE 2B 핏빛 수도원 (CLEAR)'
+            : 'STAGE 2A 지하 납골당 (CLEAR)';
       const title = this.add
         .text(
           width / 2,
           106,
-          isStage4
-            ? 'FINAL STAGE — STAGE 4 「심연의 알현실」 최종 결전'
-            : 'NEXT STAGE — STAGE 3 「피의 용광로」 출정',
+          isStage5
+            ? 'FINAL STAGE — STAGE 5 「심연의 알현실」 최종 결전'
+            : isStage4
+              ? 'NEXT STAGE — STAGE 4 「폭풍의 첨탑 다리」 출정'
+              : 'NEXT STAGE — STAGE 3 「피의 용광로」 출정',
           {
             fontSize: '21px',
             fontStyle: 'bold',
-            color: isStage4 ? '#ff8fb0' : '#ffba75',
+            color: isStage5 ? '#ff8fb0' : isStage4 ? '#9cf4ff' : '#ffba75',
             stroke: '#290908',
             strokeThickness: 5,
           }
@@ -684,7 +694,7 @@ export class StageTransitionScene extends Phaser.Scene {
         .setOrigin(0.5);
 
       const mapGfx = this.add.graphics();
-      mapGfx.lineStyle(2, isStage4 ? 0xff4275 : 0xff8c2e, 0.85);
+      mapGfx.lineStyle(2, isStage5 ? 0xff4275 : isStage4 ? 0x62d8ff : 0xff8c2e, 0.85);
       mapGfx.lineBetween(width / 2, 134, width / 2, 162);
 
       const mapTag = this.add
@@ -702,8 +712,8 @@ export class StageTransitionScene extends Phaser.Scene {
       const cardY = 298;
 
       this.stage3Card = this.add
-        .rectangle(width / 2, cardY, cardW, cardH, isStage4 ? 0x1e091f : 0x240d0c, 0.96)
-        .setStrokeStyle(3.5, isStage4 ? 0xff4275 : 0xff8c2e)
+        .rectangle(width / 2, cardY, cardW, cardH, isStage5 ? 0x1e091f : isStage4 ? 0x0d1b2e : 0x240d0c, 0.96)
+        .setStrokeStyle(3.5, isStage5 ? 0xff4275 : isStage4 ? 0x62d8ff : 0xff8c2e)
         .setInteractive({ useHandCursor: true })
         .on('pointerover', () => {
           if (this.branchFocusIdx !== 0) {
@@ -716,81 +726,106 @@ export class StageTransitionScene extends Phaser.Scene {
           if (coopManager.isCoop()) {
             this.toggleCoopReady();
           } else {
-            this.launchStage(isStage4 ? 'stage4' : 'stage3');
+            this.launchStage(targetStage);
           }
         });
 
-      const previewSlot = isStage4 ? 'stage4' : 'stage3';
-      const previewKey = hasExternalBackground(this, previewSlot)
-        ? getExternalBackgroundKey(previewSlot)
-        : isStage4
+      const previewKey = hasExternalBackground(this, targetStage)
+        ? getExternalBackgroundKey(targetStage)
+        : isStage5
           ? 'bg_4_mid'
-          : 'bg_3_mid';
+          : isStage4
+            ? 'bg_spire_mid'
+            : 'bg_3_mid';
       const preview = this.add
         .image(width / 2, cardY - 62, previewKey)
         .setDisplaySize(640, 102)
         .setAlpha(0.84);
-      const bossBaseKey = isStage4 ? 'enemy_ashvael' : 'enemy_ignis';
-      const resolvedBoss = resolveFighterSprite(this, bossBaseKey);
-      const bossPreviewScale = resolvedBoss.isExternal
-        ? (116 / Math.max(1, resolvedBoss.displayHeight)) * resolvedBoss.scale
-        : 0.76 * resolvedBoss.scale;
-      const bossSp = this.add
-        .sprite(width / 2 + 218, cardY - 12, resolvedBoss.textureKey, 0)
-        .setOrigin(resolvedBoss.originX, resolvedBoss.originY)
-        .setScale(bossPreviewScale)
-        .setFlipX(resolvedBoss.defaultFacing === 1);
-      if (!resolvedBoss.isSingleFrame && this.anims.exists(`${resolvedBoss.textureKey}_idle`)) {
-        bossSp.play(`${resolvedBoss.textureKey}_idle`);
+      const bossBaseKey = isStage5 ? 'boss_preview_ashvael_dragon' : isStage4 ? 'enemy_vesper' : 'enemy_ignis';
+      const isCustomPreview = isStage5 && this.textures.exists('boss_preview_ashvael_dragon');
+      const resolvedBoss = isCustomPreview ? null : resolveFighterSprite(this, bossBaseKey);
+      const bossSp = isCustomPreview
+        ? this.add
+            .image(width / 2 + 218, cardY - 60, 'boss_preview_ashvael_dragon')
+            .setOrigin(0.5, 0.5)
+            .setScale(0.74)
+        : this.add
+            .sprite(width / 2 + 218, cardY - 12, resolvedBoss!.textureKey, 0)
+            .setOrigin(resolvedBoss!.originX, resolvedBoss!.originY)
+            .setScale(
+              resolvedBoss!.isExternal
+                ? (116 / Math.max(1, resolvedBoss!.displayHeight)) * resolvedBoss!.scale
+                : 0.76 * resolvedBoss!.scale
+            )
+            .setFlipX(resolvedBoss!.defaultFacing === 1);
+      if (!isCustomPreview && resolvedBoss && !resolvedBoss.isSingleFrame && this.anims.exists(`${resolvedBoss.textureKey}_idle`)) {
+        (bossSp as Phaser.GameObjects.Sprite).play(`${resolvedBoss.textureKey}_idle`);
       }
       const badge = this.add.text(
         width / 2 - 318,
         cardY - 118,
-        isStage4 ? '🌑 FINAL CLIMAX  ·  난이도 ★★★★★' : '🔥 CONVERGING PATH  ·  난이도 ★★★★',
+        isStage5
+          ? '🌑 FINAL CLIMAX  ·  난이도 ★★★★★'
+          : isStage4
+            ? '⚡ NEW SKY BRIDGE  ·  난이도 ★★★★☆'
+            : '🔥 CONVERGING PATH  ·  난이도 ★★★★',
         {
           fontSize: '11.5px',
           fontStyle: 'bold',
-          color: isStage4 ? '#ff8fb0' : '#ffbe66',
+          color: isStage5 ? '#ff8fb0' : isStage4 ? '#9cf4ff' : '#ffbe66',
         }
       );
       const sTitle = this.add.text(
         width / 2 - 318,
         cardY - 8,
-        isStage4 ? 'STAGE 4 · 심연의 알현실 (THRONE OF THE ECLIPSE)' : 'STAGE 3 · 피의 용광로 (BLOOD FOUNDRY)',
+        isStage5
+          ? 'STAGE 5 · 심연의 알현실 (THRONE OF THE ECLIPSE)'
+          : isStage4
+            ? 'STAGE 4 · 폭풍의 첨탑 다리 (TEMPEST SPIRE BRIDGE)'
+            : 'STAGE 3 · 피의 용광로 (BLOOD FOUNDRY)',
         {
           fontSize: '20px',
           fontStyle: 'bold',
-          color: isStage4 ? '#ffe0ec' : '#ffe5c4',
+          color: isStage5 ? '#ffe0ec' : isStage4 ? '#e0f7ff' : '#ffe5c4',
         }
       );
       const sBoss = this.add.text(
         width / 2 - 318,
         cardY + 18,
-        isStage4
-          ? 'FINAL BOSS: 일식의 군주 아슈바엘 (ASHVAEL, SOVEREIGN OF THE BLOOD ECLIPSE)'
-          : 'BOSS: 철혈의 골렘 이그니스 (IGNIS, THE IRONBLOOD COLOSSUS)',
+        isStage5
+          ? 'FINAL BOSS: 일식의 군주 아슈바엘 — 2~3P 심연 마룡 각성!'
+          : isStage4
+            ? 'BOSS: 폭풍의 해골룡 베스페르 (VESPER, THE STORM WYRM)'
+            : 'BOSS: 철혈의 용광로 거수 이그니스 (양손 & 노심 다중부위 보스!)',
         {
           fontSize: '11px',
           fontStyle: 'bold',
-          color: isStage4 ? '#ff5e8a' : '#ff9642',
+          color: isStage5 ? '#ff5e8a' : isStage4 ? '#7ef2ff' : '#ff9642',
         }
       );
       const sDesc = this.add.text(
         width / 2 - 318,
         cardY + 38,
-        (isStage4
+        (isStage5
           ? [
-              '• 적군: 핏빛 기사 · 갑주 망령 · 지옥 사냥개 · 흡혈박쥐 · 용암 거미 최정예 혼성 군단',
-              '• 기믹: 심연의 균열 (Abyss Rift) 함정 + 왕좌의 비밀 보물고 (성유물 & 대량 금화)',
-              '• 3페이즈 최종 보스: 대검 2연격 · 3방향 검기 · 그림자 기습 · 일식 운석 · 심연 레이저 · 연쇄 돌진',
+              '• 기믹: 주기적 붉은 일식 심판 파동 → 빛나는 태양 문양 안전지대 대피 & 태양의 종 정화!',
+              '• 구성: 압축된 최정예 2웨이브 돌파 후 바로 최종 보스전 돌입 + 왕좌 비밀 보물고',
+              '• 3페이즈 최종 보스: 1P 대검 군주 → 2~3P 초대형 일식 마룡 각성 · 심연 브레스 · 연쇄 돌진',
               '• 장비 계승: 현재 HP · 골드 · 보유 무기 · 필살기 비급 · 링 메뉴 아이템 전부 계승!',
             ]
-          : [
-              '• 적군: 지옥 사냥개(도약 물기), 거대 흡혈박쥐(공중 급강하), 용암 거미(화염 거미줄)',
-              '• 기믹: 용암 분출구 & 낙하 용융 슬래그 함정 + 비밀 대장간 밀실 (고급 보물상자)',
-              '• 보스 패턴: 거대 망치 용암 파도 · 화염 탄막 · 철혈 고속 돌진 · 용융 슬래그 폭격',
-              '• 장비 계승: 현재 HP · 골드 · 보유 무기 · 필살기 비급 · 링 메뉴 아이템 전부 계승!',
-            ]
+          : isStage4
+            ? [
+                '• 기믹: 다리를 강타하는 폭풍 강풍(가드 저항) · 하늘 낙뢰 · 타격 방전 피뢰침!',
+                '• 구성: 공중 매복대 & 강풍 낙뢰 돌파전 + 폭풍 첨탑의 비밀 병기고 (은빛 뇌전 무기)',
+                '• 비인간형 보스: 거대 해골 폭풍룡 베스페르 — 공중 활공 급강하 · 연쇄 번개 브레스 · 꼬리 강타',
+                '• 장비 계승: 현재 HP · 골드 · 보유 무기 · 필살기 비급 · 링 메뉴 아이템 전부 계승!',
+              ]
+            : [
+                '• 기믹: 이동하는 용암 컨베이어 벨트 돌파전 + 냉각 증기 밸브(용암 억제 & 적 경직)!',
+                '• 함정 연동: 용암 간헐천 & 낙하 슬래그는 적을 밀어 넣어 대미지 가능!',
+                '• 비인간형 거대 보스: 마법 면역 & 폐쇄 노심 피해 0! 양손을 부숴 노심을 열어야 물리 극딜!',
+                '• 장비 계승: 현재 HP · 골드 · 보유 무기 · 필살기 비급 · 링 메뉴 아이템 전부 계승!',
+              ]
         ).join('\n'),
         {
           fontSize: '10.8px',
@@ -841,9 +876,11 @@ export class StageTransitionScene extends Phaser.Scene {
         .text(
           width / 2,
           height - 22,
-          isStage4
-            ? 'Enter / J / Z / Space / 클릭: STAGE 4 최종 결전 출정  |  ↓ / Esc: 행상인 상점으로 돌아가기'
-            : 'Enter / J / Z / Space / 클릭: STAGE 3 출정  |  ↓ / Esc: 행상인 상점으로 돌아가기',
+          isStage5
+            ? 'Enter / J / Z / Space / 클릭: STAGE 5 최종 결전 출정  |  ↓ / Esc: 행상인 상점으로 돌아가기'
+            : isStage4
+              ? 'Enter / J / Z / Space / 클릭: STAGE 4 첨탑 다리 출정  |  ↓ / Esc: 행상인 상점으로 돌아가기'
+              : 'Enter / J / Z / Space / 클릭: STAGE 3 출정  |  ↓ / Esc: 행상인 상점으로 돌아가기',
           {
             fontSize: '10.5px',
             color: '#cbb8c4',
@@ -949,7 +986,7 @@ export class StageTransitionScene extends Phaser.Scene {
       fontStyle: 'bold',
       color: '#d4fcff',
     });
-    const aEn = this.add.text(leftX - 178, cardY + 14, 'THE CATACOMBS  |  BOSS: 백골의 대사제 오시안', {
+    const aEn = this.add.text(leftX - 178, cardY + 14, 'THE CATACOMBS  |  BOSS: 심연의 백골 비홀더 오시안', {
       fontSize: '10.5px',
       fontStyle: 'bold',
       color: '#72d4e8',
@@ -958,10 +995,10 @@ export class StageTransitionScene extends Phaser.Scene {
       leftX - 178,
       cardY + 34,
       [
-        '• 적군: 납골당 구울(고속 돌진), 해골 병사, 갑주 망령',
-        '• 기믹: 바닥 가시 함정 & 저주 마법진 + 숨겨진 납골 제단실',
-        '• 보스 패턴: 부채꼴 영혼탄 · 해골 소환 · 저주 낙뢰 · 텔레포트',
-        '• 특징: 언데드 다수 — 은빛 뇌전 무기 & 성수병 특효 유리!',
+        '• 기믹: 납골당 암흑 시야(성화 화로 3개 점화로 해제!) + 해골 낙석 돌파전',
+        '• 함정 연동: 바닥 가시 & 저주진에 적을 밀어 넣어 함정 대미지 가능!',
+        '• 비인간형 보스: 부유 비홀더 — 마법 면역(반마법) · 석화 시선!',
+        '• 특징: 비홀더는 마법·성수·스크롤 면역 — 물리 콤보 & 투척 단검으로 공략!',
       ].join('\n'),
       {
         fontSize: '10.5px',
@@ -993,17 +1030,24 @@ export class StageTransitionScene extends Phaser.Scene {
       ? getExternalBackgroundKey('stage2b')
       : 'bg_2b_mid';
     const bPreview = this.add.image(rightX, cardY - 62, bPreviewKey).setDisplaySize(366, 98).setAlpha(0.84);
-    const resolvedCarmilla = resolveFighterSprite(this, 'enemy_carmilla');
-    const bBossScale = resolvedCarmilla.isExternal
-      ? (108 / Math.max(1, resolvedCarmilla.displayHeight)) * resolvedCarmilla.scale
-      : 0.68 * resolvedCarmilla.scale;
-    const bBoss = this.add
-      .sprite(rightX + 106, cardY - 14, resolvedCarmilla.textureKey, 0)
-      .setOrigin(resolvedCarmilla.originX, resolvedCarmilla.originY)
-      .setScale(bBossScale)
-      .setFlipX(resolvedCarmilla.defaultFacing === 1);
-    if (!resolvedCarmilla.isSingleFrame && this.anims.exists(`${resolvedCarmilla.textureKey}_idle`)) {
-      bBoss.play(`${resolvedCarmilla.textureKey}_idle`);
+    const useArachnePreview = this.textures.exists('boss_preview_carmilla_arachne');
+    const resolvedCarmilla = useArachnePreview ? null : resolveFighterSprite(this, 'enemy_carmilla');
+    const bBoss = useArachnePreview
+      ? this.add
+          .image(rightX + 106, cardY - 62, 'boss_preview_carmilla_arachne')
+          .setOrigin(0.5, 0.5)
+          .setScale(0.68)
+      : this.add
+          .sprite(rightX + 106, cardY - 14, resolvedCarmilla!.textureKey, 0)
+          .setOrigin(resolvedCarmilla!.originX, resolvedCarmilla!.originY)
+          .setScale(
+            resolvedCarmilla!.isExternal
+              ? (108 / Math.max(1, resolvedCarmilla!.displayHeight)) * resolvedCarmilla!.scale
+              : 0.68 * resolvedCarmilla!.scale
+          )
+          .setFlipX(resolvedCarmilla!.defaultFacing === 1);
+    if (!useArachnePreview && resolvedCarmilla && !resolvedCarmilla.isSingleFrame && this.anims.exists(`${resolvedCarmilla.textureKey}_idle`)) {
+      (bBoss as Phaser.GameObjects.Sprite).play(`${resolvedCarmilla.textureKey}_idle`);
     }
     const bBadge = this.add.text(rightX - 178, cardY - 118, 'RIGHT ROUTE ▶  ·  난이도 ★★★', {
       fontSize: '11px',
@@ -1015,7 +1059,7 @@ export class StageTransitionScene extends Phaser.Scene {
       fontStyle: 'bold',
       color: '#ffe0e6',
     });
-    const bEn = this.add.text(rightX - 178, cardY + 14, 'CRIMSON CLOISTER  |  BOSS: 적월의 대주교 카밀라', {
+    const bEn = this.add.text(rightX - 178, cardY + 14, 'CRIMSON CLOISTER  |  BOSS: 혈거미 여왕 카밀라', {
       fontSize: '10.5px',
       fontStyle: 'bold',
       color: '#ffd066',
@@ -1024,9 +1068,9 @@ export class StageTransitionScene extends Phaser.Scene {
       rightX - 178,
       cardY + 34,
       [
-        '• 적군: 핏빛 기사(방패 가드·파쇄강타로 격파), 광신도, 망령',
-        '• 기믹: 낙하 촛대 & 화염 분출구 + 숨겨진 적월 성유물 밀실',
-        '• 보스 패턴: 분신 돌진 베기 · 붉은 검기 · 공중 내려찍기 · 흡혈',
+        '• 기믹: 적월의 피 제단 파괴전 + 사슬 절단 샹들리에 낙하 강타!',
+        '• 적군: 핏빛 기사(방패 가드), 지옥 사냥개, 흡혈박쥐, 광신도',
+        '• 보스 변신: 1P 적월 대주교 → 2P 거대 혈거미 여왕 「블러드 아라크네」!',
         '• 특징: 고난이도 돌파 보상 — 풍성한 마법 스크롤 & 고득점!',
       ].join('\n'),
       {
@@ -1448,10 +1492,37 @@ export class StageTransitionScene extends Phaser.Scene {
     const backSel = this.branchFocusIdx === 2;
 
     if (this.stage3Card) {
+      const isStage5 = this.nextDestination === 'stage5';
       const isStage4 = this.nextDestination === 'stage4';
       this.stage3Card
-        .setFillStyle(aSel ? (isStage4 ? 0x351038 : 0x3b1410) : isStage4 ? 0x1e091f : 0x240d0c, 0.96)
-        .setStrokeStyle(aSel ? 4 : 2, aSel ? (isStage4 ? 0xff5e8a : 0xffc852) : isStage4 ? 0x8c244f : 0x8c3b20);
+        .setFillStyle(
+          aSel
+            ? isStage5
+              ? 0x351038
+              : isStage4
+                ? 0x16304f
+                : 0x3b1410
+            : isStage5
+              ? 0x1e091f
+              : isStage4
+                ? 0x0d1b2e
+                : 0x240d0c,
+          0.96
+        )
+        .setStrokeStyle(
+          aSel ? 4 : 2,
+          aSel
+            ? isStage5
+              ? 0xff5e8a
+              : isStage4
+                ? 0x7ef2ff
+                : 0xffc852
+            : isStage5
+              ? 0x8c244f
+              : isStage4
+                ? 0x386680
+                : 0x8c3b20
+        );
     }
 
     if (this.routeACard) {
@@ -1472,7 +1543,7 @@ export class StageTransitionScene extends Phaser.Scene {
     this.backShopLabel.setColor(backSel ? '#ffffff' : '#d6c4dc');
   }
 
-  private launchStage(target: Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4'>): void {
+  private launchStage(target: Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4' | 'stage5'>): void {
     if (this.transitioning) return;
     this.transitioning = true;
     soundEngine.playGoChime();
@@ -1481,9 +1552,11 @@ export class StageTransitionScene extends Phaser.Scene {
         ? 'Stage2AScene'
         : target === 'stage2b'
           ? 'Stage2BScene'
-          : target === 'stage4'
-            ? 'Stage4Scene'
-            : 'Stage3Scene';
+          : target === 'stage5'
+            ? 'Stage5Scene'
+            : target === 'stage4'
+              ? 'Stage4Scene'
+              : 'Stage3Scene';
     this.scene.start(sceneKey, {
       stageId: target,
       classId: this.carryover.classId,
@@ -1545,7 +1618,7 @@ export class StageTransitionScene extends Phaser.Scene {
             coopManager.partyCarryovers = payload.partyCarryovers;
             const myCarry = payload.partyCarryovers[coopManager.mySlot];
             if (myCarry) this.carryover = myCarry;
-            const target = payload.stageId as Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4'>;
+            const target = payload.stageId as Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4' | 'stage5'>;
             this.launchStage(target);
           } else if (payload.kind === 'return_title') {
             this.transitioning = true;
@@ -1650,12 +1723,14 @@ export class StageTransitionScene extends Phaser.Scene {
 
     const allReady = activeSlots.length > 0 && statusList.every((m) => m.ready);
     if (allReady) {
-      const targetStage: Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4'> =
+      const targetStage: Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4' | 'stage5'> =
         this.nextDestination === 'stage2_branch'
           ? decision?.winner ?? 'stage2a'
-          : this.nextDestination === 'stage4'
-            ? 'stage4'
-            : 'stage3';
+          : this.nextDestination === 'stage5'
+            ? 'stage5'
+            : this.nextDestination === 'stage4'
+              ? 'stage4'
+              : 'stage3';
 
       const partyCarryovers: Record<number, CarryoverState> = {};
       for (const m of activeMembers) {
@@ -1828,7 +1903,7 @@ export class StageTransitionScene extends Phaser.Scene {
       }
     } else {
       if (this.navCooldownMs <= 0) {
-        if (this.nextDestination === 'stage3' || this.nextDestination === 'stage4') {
+        if (this.nextDestination === 'stage3' || this.nextDestination === 'stage4' || this.nextDestination === 'stage5') {
           if (snap.moveY > 0 && this.branchFocusIdx !== 2) {
             this.branchFocusIdx = 2;
             soundEngine.playMenuTick();
@@ -1874,6 +1949,8 @@ export class StageTransitionScene extends Phaser.Scene {
           } else {
             this.toggleCoopReady();
           }
+        } else if (this.nextDestination === 'stage5') {
+          this.launchStage('stage5');
         } else if (this.nextDestination === 'stage4') {
           this.launchStage('stage4');
         } else if (this.nextDestination === 'stage3') {
