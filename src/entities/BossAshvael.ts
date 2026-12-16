@@ -491,7 +491,7 @@ export class BossAshvael extends BossBase {
         if (this.stateTimer <= 0) {
           this.state = 'beam_fire';
           this.stateTimer = 540;
-          this.hitTriggered = false;
+          this.beamHits.reset();
           this.playAnim('magic', false);
           soundEngine.playLightning();
           soundEngine.playBossSlam();
@@ -514,10 +514,11 @@ export class BossAshvael extends BossBase {
         this.mark = { shape: 'scorch', x: beamX0, y: this.beamLaneY, width: beamW, progress: Math.max(0, fade) };
 
         // Hit check (dodgeable by stepping out of Y lane, jumping high > 78px, guarding, or sliding i-frames)
-        const inFront = this.facing > 0 ? player.x >= this.x + 12 : player.x <= this.x - 12;
-        if (!this.hitTriggered && this.stateTimer > 120 && inFront && Math.abs(player.groundY - this.beamLaneY) <= 34 && player.z < 80) {
-          this.hitTriggered = true;
-          this.callbacks.onBossMeleeHit(this.round === 2 ? 32 : this.phase === 3 ? 28 : 24, 330, 220);
+        if (this.stateTimer > 120) {
+          this.callbacks.onBossBeam?.(
+            { kind: 'eclipse', x: this.x, lane: this.beamLaneY, facing: this.facing },
+            this.beamHits, this.auraTime * 1000, this.round === 2 ? 32 : this.phase === 3 ? 28 : 24, 330, 220
+          );
         }
         if (this.stateTimer <= 0) {
           // Round 2 Archdemon follows up brimstone beam with rolling twin hellfire waves!

@@ -48,7 +48,6 @@ export class BossOssian extends BossBase {
   private teleportTargetY = 400;
   private beamAngle = Math.PI;
   private beamSweepDir = 1;
-  private beamHitCooldown = 0;
   private eyeLookX = -1;
   private eyeLookY = 0;
   private animTime = 0;
@@ -129,7 +128,6 @@ export class BossOssian extends BossBase {
     this.animTime += dtSec;
     if (this.flashTimerMs > 0) this.flashTimerMs = Math.max(0, this.flashTimerMs - dtMs);
     if (this.antiMagicFlashMs > 0) this.antiMagicFlashMs = Math.max(0, this.antiMagicFlashMs - dtMs);
-    if (this.beamHitCooldown > 0) this.beamHitCooldown = Math.max(0, this.beamHitCooldown - dtMs);
 
     // Track player with the giant central pupil
     const toPx = player.x - this.x;
@@ -247,25 +245,10 @@ export class BossOssian extends BossBase {
 
         this.ray = { x: eyeX, y: eyeY, tx: endX, ty: endY };
 
-        // Distance from player point to beam segment
-        if (this.beamHitCooldown <= 0 && player.alive) {
-          const px = player.x;
-          const py = player.groundY - 26;
-          const vx = endX - eyeX;
-          const vy = endY - eyeY;
-          const segLen2 = Math.max(1, vx * vx + vy * vy);
-          const t = Phaser.Math.Clamp(((px - eyeX) * vx + (py - eyeY) * vy) / segLen2, 0, 1);
-          const cx = eyeX + vx * t;
-          const cy = eyeY + vy * t;
-          if (Math.hypot(px - cx, py - cy) < 34) {
-            this.beamHitCooldown = 780;
-            // First deal eye-beam impact, THEN put player into 10-second Sleep so the beam itself doesn't wake them!
-            this.callbacks.onBossMeleeHit(this.phase === 2 ? 15 : 11, 70, 0);
-            if (player.alive && !player.isEvadeInvuln()) {
-              this.callbacks.onInflictPlayerSleep?.(player, 10000);
-            }
-          }
-        }
+        this.callbacks.onBossBeam?.(
+          { kind: 'eye', ...this.ray },
+          this.beamHits, this.animTime * 1000, this.phase === 2 ? 15 : 11, 70, 0
+        );
 
         if (this.stateTimer <= 0) {
           this.ray = undefined;

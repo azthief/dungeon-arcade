@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { runnerImport } from 'vite';
+
+const { module: { BeamHits } } = await runnerImport('./src/systems/BeamHits.ts');
+const hero = (x, groundY = 400, z = 0) => ({ x, groundY, z });
+
+for (const facing of [-1, 1]) {
+  test(`Vesper breath facing ${facing} hits the distant hero independently of the nearest hero`, () => {
+    const hits = new BeamHits();
+    const beam = { kind: 'breath', x: 500 + 72 * facing, facing, lane: 400 };
+    const near = hero(500 + 100 * facing, 465);
+    const far = hero(500 + 424 * facing);
+    assert.equal(hits.contact(beam, near, 0), false);
+    assert.equal(hits.contact(beam, far, 0), true);
+    near.groundY = 400;
+    assert.equal(hits.contact(beam, near, 10), true);
+    assert.equal(hits.contact(beam, far, 439), false);
+    assert.equal(hits.contact(beam, far, 440), true);
+    assert.equal(hits.contact(beam, hero(500 + 498 * facing), 441), false);
+    assert.equal(hits.contact(beam, hero(far.x, 400, 58), 441), false);
+  });
+
+  test(`Ashvael beam facing ${facing} hits each hero once per cast and respects dodges`, () => {
+    const hits = new BeamHits();
+    const beam = { kind: 'eclipse', x: 500, facing, lane: 400 };
+    const p = hero(500 + 424 * facing);
+    assert.equal(hits.contact(beam, hero(500 - 40 * facing), 0), false);
+    assert.equal(hits.contact(beam, hero(p.x, 435), 0), false);
+    assert.equal(hits.contact(beam, hero(p.x, 400, 80), 0), false);
+    assert.equal(hits.contact(beam, p, 1), true);
+    assert.equal(hits.contact(beam, hero(p.x), 1), true);
+    assert.equal(hits.contact(beam, p, 390), false);
+    hits.reset();
+    assert.equal(hits.contact(beam, p, 1000), true);
+  });
+}
+
+test('Ossian checks the eye ray segment, with 780 ms between contacts', () => {
+  const hits = new BeamHits();
+  const beam = { kind: 'eye', x: 100, y: 290, tx: 600, ty: 390 };
+  const p = hero(520);
+  assert.equal(hits.contact(beam, hero(100, 410), 0), false);
+  assert.equal(hits.contact(beam, hero(700, 436), 0), false);
+  assert.equal(hits.contact(beam, p, 0), true);
+  assert.equal(hits.contact(beam, p, 779), false);
+  assert.equal(hits.contact(beam, p, 780), true);
+});

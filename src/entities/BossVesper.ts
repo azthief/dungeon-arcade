@@ -42,7 +42,6 @@ export class BossVesper extends BossBase {
   private hitTriggered = false;
   private swoopDir: 1 | -1 = -1;
   private swoopLaneY = 408;
-  private breathHitCooldown = 0;
   private animTime = 0;
   private flashMs = 0;
 
@@ -110,7 +109,6 @@ export class BossVesper extends BossBase {
     const dtMs = dtSec * 1000;
     this.animTime += dtSec;
     if (this.flashMs > 0) this.flashMs = Math.max(0, this.flashMs - dtMs);
-    if (this.breathHitCooldown > 0) this.breathHitCooldown = Math.max(0, this.breathHitCooldown - dtMs);
 
     if (this.stunTimer > 0) {
       this.stunTimer = Math.max(0, this.stunTimer - dtMs);
@@ -208,13 +206,10 @@ export class BossVesper extends BossBase {
 
         this.ray = { x: mouthX, y: mouthY, tx: endX, ty: endY };
 
-        if (this.breathHitCooldown <= 0 && player.alive) {
-          const relX = (player.x - mouthX) * this.facing;
-          if (relX >= -18 && relX <= 425 && Math.abs(player.groundY - this.groundY) <= 44 && player.z < 58) {
-            this.breathHitCooldown = 440;
-            this.callbacks.onBossMeleeHit(this.phase === 2 ? 22 : 17, 230, 175);
-          }
-        }
+        this.callbacks.onBossBeam?.(
+          { kind: 'breath', x: mouthX, lane: this.groundY, facing: this.facing },
+          this.beamHits, this.animTime * 1000, this.phase === 2 ? 22 : 17, 230, 175
+        );
 
         if (this.stateTimer <= 0) {
           this.ray = undefined;

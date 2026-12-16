@@ -4803,8 +4803,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
         onBossAttackSlash: (b, style, color) => {
           this.spawnEnemySlashVfx(b.x, b.groundY, b.z, b.facing, style, color, 1.55);
         },
-        onInflictPlayerSleep: (targetP, durationMs = 10000) => {
-          targetP.applySleep(durationMs);
+        onBossBeam: (beam, hits, nowMs, damage, knockX, launchZ) => {
+          if (!this.boss) return;
+          for (const { player } of this.getAlivePartyMembers()) {
+            if (!hits.contact(beam, player, nowMs)) continue;
+            const hit = this.applyDamageToPlayer(damage, this.boss.x, knockX, launchZ, player);
+            // Damage can wake a sleeping hero, so apply sleep after a successful hit.
+            if (hit && beam.kind === 'eye' && player.alive) player.applySleep(10000);
+          }
         },
         onInflictPlayerPoison: (targetP, durationMs = 5000) => {
           targetP.applyPoison(durationMs);

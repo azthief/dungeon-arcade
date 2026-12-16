@@ -1,3 +1,4 @@
+import { BeamHits, type Beam } from '../systems/BeamHits';
 import { BossArtwork } from '../graphics/boss/BossArtwork';
 import type { BossPose } from '../graphics/boss/Pose';
 import Phaser from 'phaser';
@@ -49,7 +50,7 @@ export interface BossCallbacks {
   onCameraShake: (durationMs: number, intensity: number) => void;
   onFloatingText?: (x: number, y: number, text: string, color: string) => void;
   onBossAttackSlash?: (boss: BossBase, style: 'blade' | 'heavy', color: number) => void;
-  onInflictPlayerSleep?: (target: Player, durationMs?: number) => void;
+  onBossBeam?: (beam: Beam, hits: BeamHits, nowMs: number, damage: number, knockX: number, launchZ: number) => void;
   onInflictPlayerPoison?: (target: Player, durationMs?: number) => void;
   onSpawnPoisonProjectile?: (
     kind: ProjectileKind,
@@ -70,6 +71,7 @@ const markerHeight: Partial<Record<BossPose['kind'], number>> = {
 };
 
 export abstract class BossBase extends Fighter {
+  protected readonly beamHits = new BeamHits();
   public abstract readonly displayNameKo: string;
   public abstract readonly displayNameEn: string;
   public abstract readonly phase2BannerKo: string;
