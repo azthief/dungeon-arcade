@@ -1,0 +1,835 @@
+/* Same 960 × 540 arena as Phaser. One em in the base grid is ten game pixels. */
+#waystation {
+  position: absolute;
+  z-index: 10;
+  isolation: isolate;
+  overflow: hidden;
+  width: min(100vw, 177.77778vh);
+  height: min(100vh, 56.25vw);
+  container-type: size;
+  --book: 'Nanum Myeongjo', AppleMyungjo, 'Noto Serif CJK KR', Batang, serif;
+  --roman: Baskerville, Georgia, 'Times New Roman', serif;
+  --leaf: #ffd890;
+  --brass: linear-gradient(90deg, #674227, #ffe0a0 15%, #88502a 31%, #c99959 47%, #694123 63%, #edc77f 88%, #7a4428);
+  --red: linear-gradient(90deg, #320f10, #711f1c 40%, #5e1615 70%, #330c0a);
+  --cut: polygon(0 50%, 0.9em 0, calc(100% - 0.9em) 0, 100% 50%, calc(100% - 0.9em) 100%, 0.9em 100%);
+  background: #0e0a0b;
+}
+#waystation .interior {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 6.6em 43.4em 4em;
+  font:
+    600 1.04166667cqw/1.25 'Apple SD Gothic Neo',
+    'Malgun Gothic',
+    'Noto Sans KR',
+    sans-serif;
+  color: #f5e5cb;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px black;
+  background: radial-gradient(ellipse at top, #382a23, #140e0d 65%, #0d0909);
+}
+#waystation [hidden],
+#waystation[data-mode='shop'] :is(.journey, .travel),
+#waystation[data-mode='branch'] :is(.market, .shopping, .browse, [data-action='title']),
+#waystation.notifying :is(.inscription p, .decision) {
+  display: none;
+}
+#waystation button {
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-shadow: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+#waystation button:focus-visible {
+  outline: 0.15em solid #fae7a2;
+  outline-offset: -0.2em;
+}
+#waystation img {
+  display: block;
+  object-fit: contain;
+  pointer-events: none;
+}
+#waystation kbd {
+  font:
+    600 1.13em/1.5 'Apple SD Gothic Neo',
+    'Malgun Gothic',
+    system-ui,
+    sans-serif;
+  min-width: 1.65em;
+  display: inline-block;
+  text-align: center;
+  padding: 0 0.4em;
+  color: #efca92;
+  border: 1px solid #886644;
+  border-radius: 0.22em;
+  box-shadow: inset 0 -0.15em 0.1em #02010190;
+  background: linear-gradient(#382a20, #181111);
+}
+#waystation .ware {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-size: 400% 400%;
+  background-repeat: no-repeat;
+  mix-blend-mode: screen;
+}
+#waystation.crt::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(#0002 0 0.18cqw, transparent 0.18cqw 0.34cqw), radial-gradient(transparent 58%, #03010266);
+}
+
+/* Party and hero status are kept out of the portrait and the item list. */
+#waystation header,
+#waystation footer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background:
+    linear-gradient(105deg, #1a1211d9, #130f10de 50%, #1c1412ed),
+    var(--cover) center/cover;
+}
+#waystation header {
+  padding: 0 2.4em;
+  gap: 1.4em;
+  box-shadow: inset 0 0.3em #160e0a;
+}
+#waystation header::after,
+#waystation footer::before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 0.25em;
+  background: var(--brass);
+  box-shadow: 0 0.16em 0.25em #0008;
+}
+#waystation .cameo {
+  width: 4.8em;
+  height: 4.8em;
+  outline: 0.11em solid #c09354;
+  border: 0.22em solid #36231b;
+  box-shadow:
+    0 0 0 0.32em #080609,
+    0 0 0.75em 0.37em #b87a4538;
+}
+#waystation .hero {
+  width: 20.5em;
+}
+#waystation .hero > div {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+}
+#waystation .hero strong {
+  font: bold 1.76em/1.15 var(--book);
+  color: #ffe1a6;
+}
+#waystation .hero span {
+  font-size: 1.2em;
+  color: #d0b595;
+}
+#waystation .vitality {
+  margin-top: 0.45em;
+  font-variant-numeric: tabular-nums;
+}
+#waystation .vitality span {
+  color: #f8ddc4;
+}
+#waystation .vitality i {
+  width: 11em;
+  height: 0.98em;
+  background: #352224;
+  box-shadow:
+    0 0 0 0.1em #19070c,
+    0 0 0 0.18em #947046;
+}
+#waystation .vitality b {
+  display: block;
+  height: 100%;
+  background: linear-gradient(#ff9085, #dc4845 34%, #8d1526 80%, #cd433d);
+  transition: width 0.32s;
+}
+#waystation .gear {
+  width: 24.4em;
+  padding-left: 1.9em;
+  display: grid;
+  gap: 0.4em;
+  border-left: 1px solid #92694677;
+}
+#waystation .gear > div {
+  font-size: 1.21em;
+  color: #b89368;
+}
+#waystation .gear :is(strong, span) {
+  color: #efe2d0;
+  margin-left: 0.56em;
+}
+#waystation .pack {
+  display: flex;
+  justify-content: space-evenly;
+  flex: 1;
+  border-inline: 1px solid #92694677;
+}
+#waystation .pack span {
+  display: flex;
+  align-items: center;
+  gap: 0.22em;
+}
+#waystation .pack i {
+  width: 2.9em;
+  height: 2.9em;
+}
+#waystation .pack b {
+  font: bold 1.68em var(--roman);
+}
+#waystation .purse {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.8em;
+  min-width: 12.1em;
+}
+#waystation .purse i {
+  width: 3.55em;
+  height: 3.55em;
+}
+#waystation .purse strong {
+  font: bold 2.36em var(--roman);
+  color: var(--leaf);
+}
+#waystation footer {
+  justify-content: space-evenly;
+  padding: 0 1.4em;
+  gap: 2em;
+  color: #dac9af;
+}
+#waystation footer::before {
+  top: 0;
+  bottom: auto;
+}
+#waystation footer div {
+  display: flex;
+  align-items: center;
+  gap: 2em;
+}
+#waystation footer span {
+  font-size: 1.23em;
+}
+#waystation footer kbd {
+  font-size: 0.88em;
+  margin-right: 0.28em;
+}
+#waystation footer [data-action='title'] {
+  font-size: 1.28em;
+  color: #efcc8f;
+  padding: 0.5em;
+}
+#waystation footer [data-action='title']:hover {
+  color: #fff;
+}
+#waystation .party {
+  gap: 1em;
+}
+#waystation .party span {
+  font-size: 1.16em;
+  color: #d4bbb0;
+}
+#waystation .party .prepared {
+  color: #a6dfb1;
+}
+
+/* Painted shop, gilded corner fittings, gentle light on each merchant's focal prop. */
+#waystation .market {
+  display: grid;
+  grid-template-columns: 41.3em 1fr;
+  gap: 0.6em;
+  padding: 0.65em 0.8em;
+}
+#waystation .booth {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow:
+    0 0 0 0.12em #a97542,
+    0 0 0 0.29em #0a0605;
+  background: radial-gradient(ellipse at center, #39271f 10%, #0f0908);
+}
+#waystation .merchant {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: shop-lit 0.45s ease-out;
+}
+@keyframes shop-lit {
+  from {
+    opacity: 0.4;
+    filter: brightness(0.65);
+  }
+}
+#waystation .light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(transparent 60%, #0a050435 68%, #080405de 85%, #090606fd),
+    radial-gradient(ellipse 66% 73% at 50% 40%, transparent 50%, #0a040687 92%);
+  box-shadow: inset 0 0 1.7em 0.7em #090404a1;
+}
+#waystation [data-stage='stage1'] {
+  --lit: 13% 26%;
+  --glow: #ffae35;
+}
+#waystation [data-stage='stage2a'] {
+  --lit: 20% 42%;
+  --glow: #41ffcc;
+}
+#waystation [data-stage='stage2b'] {
+  --lit: 11% 16%;
+  --glow: #e790ff;
+}
+#waystation [data-stage='stage3'] {
+  --lit: 88% 26%;
+  --glow: #ff651b;
+}
+#waystation [data-stage='stage4'] {
+  --lit: 61% 67%;
+  --glow: #65deff;
+}
+#waystation .light::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  mix-blend-mode: screen;
+  background: radial-gradient(circle at var(--lit), var(--glow), transparent 21%);
+  opacity: 0.17;
+  animation: shop-flicker 2.8s ease-in-out infinite alternate;
+}
+@keyframes shop-flicker {
+  35% {
+    opacity: 0.32;
+  }
+  45% {
+    opacity: 0.26;
+  }
+  100% {
+    opacity: 0.46;
+  }
+}
+#waystation .light i {
+  width: 0.22em;
+  height: 0.22em;
+  position: absolute;
+  border-radius: 50%;
+  background: #fff1c1;
+  box-shadow: 0 0 0.38em 0.12em var(--glow);
+  animation: shop-mote 4s linear infinite;
+  opacity: 0;
+}
+@keyframes shop-mote {
+  0% {
+    transform: translateY(2em);
+  }
+  24% {
+    opacity: 0.72;
+  }
+  60% {
+    opacity: 0.28;
+  }
+  100% {
+    transform: translate(2em, -15em);
+    opacity: 0;
+  }
+}
+#waystation .filigree {
+  position: absolute;
+  pointer-events: none;
+  top: 0.35em;
+  left: 0.35em;
+  width: 4.8em;
+  height: 4.8em;
+  color: #cb9b58;
+  fill: currentColor;
+  opacity: 0.85;
+  filter: drop-shadow(0 1px 1px #140904);
+}
+#waystation .filigree:nth-last-child(2) {
+  left: auto;
+  right: 0.35em;
+  transform: scaleX(-1);
+}
+#waystation .filigree:nth-last-child(3) {
+  top: auto;
+  bottom: 0.35em;
+  transform: scaleY(-1);
+}
+#waystation .filigree:nth-last-child(4) {
+  inset: auto 0.35em 0.35em auto;
+  transform: rotate(180deg);
+}
+#waystation .inscription {
+  position: absolute;
+  bottom: 1.9em;
+  left: 0;
+  width: 100%;
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 0.42em;
+  text-shadow:
+    0 1px 0.3em #090403,
+    0 2px 3px #000;
+}
+#waystation .inscription > div,
+#waystation h2 {
+  display: flex;
+  gap: 1.1em;
+  align-items: center;
+  justify-content: center;
+  color: var(--leaf);
+}
+#waystation .inscription strong {
+  font-size: 1.35em;
+  letter-spacing: 0.13em;
+}
+#waystation svg:not(.filigree) {
+  width: 6.6em;
+  height: 1.7em;
+  color: #daae6c;
+}
+#waystation svg:not(.filigree):last-child {
+  transform: scaleX(-1);
+}
+#waystation h1 {
+  font: bold 2.65em/1.25 var(--book);
+  color: #fff2d5;
+  letter-spacing: 0.05em;
+}
+#waystation .inscription :is(p, output) {
+  font-size: 1.42em;
+  color: #f6e4ca;
+  margin-top: 0.24em;
+  font-weight: 500;
+}
+#waystation .notice {
+  animation: shop-announce 0.18s ease-out;
+}
+@keyframes shop-announce {
+  from {
+    opacity: 0;
+    transform: translateY(0.35em);
+  }
+}
+#waystation .booth button {
+  position: absolute;
+  bottom: 4.35em;
+  left: 3.5em;
+  width: 3.6em;
+  height: 3.6em;
+  display: grid;
+  place-items: center;
+  color: #ffe4aa;
+  background: var(--brass);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  isolation: isolate;
+  font-size: 1em;
+  text-indent: -999em;
+}
+#waystation .booth [data-action='next'] {
+  left: auto;
+  right: 3.5em;
+  transform: rotate(180deg);
+}
+#waystation .booth button::before {
+  content: '';
+  position: absolute;
+  inset: 0.16em;
+  clip-path: inherit;
+  z-index: -1;
+  background: linear-gradient(#44261c, #170d0b);
+}
+#waystation .booth button::after {
+  content: '';
+  position: absolute;
+  width: 0.88em;
+  height: 0.88em;
+  transform: translateX(0.15em) rotate(-45deg);
+  border: 0.22em solid currentColor;
+  border-width: 0.22em 0 0 0.22em;
+}
+#waystation .booth button:hover::before {
+  background: #7a271b;
+}
+
+#waystation .ledger {
+  display: grid;
+  grid-template-rows: 4.9em minmax(0, 1fr) 6em;
+  min-width: 0;
+  background:
+    radial-gradient(ellipse at 28% 12%, #9960401c, transparent 68%),
+    var(--cover) center/100% 100%,
+    #160f0d;
+  box-shadow:
+    inset 0 0 0 0.1em #81512980,
+    0 0 0 0.2em #110b09;
+  padding: 0 1.8em;
+}
+#waystation nav {
+  display: flex;
+  margin: 0 1.45em;
+}
+#waystation nav button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1em;
+  flex: 1;
+  position: relative;
+  color: #b8a899;
+}
+#waystation nav strong {
+  font: bold 1.58em var(--book);
+}
+#waystation nav button[aria-pressed='true'],
+#waystation nav button:hover {
+  color: #ffdfa3;
+  background: radial-gradient(ellipse at 50% 105%, #a452295c, transparent 70%);
+}
+#waystation nav button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 6% 0;
+  height: 0.24em;
+  background: linear-gradient(90deg, transparent, #c38144, #ffdda1, #c38144, transparent);
+}
+#waystation .stock {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  border-block: 1px solid #87643e82;
+}
+#waystation .offer {
+  display: grid;
+  grid-template-columns: 4.15em minmax(0, 1fr) 7.8em;
+  align-items: center;
+  column-gap: 1.2em;
+  position: relative;
+  padding: 0 1.3em 0 1.9em;
+  text-align: left;
+}
+#waystation .offer + .offer {
+  border-top: 1px solid #c999592e;
+}
+#waystation .offer.chosen {
+  z-index: 1;
+  background: linear-gradient(90deg, #441a16, #57201b 25%, #34140f 84%, #441e15);
+  box-shadow:
+    0 0 0 0.115em #e8b667,
+    inset 0 0 1em #cc6c2429;
+}
+#waystation .offer.chosen::before {
+  content: '';
+  position: absolute;
+  left: -0.91em;
+  width: 2.5em;
+  height: 1.35em;
+  clip-path: polygon(0 0, 40% 20%, 48% 0, 100% 50%, 48% 100%, 40% 80%, 0 100%, 25% 50%);
+  background: linear-gradient(165deg, #da8f4a, #fff5b9 47%, #c47732 51%, #ffcd76);
+  animation: shop-arrow 0.85s ease-in-out infinite alternate;
+}
+@keyframes shop-arrow {
+  to {
+    transform: translateX(0.33em);
+  }
+}
+#waystation .item {
+  mix-blend-mode: screen;
+  height: 4.05em;
+  width: 4.05em;
+  display: grid;
+  place-items: center;
+  transition: transform 0.17s;
+}
+#waystation .chosen .item {
+  transform: scale(1.08);
+}
+#waystation .item .ware {
+  mix-blend-mode: normal;
+}
+#waystation .details {
+  display: grid;
+  gap: 0.23em;
+  min-width: 0;
+}
+#waystation .details > span {
+  display: flex;
+  align-items: center;
+  gap: 1.2em;
+}
+#waystation .details strong {
+  font-size: 1.61em;
+  font-weight: 700;
+  color: #f5e5ce;
+}
+#waystation .details em {
+  font-size: 1.1em;
+  letter-spacing: 0.045em;
+  color: #ffc478;
+  font-style: normal;
+}
+#waystation .details small {
+  font-weight: 500;
+  font-size: 1.23em;
+  letter-spacing: -0.02em;
+  color: #c6b6a5;
+  line-height: 1.2;
+  white-space: normal;
+  word-break: keep-all;
+}
+#waystation .chosen .details strong {
+  color: #ffedc1;
+}
+#waystation .chosen .details small {
+  color: #efdbc0;
+}
+#waystation .price {
+  text-align: right;
+  font: bold 1.76em var(--roman);
+  color: #ffda87;
+}
+#waystation .owned .item {
+  opacity: 0.67;
+}
+#waystation .offer.named .price {
+  color: #b6ebbf;
+  font: 600 1.39em sans-serif;
+}
+#waystation .offer.owned .price {
+  color: #baa791;
+}
+#waystation .poor .price,
+#waystation .poor.balance {
+  color: #ff9381;
+}
+#waystation .actions,
+#waystation .travel-actions {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  padding: 0 1.7em;
+}
+#waystation .balance {
+  font-size: 1.37em;
+  color: #dfc7a3;
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+#waystation .seal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1em;
+  background: var(--brass);
+  clip-path: var(--cut);
+  position: relative;
+  isolation: isolate;
+  height: 3.9em;
+  padding: 0 2em;
+  color: #ffdfa5;
+}
+#waystation .seal::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0.14em;
+  clip-path: var(--cut);
+  background: linear-gradient(#8f563a50, transparent 25%, #19070866 90%), var(--red);
+}
+#waystation .ready:hover,
+#waystation .seal.chosen {
+  color: #fff8d4;
+  filter: brightness(1.28);
+  background: #ffdc8d;
+}
+#waystation .depart {
+  min-width: 21.4em;
+}
+#waystation .depart span {
+  font: bold 1.57em var(--book);
+}
+#waystation .depart b {
+  font: 2.3em/1 var(--roman);
+}
+#waystation .ready {
+  min-width: 13.1em;
+  padding: 0 1.45em;
+  gap: 0.6em;
+}
+#waystation .ready span {
+  font-size: 1.35em;
+}
+#waystation .ready::before {
+  background: linear-gradient(#384536, #14251e);
+}
+#waystation .ready[aria-pressed='true'] {
+  color: #d0f3c6;
+  background: #9db882;
+}
+#waystation .ready[aria-pressed='true']::before {
+  background: #304e3b;
+}
+
+/* Route illustrations use the first idle pose of the same atlas as the encounter. */
+#waystation .journey {
+  display: grid;
+  grid-template-rows: 6em 27.2em 3.85em 5em;
+  justify-items: center;
+  align-items: center;
+  background:
+    linear-gradient(#0c070790, #0c070711, #0d080a60),
+    var(--cover) center/100% 100%;
+}
+#waystation h2 {
+  font: bold 2.6em var(--book);
+  letter-spacing: 0.15em;
+  color: #ffe2a8;
+}
+#waystation h2 svg:not(.filigree) {
+  width: 4em;
+  height: 1em;
+}
+#waystation .paths {
+  display: flex;
+  justify-content: center;
+  gap: 2.2em;
+  height: 100%;
+}
+#waystation .route {
+  width: 41em;
+  display: grid;
+  grid-template-rows: 15.5em 1fr;
+  background: #141011;
+  border: 1px solid #917051;
+  text-align: left;
+  position: relative;
+  overflow: hidden;
+}
+#waystation .route.chosen {
+  box-shadow:
+    0 0 0 0.18em #ffc075,
+    0 0 2.3em #ef992f55;
+}
+#waystation .route:not(.chosen) {
+  filter: saturate(0.65) brightness(0.81);
+}
+#waystation .route:only-child {
+  width: 70em;
+  grid-template-rows: 17em 1fr;
+}
+#waystation .scene {
+  position: relative;
+  overflow: hidden;
+  background-size: cover;
+  background-position: center 44%;
+  border-bottom: 1px solid #93623e;
+}
+#waystation .scene::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #07070be0, transparent 80%), linear-gradient(transparent 65%, #12080791);
+}
+#waystation .chapter,
+#waystation .scene strong {
+  position: absolute;
+  left: 2.5em;
+  bottom: 3.6em;
+  font: bold 1.26em var(--roman);
+  letter-spacing: 0.16em;
+  color: var(--tone);
+}
+#waystation .chapter span {
+  font-size: 0.83em;
+  letter-spacing: 0.1em;
+}
+#waystation .scene strong {
+  font: bold 2.55em var(--book);
+  bottom: 0.48em;
+  left: 1.15em;
+  letter-spacing: 0;
+  color: #fff1d1;
+}
+#waystation .guardian {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  height: 100%;
+  transform: scaleX(-1);
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0.35em 0.2em #10090b);
+}
+#waystation .guardian.ignis {
+  right: 5em;
+  height: 132%;
+  bottom: -28%;
+}
+#waystation .brief {
+  display: flex;
+  flex-direction: column;
+  gap: 0.46em;
+  padding: 1.2em 2.7em;
+  white-space: normal;
+  word-break: keep-all;
+  position: relative;
+}
+#waystation .brief b {
+  font-size: 1.52em;
+  color: var(--tone);
+}
+#waystation .brief > span {
+  font-size: 1.29em;
+  color: #dfcdb5;
+  line-height: 1.45;
+  font-weight: 500;
+}
+#waystation .brief .votes {
+  position: absolute;
+  right: 2em;
+  color: var(--leaf);
+}
+#waystation .journey p,
+#waystation .journey output {
+  font-size: 1.4em;
+  color: #f3d59b;
+}
+#waystation .back {
+  font-size: 1.4em;
+  height: 2.8em;
+}
+#waystation .back::before {
+  background: linear-gradient(#422c23, #22150f);
+}
+#waystation .back.chosen::before {
+  background: var(--red);
+}
+@media (prefers-reduced-motion: reduce) {
+  #waystation *,
+  #waystation *::after,
+  #waystation *::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}

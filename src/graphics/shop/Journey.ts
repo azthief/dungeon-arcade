@@ -1,0 +1,69 @@
+import { getBackgroundConfig, resolvePublicAssetUrl } from '../../assets/AssetManifest';
+import type { Merchant } from '../../data/merchant';
+import { STAGE_DEFS } from '../../data/stages';
+import { layouts } from '../boss/BossFrames';
+
+type Destination = Merchant['destination'];
+
+const routes = {
+  stage2a: [
+    'ossian',
+    '화로 세 곳에 불을 밝혀 어둠을 걷어 내세요.',
+    '오시안은 마법과 성수에 면역입니다. 석화 시선을 피하고 물리 공격과 단검을 쓰세요.',
+  ],
+  stage2b: [
+    'arachne',
+    '피의 제단을 무너뜨리고 샹들리에를 떨어뜨리세요.',
+    '카밀라는 거미로 변신합니다. 높은 난이도에 도전해 골드와 두루마리를 챙기세요.',
+  ],
+  stage3: [
+    'ignis',
+    '냉각 밸브를 열어 용암을 억제하세요. 분출구로 적을 밀어 넣으면 피해를 줄 수 있습니다.',
+    '이그니스는 마법에 면역입니다. 양손을 부수고 열린 노심에 물리 공격을 가하세요.',
+  ],
+  stage4: [
+    'vesper',
+    '강풍에는 가드로 버티고 피뢰침을 쳐서 전기를 방출하세요. 다리 위의 매복을 조심하세요.',
+    '베스페르의 급강하와 꼬리 공격을 피하고, 연달아 떨어지는 번개를 경계하세요.',
+  ],
+  stage5: [
+    'archdemon',
+    '붉은 일식이 시작되면 빛나는 태양 문양으로 피하고 태양의 종을 울리세요.',
+    '대검을 든 군주를 쓰러뜨려도 방심하지 마세요. 마룡으로 변한 아슈바엘이 불길을 내뿜습니다.',
+  ],
+} as const;
+
+export function destinationTitle(id: Destination, coop: boolean) {
+  if (id === 'stage2_branch') return coop ? '2장 경로 투표' : '2장 갈림길 선택';
+  return (id === 'stage5' ? '최종장' : id.slice(-1) + '장') + ' · ' + STAGE_DEFS[id].titleKo;
+}
+
+function route(id: keyof typeof routes, vote: boolean, corners: string) {
+  const stage = STAGE_DEFS[id];
+  const [boss, tip, tactic] = routes[id];
+  const grid = layouts[boss];
+  const difficulty = { stage2a: 2, stage2b: 3, stage3: 4, stage4: 4, stage5: 5 }[id];
+  const bg = getBackgroundConfig(id);
+  const scenery = bg?.enabled ? resolvePublicAssetUrl(bg.path) : '';
+  return `<button class="route" data-route="${id}" style="--tone:${stage.bannerColor}">
+    <span class="scene" style="background-image:url('${scenery}')">
+      <i class="guardian ${boss}" style="background-image:url('${resolvePublicAssetUrl('assets/monsters/' + boss + '.webp')}');aspect-ratio:${grid.width} / ${grid.height};background-size:${grid.columns * 100}% auto"></i>
+      <span class="chapter">${stage.stageCode}　<span aria-label="난이도 ${difficulty}">${'★'.repeat(difficulty)}</span></span>
+      <strong>${stage.titleKo}</strong>
+    </span>
+    <span class="brief"><b>${stage.bossNameKo}</b>${vote ? '<span class="votes"></span>' : ''}
+      <span>${tip}</span><span>${tactic}</span>
+    </span>${corners}
+  </button>`;
+}
+
+export function journey(dest: Destination, coop: boolean, ready: string, flourish: string, corners: string) {
+  const fork = dest === 'stage2_branch';
+  return `<section class="journey">
+    <h2>${flourish}${fork ? (coop ? '갈림길 투표' : '갈림길 선택') : '다음 여정'}${flourish}</h2>
+    <div class="paths">${fork ? route('stage2a', coop, corners) + route('stage2b', coop, corners) : route(dest, false, corners)}</div>
+    <p class="decision">${coop ? '전원이 준비하면 출발합니다.' : '지금까지 모은 장비와 물품을 가지고 출발합니다.'}</p>
+    <output class="notice" hidden></output>
+    <div class="travel-actions"><button class="back seal">‹　상점으로 돌아가기</button>${ready}</div>
+  </section>`;
+}

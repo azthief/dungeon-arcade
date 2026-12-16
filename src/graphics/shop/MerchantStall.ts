@@ -1,0 +1,291 @@
+import { getAssetManifest, resolvePublicAssetUrl } from '../../assets/AssetManifest';
+import { CLASS_MAP } from '../../data/classes';
+import {
+  MERCHANTS,
+  MERCHANT_STAGES,
+  offerDetails,
+  quoteOffer,
+  type Merchant,
+  type MerchantStage,
+  type ShopOffer,
+  type ShopTab,
+} from '../../data/merchant';
+import { getClassSkill } from '../../data/skills';
+import { WEAPON_MAP, getWeaponDisplayName } from '../../data/weapons';
+import type { ClassId, CarryoverState } from '../../types/game';
+import type { BranchVoteResult, Stage2BranchId, TransitionMemberStatus } from '../../net/CoopProtocol';
+import { journey, destinationTitle } from './Journey';
+import { shopFrame, supplyFrame } from './ShopArt';
+import './shop.css';
+
+type Actions = {
+  tab(tab: ShopTab): void;
+  browse(dir: number): void;
+  focus(index: number): void;
+  confirm(): void;
+  ready(): void;
+  title(): void;
+};
+
+const provisions = { dagger: '단검', holy_water: '성수', potion: '물약', magic_scroll: '마법 두루마리' } as const;
+const gold = (n: number) => n.toLocaleString('ko-KR') + ' G';
+// Vite extracts the stylesheet into assets/. Resolve CSS variable URLs against the page first.
+const art = (name: MerchantStage | 'wares' | 'ledger' | 'relics') =>
+  new URL(resolvePublicAssetUrl('assets/merchants/' + name + '.webp'), document.baseURI).href;
+
+function ware(sheet: 'wares' | 'relics', index: number) {
+  return `<i class="ware" aria-hidden="true" style="background-image:var(--${sheet});background-position:${((index % 4) * 100) / 3}% ${(Math.floor(index / 4) * 100) / 3}%"></i>`;
+}
+
+const flourish = `<svg aria-hidden="true" width="74" height="16" viewBox="0 0 74 16" fill="currentColor">
+  <path d="M0 8C24 7 46 6 64 8C42 10 23 9 0 8M37 5C53 5 47 -3 57 3L62 6Q54 4 51 5T37 5M37 11C53 11 47 19 57 13L62 10Q54 12 51 11T37 11M59 8L67 4 73 8 67 12Z"/>
+</svg>`;
+
+const corners = Array.from(
+  { length: 4 },
+  () => `<svg class="filigree" aria-hidden="true" viewBox="0 0 76 76">
+  <path d="M2 74L2 2H74L54 5H33Q6 6 6 30V52Z M8 8H21L16 10 10 16 8 21ZM5 37L11 29Q9 51 5 55ZM36 5L30 11Q53 9 55 5Z"/>
+  <path stroke="currentColor" fill="none" d="M9 48C13 25 30 26 25 15C18 6 8 25 15 28C23 31 23 18 17 22 M48 9Q19 15 8 48"/>
+  <path d="M27 22L35 15 31 24 21 31Z M8 59L11 64 8 69 5 64ZM59 8L64 11 69 8 64 5Z"/>
+</svg>`
+).join('');
+
+function booth(stage: MerchantStage, browsing: boolean) {
+  const shop = MERCHANTS[stage];
+  const flecks = Array.from(
+    { length: 18 },
+    (_, i) =>
+      `<i style="left:${(i * 37 + 7) % 99}%;top:${42 + ((i * 11) % 49)}%;animation-delay:-${i * 0.73}s;animation-duration:${3 + (i % 5)}s"></i>`
+  ).join('');
+  return `<section class="booth" data-stage="${stage}" aria-label="${shop.sign}">
+    <img class="merchant" fetchpriority="high" alt="${shop.name}" src="${art(stage)}">
+    <div class="light" aria-hidden="true">${flecks}</div>
+    <div class="inscription">
+      <div>${flourish}<strong>${shop.sign}</strong>${flourish}</div>
+      <h1>${shop.name}</h1>
+      <p>“${shop.greeting}”</p>
+      <output class="notice" hidden></output>
+    </div>
+    ${browsing ? '<button data-action="prev" aria-label="이전 상점">‹</button><button data-action="next" aria-label="다음 상점">›</button>' : ''}
+    ${corners}
+  </section>`;
+}
+
+export class MerchantStall {
+  private root = document.createElement('div');
+  private rows: HTMLButtonElement[] = [];
+  private current?: ShopOffer[];
+  private find<T extends HTMLElement = HTMLElement>(selector: string): T {
+    return this.root.querySelector<T>(selector)!;
+  }
+
+  constructor(
+    private stage: MerchantStage,
+    destination: Merchant['destination'],
+    cls: ClassId,
+    browsing: boolean,
+    coop: boolean,
+    private actions: Actions
+  ) {
+    const hero = CLASS_MAP[cls];
+    const portrait = getAssetManifest().portraits?.[cls]?.path ?? 'assets/portraits/' + cls + '.png';
+    const ready = coop ? '<button class="ready seal"><kbd>R</kbd> <span>준비</span></button>' : '';
+    const root = this.root;
+    root.id = 'waystation';
+    root.style.setProperty('--cover', `url("${art('ledger')}")`);
+    root.style.setProperty('--relics', `url("${art('relics')}")`);
+    root.style.setProperty('--wares', `url("${art('wares')}")`);
+    // Only local catalog data and markup are interpolated. Party updates use textContent.
+    root.innerHTML = `<div class="interior">
+      <header>
+        <img class="cameo" src="${resolvePublicAssetUrl(portrait)}" alt="">
+        <div class="hero">
+          <div><strong>${hero.heroNameKo}</strong><span>${hero.nameKo}</span></div>
+          <div class="vitality"><i><b></b></i><span></span></div>
+        </div>
+        <div class="gear"><div>무기 <strong></strong></div><div>비급 <span></span></div></div>
+        <div class="pack">${Object.entries(provisions)
+          .map(
+            ([id, name]) =>
+              `<span title="${name}" aria-label="${name}">${ware('relics', supplyFrame[id as keyof typeof provisions])}<b data-slot="${id}"></b></span>`
+          )
+          .join('')}</div>
+        <div class="purse">${ware('wares', 14)}<strong></strong></div>
+      </header>
+      <div class="market">
+        ${booth(stage, browsing)}
+        <section class="ledger" aria-label="판매 물품">
+          <nav><button data-tab="combat"><kbd>1 / Q</kbd><strong>특산품 · 비급 · 무기</strong></button>
+          <button data-tab="supply"><kbd>2 / E</kbd><strong>보급품 · 체력 강화</strong></button></nav>
+          <div class="stock"></div>
+          <div class="actions"><div class="balance"></div>
+            <button class="depart seal"><span>${destinationTitle(destination, coop)}</span><b>›</b></button>${ready}
+          </div>
+        </section>
+      </div>
+      ${journey(destination, coop, ready, flourish, corners)}
+      <footer>
+        ${browsing ? `<button data-action="title">‹ 영웅 선택</button><span class="browse"><kbd>3</kbd><kbd>4</kbd> 상점 이동　${MERCHANT_STAGES.indexOf(stage) + 1} / ${MERCHANT_STAGES.length}</span>` : ''}
+        ${coop ? '<div class="party" aria-live="polite"></div>' : ''}
+        <div class="shopping"><span><kbd>↑ ↓</kbd> 선택</span><span><kbd>← →</kbd> 분류</span><span><kbd>Enter / J</kbd> 구매·장착</span><span><kbd>Tab / Esc</kbd> 다음 여정</span></div>
+        <div class="travel"><span><kbd>방향키</kbd> 선택</span><span><kbd>Enter / J</kbd> ${coop ? (destination === 'stage2_branch' ? '투표' : '준비 전환') : '출발'}</span><span><kbd>Esc</kbd> 상점</span></div>
+      </footer>
+    </div>`;
+    const painting = this.find<HTMLImageElement>('.merchant');
+    painting.onerror = () => {
+      painting.onerror = null;
+      const bg = getAssetManifest().backgrounds?.[stage];
+      if (bg?.enabled) painting.src = resolvePublicAssetUrl(bg.path);
+      else painting.hidden = true;
+    };
+    this.find('[data-tab=combat]').onclick = () => actions.tab('combat');
+    this.find('[data-tab=supply]').onclick = () => actions.tab('supply');
+    if (browsing) {
+      this.find('[data-action=prev]').onclick = () => actions.browse(-1);
+      this.find('[data-action=next]').onclick = () => actions.browse(1);
+      this.find('[data-action=title]').onclick = actions.title;
+    }
+    this.bind(this.find('.depart'), () => this.rows.length);
+    this.bind(this.find('.back'), () => 2);
+    root.querySelectorAll<HTMLButtonElement>('.route').forEach((button, i) => this.bind(button, () => i));
+    root.querySelectorAll<HTMLButtonElement>('.ready').forEach((button) => (button.onclick = actions.ready));
+    // Phaser owns Enter / Space. Keep focus on the game after a pointer purchase.
+    root.onmousedown = (e) => e.preventDefault();
+    (document.getElementById('game-shell') ?? document.body).appendChild(root);
+  }
+
+  private bind(button: HTMLElement, index: () => number) {
+    button.onpointermove = (e) => {
+      if (e.pointerType !== 'touch') this.actions.focus(index());
+    };
+    button.onclick = () => {
+      this.actions.focus(index());
+      this.actions.confirm();
+    };
+  }
+
+  hero(state: CarryoverState) {
+    const id = state.equippedWeaponId ?? 'iron_default';
+    const skills = (state.unlockedSkills ?? []).map((s) => getClassSkill(state.classId, s).shortTagKo);
+    this.find('.vitality b').style.width = (100 * state.hp) / state.maxHp + '%';
+    this.find('.vitality span').textContent = `${state.hp} / ${state.maxHp}`;
+    this.find('.gear strong').textContent =
+      getWeaponDisplayName(id, state.classId) + '  ·  공격 +' + WEAPON_MAP[id].atkBonus;
+    this.find('.gear span').textContent = skills.join(' · ') || '미습득';
+    for (const slot of this.root.querySelectorAll<HTMLElement>('[data-slot]')) {
+      slot.textContent = String(state.ringSlots.find((s) => s.id === slot.dataset.slot)?.count ?? 0);
+    }
+    const purse = this.find('.purse strong');
+    if (purse.textContent && purse.textContent !== gold(state.gold)) {
+      purse.animate([{ color: '#fffad6', transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 350 });
+    }
+    purse.textContent = gold(state.gold);
+  }
+
+  stock(state: CarryoverState, tab: ShopTab, offers: ShopOffer[], index: number) {
+    if (this.current !== offers) {
+      this.current = offers;
+      this.root
+        .querySelectorAll<HTMLElement>('[data-tab]')
+        .forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.tab === tab)));
+      const shelf = this.find('.stock');
+      this.rows = offers.map((offer, i) => {
+        const row = document.createElement('button');
+        row.className = 'offer';
+        row.dataset.offer = offer.id;
+        row.innerHTML = `<span class="item">${ware(...shopFrame(offer, this.stage, state.classId))}</span>
+          <span class="details"><span><strong>${offer.titleKo}</strong><em></em></span><small></small></span>
+          <b class="price"></b>`;
+        this.bind(row, () => i);
+        return row;
+      });
+      shelf.replaceChildren(...this.rows);
+    }
+    const balance = this.find('.balance');
+    balance.classList.remove('poor');
+    this.rows.forEach((row, i) => {
+      const offer = offers[i];
+      const q = quoteOffer(state, offer);
+      const left = state.gold - q.price;
+      row.classList.toggle('chosen', i === index);
+      row.classList.toggle('poor', left < 0);
+      row.classList.toggle('owned', !!q.blocked);
+      row.classList.toggle('named', !!q.label);
+      row.setAttribute('aria-disabled', String(!!q.blocked || left < 0));
+      row.setAttribute('aria-current', String(i === index));
+      row.querySelector('em')!.textContent = q.partial ? '일부 구매' : q.label ? '' : (offer.badge ?? '');
+      row.querySelector('small')!.textContent = offerDetails(state, offer, q);
+      row.querySelector('.price')!.textContent = q.label ?? gold(q.price);
+      if (i === index) {
+        balance.classList.toggle('poor', left < 0);
+        balance.textContent = q.blocked
+          ? q.label!
+          : left < 0
+            ? gold(-left) + ' 부족'
+            : q.label
+              ? '추가 비용 없음'
+              : '구매 후  ' + gold(left);
+      }
+    });
+    const leaving = index === offers.length;
+    this.find('.depart').classList.toggle('chosen', leaving);
+    if (leaving) balance.textContent = '다음 여정';
+  }
+
+  mode(mode: 'shop' | 'branch') {
+    this.root.dataset.mode = mode;
+  }
+  branchFocus(index: number) {
+    this.root.querySelectorAll('.route').forEach((button, i) => button.classList.toggle('chosen', i === index));
+    this.find('.back').classList.toggle('chosen', index === 2);
+  }
+
+  party(members: TransitionMemberStatus[], ready: boolean, vote?: Stage2BranchId, decision?: BranchVoteResult) {
+    const count = members.filter((m) => m.ready).length;
+    const party = this.find('.party');
+    party.replaceChildren(
+      ...members.map((m) => {
+        const label = document.createElement('span');
+        label.classList.toggle('prepared', m.ready);
+        label.textContent = `P${m.slot + 1} ${m.ready ? '준비' : '대기'}${m.vote ? ' · ' + m.vote.slice(-2).toUpperCase() : ''}`;
+        return label;
+      })
+    );
+    this.root.querySelectorAll<HTMLButtonElement>('.ready').forEach((b) => {
+      b.setAttribute('aria-pressed', String(ready));
+      b.querySelector('span')!.textContent =
+        (ready ? '준비 취소' : '준비') + (members.length ? ' ' + count + '/' + members.length : '');
+    });
+    this.root.querySelectorAll<HTMLElement>('.route').forEach((b) => {
+      const id = b.dataset.route;
+      const voters = members.filter((m) => m.vote === id);
+      const badge = b.querySelector<HTMLElement>('.votes');
+      if (badge) badge.textContent = (vote === id ? '내 선택　' : '') + voters.length + '표';
+    });
+    if (decision)
+      this.find('.decision').textContent =
+        (decision.isTie ? '동률 · 방장 선택' : '다수결') +
+        '　' +
+        decision.votesA +
+        ' 대 ' +
+        decision.votesB +
+        '　·　' +
+        (decision.winner === 'stage2a' ? '지하 납골당' : '핏빛 수도원') +
+        ' 출발 예정';
+  }
+
+  notice(value: string, color = '') {
+    this.root.querySelectorAll<HTMLElement>('.notice').forEach((el) => {
+      el.textContent = value;
+      el.style.color = color;
+      el.hidden = !value;
+    });
+    this.root.classList.toggle('notifying', !!value);
+  }
+  crt(on: boolean) {
+    this.root.classList.toggle('crt', on);
+  }
+  destroy() {
+    this.root.remove();
+  }
+}

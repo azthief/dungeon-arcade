@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { runnerImport } from 'vite';
 
 const {
@@ -8,6 +9,7 @@ const {
     MERCHANTS,
     shopCatalog,
     merchantStage,
+    previewMerchant,
     nextStall,
     prepareShopState,
     quoteOffer,
@@ -234,4 +236,47 @@ test('the apothecary charm updates the potion description for later shops', () =
     const state = hero({ charms });
     assert.match(offerDetails(state, potion, quoteOffer(state, potion)), effect);
   }
+});
+
+test('shop links open only real merchants and every painting is packed', () => {
+  assert.equal(previewMerchant(''), undefined);
+  assert.equal(previewMerchant('?shop=5'), undefined);
+  for (const stage of MERCHANT_STAGES) assert.equal(previewMerchant('?shop=' + stage.slice(5)), stage);
+  for (const file of [...MERCHANT_STAGES, 'wares', 'relics', 'ledger']) {
+    const bytes = readFileSync('public/assets/merchants/' + file + '.webp');
+    assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', file);
+  }
+});
+
+test('the two inventory sheets cover every class and merchant without sharing weapon or charm art', async () => {
+  const {
+    module: { shopFrame },
+  } = await runnerImport('./src/graphics/shop/ShopArt.ts');
+  const weapons = new Set(),
+    charms = new Set(),
+    bundles = new Set();
+  for (const stage of MERCHANT_STAGES) {
+    for (const { id } of CLASS_LIST) {
+      const { combat, supply } = shopCatalog(stage, id);
+      for (const offer of [...combat, ...supply]) {
+        const [sheet, frame] = shopFrame(offer, stage, id);
+        assert.ok(Number.isInteger(frame) && frame >= 0 && frame < 16);
+        if (offer.kind === 'weapon') {
+          assert.equal(sheet, 'relics');
+          assert.ok(frame < 12);
+          weapons.add(frame);
+        } else if (offer.kind === 'charm') {
+          assert.equal(sheet, 'wares');
+          charms.add(frame);
+        } else if (offer.kind === 'goods' && offer.contents.length > 1) {
+          assert.equal(sheet, 'wares');
+          bundles.add(frame);
+        }
+      }
+    }
+  }
+  assert.equal(weapons.size, 12);
+  assert.equal(bundles.size, 5);
+  assert.equal(charms.size, 5);
+  assert.equal(new Set([...bundles, ...charms]).size, 10);
 });

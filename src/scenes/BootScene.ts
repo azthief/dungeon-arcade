@@ -1,5 +1,6 @@
 import { loadSpellArt, registerSpellArt } from '../graphics/fx/SpellArt';
 import Phaser from 'phaser';
+import { previewMerchant } from '../data/merchant';
 import { CLASS_LIST } from '../data/classes';
 import { selectionArt } from '../graphics/select/HeroSelection';
 import { generateAllSprites } from '../graphics/SpriteGenerator';
@@ -91,6 +92,8 @@ export class BootScene extends Phaser.Scene {
       this.registry.set('crtEnabled', false);
     }
 
-    this.scene.start('TitleScene');
+    const preview = previewMerchant(window.location.search);
+    if (preview) this.scene.start('StageTransitionScene', { preview });
+    else this.scene.start('TitleScene');
   }
 }

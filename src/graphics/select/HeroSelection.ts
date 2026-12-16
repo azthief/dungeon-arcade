@@ -181,7 +181,8 @@ export class HeroSelection {
     this.stage = index;
     const id = destinations[index];
     const [number, name] = labelFor(id);
-    const backdrop = getAssetManifest().backgrounds?.[id === 'shop' ? 'stage2a' : id];
+    const backdrop =
+      id === 'shop' ? { enabled: true, path: 'assets/merchants/stage1.webp' } : getAssetManifest().backgrounds?.[id];
     const thumb = this.find('[data-cmd=destinations]');
     thumb.style.backgroundImage = backdrop?.enabled ? 'url("' + resolvePublicAssetUrl(backdrop.path) + '")' : '';
     this.find('.destination b').textContent = number;

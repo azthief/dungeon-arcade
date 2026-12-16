@@ -134,6 +134,11 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
   },
 };
 
+export function previewMerchant(search: string): MerchantStage | undefined {
+  const shop = new URLSearchParams(search).get('shop');
+  return MERCHANT_STAGES.find(stage => stage === 'stage' + shop);
+}
+
 export function merchantStage(id?: StageId): MerchantStage {
   return id && id !== 'stage5' ? id : 'stage1';
 }

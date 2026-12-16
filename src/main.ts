@@ -13,6 +13,7 @@ import { SecretRoomScene } from './scenes/SecretRoomScene';
 import { StageTransitionScene } from './scenes/StageTransitionScene';
 import { ResultScene } from './scenes/ResultScene';
 import { EndingScene } from './scenes/EndingScene';
+import { previewMerchant } from './data/merchant';
 import { STAGE1_CONFIG } from './data/stage1';
 import { soundEngine } from './audio/SoundEngine';
 import { playOpeningCinematic, registerIntroReplayHandler } from './intro/introController';
@@ -102,7 +103,8 @@ registerIntroReplayHandler(() => {
 });
 
 // The movie and its Three.js fallback share the same completion callback.
-const shouldSkipIntro = new URLSearchParams(window.location.search).get('skipIntro') === '1';
+const params = new URLSearchParams(window.location.search);
+const shouldSkipIntro = params.get('skipIntro') === '1' || !!previewMerchant(window.location.search);
 if (shouldSkipIntro) {
   bootPhaserGame();
 } else {
