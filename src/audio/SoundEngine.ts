@@ -815,10 +815,13 @@ class SoundEngine {
     this.voices?.preload(classId);
   }
 
-  public playHeroVoiceShout(classId: ClassId, cue: VoiceCue, local: boolean): void {
-    if (this.muted) return;
-    this.unlock();
-    void this.voices?.play(classId, cue, local);
+  /** Returns the preloaded clip length so the subtitle can follow the spoken line. */
+  public playHeroVoiceShout(classId: ClassId, cue: VoiceCue, local: boolean): number {
+    if (!this.muted) {
+      this.unlock();
+      void this.voices?.play(classId, cue, local);
+    }
+    return this.voices?.durationMs(classId, cue) ?? 0;
   }
 
   public stopVoice(): void {

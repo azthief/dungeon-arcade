@@ -125,6 +125,7 @@ export interface AssetManifestData {
   audio?: AudioManifestSection;
   videos?: {
     opening?: VideoAssetEntry;
+    endings?: Partial<Record<ClassId, VideoAssetEntry>>;
   };
 }
 

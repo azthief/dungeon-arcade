@@ -1955,7 +1955,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   private playHeroLine(slot: number, classId: ClassId, cue: VoiceCue): void {
     const local = coopManager.isSolo() || slot === coopManager.mySlot;
-    soundEngine.playHeroVoiceShout(classId, cue, local);
+    const voiceMs = soundEngine.playHeroVoiceShout(classId, cue, local);
     const player = this.partyMembers.find(member => member.slot === slot)?.player;
     const position = () => this.guestRenderer ? this.guestRenderer.getPlayerVisualPos(slot) : player;
     const previous = this.voiceBubbles.get(slot);
@@ -1980,7 +1980,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     };
     follow();
     this.tweens.add({
-      targets: bubble, alpha: 0, duration: Phaser.Math.Clamp(line.length * 145, 1000, 1650),
+      targets: bubble, alpha: 0,
+      duration: Math.max(voiceMs + 180, Phaser.Math.Clamp(line.length * 145, 1000, 1650)),
       ease: 'Quint.easeIn', onUpdate: follow,
       onComplete: () => {
         this.voiceBubbles.delete(slot);

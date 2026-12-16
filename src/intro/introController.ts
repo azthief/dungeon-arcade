@@ -1,12 +1,14 @@
 import { OpeningCinematic } from './OpeningCinematic';
-import { loadAssetManifest, resolvePublicAssetUrl, VideoAssetEntry } from '../assets/AssetManifest';
+import type { ClassId } from '../types/game';
+import { getAssetManifest, loadAssetManifest, resolvePublicAssetUrl, type VideoAssetEntry } from '../assets/AssetManifest';
 import { soundEngine } from '../audio/SoundEngine';
 
-interface DisposableIntro {
-  dispose: () => void;
+export interface CinematicPlayer {
+  start(): void;
+  dispose(): void;
 }
 
-let activeIntro: DisposableIntro | null = null;
+let activeIntro: CinematicPlayer | null = null;
 let replayHandler: (() => void) | null = null;
 let introSessionSeq = 0;
 let introPending = false;
@@ -31,7 +33,25 @@ export function isIntroPlaying(): boolean {
   return introPending || activeIntro !== null;
 }
 
-class VideoOpeningPlayer implements DisposableIntro {
+function isEnabled(config?: VideoAssetEntry): config is VideoAssetEntry {
+  return !!(config?.enabled && (config.path?.trim() || config.fallbackPath?.trim()));
+}
+
+// BootScene has already loaded the manifest. Keep ending playback local to
+// its scene so a host transition can cancel it without firing completion.
+export function createEndingCinematic(classId: ClassId, onResult: () => void): CinematicPlayer | undefined {
+  const config = getAssetManifest().videos?.endings?.[classId];
+  if (!isEnabled(config)) return undefined;
+  return new VideoPlayer({
+    mountTarget: document.getElementById('game-shell') ?? document.body,
+    label: '엔딩',
+    config,
+    onComplete: onResult,
+    onFallback: onResult,
+  });
+}
+
+class VideoPlayer implements CinematicPlayer {
   private rootEl?: HTMLDivElement;
   private stageEl?: HTMLElement;
   private videoEl?: HTMLVideoElement;
@@ -55,6 +75,7 @@ class VideoOpeningPlayer implements DisposableIntro {
   constructor(
     private readonly options: {
       mountTarget: HTMLElement;
+      label: '오프닝' | '엔딩';
       config: VideoAssetEntry;
       onComplete: (skipped: boolean) => void;
       onFallback: () => void;
@@ -63,13 +84,21 @@ class VideoOpeningPlayer implements DisposableIntro {
 
   public start(): void {
     if (this.disposed) return;
-    const { mountTarget, config } = this.options;
+    try {
+      this.mountVideo();
+    } catch {
+      this.triggerFallback();
+    }
+  }
+
+  private mountVideo(): void {
+    const { mountTarget, config, label } = this.options;
     const root = document.createElement('div');
     root.id = 'intro-cinematic-layer';
     root.innerHTML = `
-      <div class="intro-stage intro-film" role="region" aria-label="붉은 일식의 성채 오프닝">
+      <div class="intro-stage intro-film" role="region" aria-label="붉은 일식의 성채 ${label}">
         <video class="intro-video-player" playsinline preload="auto"></video>
-        <div class="intro-film-buffer" role="status">오프닝 불러오는 중</div>
+        <div class="intro-film-buffer" role="status">${label} 불러오는 중</div>
         <div class="intro-film-controls">
           <button type="button" class="intro-audio-btn" aria-keyshortcuts="M">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -174,7 +203,7 @@ class VideoOpeningPlayer implements DisposableIntro {
 
     this.lastInput = this.lastProgress = performance.now();
     video.load();
-    // On a title replay, request play within the original user gesture.
+    // On replay, request play within the original user gesture.
     this.tryPlayVideo();
     this.tick();
   }
@@ -386,9 +415,10 @@ export function playOpeningCinematic(onComplete: (skipped: boolean) => void): vo
       if (sessionId !== introSessionSeq) return;
       introPending = false;
       const videoCfg = manifest?.videos?.opening;
-      if (videoCfg?.enabled && (videoCfg.path?.trim() || videoCfg.fallbackPath?.trim())) {
-        const videoPlayer = new VideoOpeningPlayer({
+      if (isEnabled(videoCfg)) {
+        const videoPlayer = new VideoPlayer({
           mountTarget,
+          label: '오프닝',
           config: videoCfg,
           onComplete: (skipped) => {
             if (activeIntro === videoPlayer) {

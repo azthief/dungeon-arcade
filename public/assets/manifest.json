@@ -712,6 +712,12 @@
       "enabled": true,
       "path": "assets/videos/opening.mp4",
       "volume": 0.85
+    },
+    "endings": {
+      "paladin": { "enabled": true, "path": "assets/videos/endings/paladin.mp4", "volume": 0.85 },
+      "mercenary": { "enabled": true, "path": "assets/videos/endings/mercenary.mp4", "volume": 0.85 },
+      "witchhunter": { "enabled": true, "path": "assets/videos/endings/witchhunter.mp4", "volume": 0.85 },
+      "cleric": { "enabled": true, "path": "assets/videos/endings/cleric.mp4", "volume": 0.85 }
     }
   }
 }

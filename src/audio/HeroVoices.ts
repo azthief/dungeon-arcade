@@ -1,46 +1,12 @@
 import { resolvePublicAssetUrl } from '../assets/AssetManifest';
 import type { ClassId } from '../types/game';
+import { heroLines, type VoiceCue } from '../data/heroLines';
 
-export type VoiceCue = 'special' | 'specialAlt' | 'mega' | 'magic' | 'stun' | 'launch';
-
-export const heroLines: Record<ClassId, Record<VoiceCue, string>> = {
-  paladin: {
-    special: '불꽃이여, 타올라라!',
-    specialAlt: '빛으로 심판하겠다!',
-    mega: '모두 물러서라!',
-    magic: '심판을 받아라!',
-    stun: '무릎 꿇어라!',
-    launch: '하늘로!',
-  },
-  mercenary: {
-    special: '전부 쓸어버린다!',
-    specialAlt: '다 덤벼!',
-    mega: '한 놈도 남김없이!',
-    magic: '땅이여, 갈라져라!',
-    stun: '이거나 받아!',
-    launch: '날려 주마!',
-  },
-  witchhunter: {
-    special: '번개여, 꿰뚫어라!',
-    specialAlt: '도망쳐 봐!',
-    mega: '이걸로 끝이야!',
-    magic: '천둥의 심판!',
-    stun: '거기 멈춰!',
-    launch: '떠올라!',
-  },
-  cleric: {
-    special: '빛이여, 우릴 지켜줘!',
-    specialAlt: '이곳을 정화하소서!',
-    mega: '어둠아, 물러가라!',
-    magic: '모두에게 축복을!',
-    stun: '잠시 쉬세요!',
-    launch: '빛을 향해!',
-  },
-};
+export { heroLines, type VoiceCue };
 
 // All clips share the game's audio clock. A new skill never queues behind old dialogue.
 export class HeroVoices {
-  private clips = new Map<string, Promise<AudioBuffer | null>>();
+  private clips = new Map<string, AudioBuffer | Promise<AudioBuffer | null>>();
   private active?: { source: AudioBufferSourceNode; gain: GainNode; local: boolean };
   private generation = 0;
 
@@ -51,7 +17,7 @@ export class HeroVoices {
     private readonly effects: GainNode,
   ) {}
 
-  private load(classId: ClassId, cue: VoiceCue): Promise<AudioBuffer | null> {
+  private async load(classId: ClassId, cue: VoiceCue): Promise<AudioBuffer | null> {
     const key = `${classId}/${cue}`;
     let clip = this.clips.get(key);
     if (!clip) {
@@ -61,6 +27,10 @@ export class HeroVoices {
           return response.arrayBuffer();
         })
         .then(bytes => this.ctx.decodeAudioData(bytes))
+        .then(buffer => {
+          this.clips.set(key, buffer);
+          return buffer;
+        })
         .catch(() => {
           // The subtitle and skill sound still play. Allow a retry on the next cast.
           this.clips.delete(key);
@@ -69,6 +39,11 @@ export class HeroVoices {
       this.clips.set(key, clip);
     }
     return clip;
+  }
+
+  public durationMs(classId: ClassId, cue: VoiceCue): number {
+    const clip = this.clips.get(`${classId}/${cue}`);
+    return clip && 'duration' in clip ? Math.round(clip.duration * 1000) : 0;
   }
 
   public preload(classId: ClassId): void {

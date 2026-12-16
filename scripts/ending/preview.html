@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>네 영웅의 후일담 · 붉은 일식의 성채</title>
+    <link rel="stylesheet" href="./preview.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <svg viewBox="-27 -27 54 54" width="48" height="48" stroke="currentColor" fill="none" aria-hidden="true">
+          <circle r="18" />
+          <circle r="13" stroke-width=".6" />
+          <circle r="10" fill="#56182f" />
+          <path id="star" d="M0-26 3-14 0-8-3-14ZM0 26 3 14 0 8-3 14Z" fill="#ecd0a0" />
+          <use href="#star" transform="rotate(90)" />
+          <use href="#star" transform="rotate(45) scale(.88)" />
+          <use href="#star" transform="rotate(-45) scale(.88)" />
+        </svg>
+        <div>
+          <h1>붉은 일식의 성채</h1>
+          <small lang="en">Citadel of the Blood Eclipse</small>
+        </div>
+        <nav>
+          <button id="opening"><i></i>오프닝</button>
+          <a href="/?skipIntro=1">게임으로 <span>→</span></a>
+        </nav>
+      </header>
+      <section class="cinema" aria-label="영상 감상">
+        <div class="stage">
+          <video playsinline controls hidden></video>
+          <button class="cover">
+            <small lang="en"></small>
+            <strong></strong>
+            <span class="detail"></span>
+            <span class="play"><i></i></span>
+          </button>
+        </div>
+        <div class="library">
+          <h2>영웅들의 후일담</h2>
+        </div>
+      </section>
+      <section class="voice">
+        <div class="heading">
+          <h2>아즈라엘의 목소리</h2>
+          <button id="prayer"><i></i> 엔딩 기도</button>
+        </div>
+        <div class="clips"></div>
+        <p role="status"></p>
+      </section>
+    </main>
+    <script type="module">
+      import { stories } from './stories.js';
+      import { heroLines } from '../../src/data/heroLines.ts';
+      const $ = (selector) => document.querySelector(selector);
+      const video = $('video'),
+        cover = $('.cover'),
+        status = $('[role=status]'),
+        audio = new Audio();
+      const buttons = new Map();
+      let current, activeVoice;
+
+      // The gallery is independent of Phaser, game progress and the sound settings.
+      const relay = new URLSearchParams(location.search).get('relay');
+      if (relay) $('nav a').href += '&relay=' + encodeURIComponent(relay);
+      function showCover(id) {
+        current = id;
+        const opening = id === 'opening';
+        const story = stories[id];
+        cover.style.backgroundImage =
+          'url(' + (opening ? '../opening/art/party.webp' : 'art/' + id + 'c.webp') + ')';
+        $('.cover small').textContent = opening
+          ? 'Prologue'
+          : 'Epilogue  ' + ['I', 'II', 'III', 'IV'][Object.keys(stories).indexOf(id)];
+        $('.cover strong').textContent = opening ? '붉은 일식의 성채' : story.title;
+        $('.detail').textContent = opening ? '오프닝   ·   00:32' : story.name + '   ·   00:24';
+        for (const [key, b] of buttons) b.setAttribute('aria-current', String(key === id));
+        cover.hidden = false;
+        video.hidden = true;
+        video.title = cover.querySelector('strong').textContent;
+      }
+      function stopVoice() {
+        audio.pause();
+        activeVoice?.setAttribute('aria-pressed', 'false');
+        activeVoice = null;
+      }
+      function playFilm(id) {
+        stopVoice();
+        status.textContent = '';
+        showCover(id);
+        video.src = '/assets/videos/' + (id === 'opening' ? 'opening' : 'endings/' + id) + '.mp4';
+        video.hidden = false;
+        cover.hidden = true;
+        video.play().catch((e) => {
+          if (e.name === 'AbortError') return;
+          showCover(current);
+          status.textContent = '영상을 재생할 수 없습니다.';
+        });
+      }
+      video.onplay = stopVoice;
+      video.onended = () => showCover(current);
+      cover.onclick = () => playFilm(current);
+      $('#opening').onclick = () => playFilm('opening');
+      for (const [id, story] of Object.entries(stories)) {
+        const b = document.createElement('button');
+        b.innerHTML = '<span class="still"></span><span><small></small><strong></strong></span><i></i>';
+        b.querySelector('.still').style.backgroundImage = 'url(art/' + id + 'a.webp)';
+        b.querySelector('strong').textContent = story.title;
+        b.querySelector('small').textContent = story.name;
+        b.onclick = () => playFilm(id);
+        buttons.set(id, b);
+        $('.library').appendChild(b);
+      }
+      showCover('cleric');
+      function listen(button, path) {
+        button.setAttribute('aria-pressed', 'false');
+        button.onclick = () => {
+          const stop = button === activeVoice;
+          stopVoice();
+          if (stop) return;
+          video.pause();
+          status.textContent = '';
+          activeVoice = button;
+          button.setAttribute('aria-pressed', 'true');
+          audio.src = path;
+          audio.play().catch((e) => {
+            if (e.name === 'AbortError') return;
+            stopVoice();
+            status.textContent = '음성을 재생할 수 없습니다.';
+          });
+        };
+      }
+      audio.onended = stopVoice;
+      listen($('#prayer'), 'art/prayer.wav');
+      const labels = {
+        special: '특수기 Ⅰ',
+        specialAlt: '특수기 Ⅱ',
+        mega: '메가 크래시',
+        magic: '마법',
+        stun: '스턴 스트라이크',
+        launch: '라이징 런처',
+      };
+      for (const [key, text] of Object.entries(heroLines.cleric)) {
+        const button = document.createElement('button');
+        button.innerHTML = '<i></i><span><small></small></span>';
+        button.querySelector('small').textContent = labels[key];
+        button.querySelector('span').append(text);
+        listen(button, '/assets/audio/voices/cleric/' + key + '.mp3');
+        $('.clips').appendChild(button);
+      }
+    </script>
+  </body>
+</html>

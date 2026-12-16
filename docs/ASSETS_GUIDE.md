@@ -1,6 +1,6 @@
 # 《붉은 일식의 성채》 외부 에셋 교체 가이드 (ASSETS GUIDE)
 
-이 문서는 **코드 수정 없이** `public/assets/` 폴더의 파일 교체와 `public/assets/manifest.json` 설정만으로 게임의 배경, 아이콘, 초상화, 캐릭터 스프라이트 시트, BGM/SFX 사운드, 오프닝 동영상을 업그레이드하는 방법을 안내합니다.
+이 문서는 **코드 수정 없이** `public/assets/` 폴더의 파일 교체와 `public/assets/manifest.json` 설정만으로 게임의 배경, 아이콘, 초상화, 캐릭터 스프라이트 시트, BGM/SFX 사운드, 오프닝과 엔딩 영상을 업그레이드하는 방법을 안내합니다.
 
 ---
 
@@ -45,7 +45,9 @@ public/assets/
 │   │   └── README.txt
 │   └── sfx/                      # 전투/UI 효과음 (.ogg / .mp3)
 │       └── README.txt
-└── videos/                       # 오프닝 동영상 (opening.mp4)
+└── videos/
+    ├── opening.mp4
+    ├── endings/                  # paladin, mercenary, witchhunter, cleric 직업별 MP4
     └── README.txt
 ```
 
@@ -67,7 +69,8 @@ public/assets/
     "sfx": { ... }
   },
   "videos": {
-    "opening": { ... }
+    "opening": { ... },
+    "endings": { ... }
   }
 }
 ```
@@ -319,6 +322,23 @@ public/assets/
   }
 }
 ```
+
+---
+
+### 4-7. 직업별 엔딩 영상 (`videos.endings`)
+
+직업 ID별로 오프닝과 같은 형식의 설정을 사용합니다. 5스테이지를 클리어한 시점에 본인의 영상 한 편만 불러옵니다. 영상이 비활성 상태이거나 재생에 실패하면 후일담과 전투 기록으로 넘어갑니다. 영상을 끝까지 보거나 건너뛴 후 `O`를 누르면 다시 볼 수 있습니다.
+
+```json
+"endings": {
+  "paladin": { "enabled": true, "path": "assets/videos/endings/paladin.mp4", "volume": 0.85 },
+  "mercenary": { "enabled": true, "path": "assets/videos/endings/mercenary.mp4", "volume": 0.85 },
+  "witchhunter": { "enabled": true, "path": "assets/videos/endings/witchhunter.mp4", "volume": 0.85 },
+  "cleric": { "enabled": true, "path": "assets/videos/endings/cleric.mp4", "volume": 0.85 }
+}
+```
+
+전투 대사의 MP3는 `public/assets/audio/voices/<직업 ID>/`에서 교체합니다. 영상에는 음악과 음성이 합쳐져 있으므로 대사 변경 시 [오프닝](../scripts/opening/README.md)과 [엔딩](../scripts/ending/README.md)의 해당 음향도 다시 만들어야 합니다.
 
 ---
 
