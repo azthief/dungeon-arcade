@@ -92,7 +92,7 @@ export class ArcadeHud {
   }
 }
 
-export function showAward(scene: Phaser.Scene, result: Award): void {
+export function showAward(scene: Phaser.Scene, result: Award) {
   const medal = scene.add
     .container(scene.scale.width / 2, 166)
     .setScrollFactor(0)
@@ -107,7 +107,10 @@ export function showAward(scene: Phaser.Scene, result: Award): void {
   const label = (x: number, y: number, msg: string, size: number, fill: string) =>
     scene.add.text(x, y, msg, { ...style, fontSize: size + 'px', color: fill }).setOrigin(0.5);
   const grade = label(-117, 0, result.rank, 26, color).setFontFamily('Georgia, serif').setFontStyle('bold italic');
-  const title = label(19, -10, '전투 완료    +' + result.score + ' PT    +' + result.gold + ' G', 14, '#ffdf98');
+  const reward = result.routeGold
+    ? '돌파 성공    +' + result.gold + ' G  (추가 ' + result.routeGold + ' G 포함)'
+    : '전투 완료    +' + result.score + ' PT    +' + result.gold + ' G';
+  const title = label(19, -10, reward, 14, '#ffdf98');
   medal.add([g, grade, title]);
   const values = [result.unhurt, result.chain, result.technique];
   ['무피격', '6연타', '묘기'].forEach((part, i) =>
@@ -123,4 +126,5 @@ export function showAward(scene: Phaser.Scene, result: Award): void {
     duration: 280,
     onComplete: () => medal.destroy(),
   });
+  return medal;
 }

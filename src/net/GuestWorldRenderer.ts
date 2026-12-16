@@ -1,7 +1,7 @@
 import { showCast } from '../graphics/fx/SpellEffects';
 import { showLightning } from '../graphics/fx/Lightning';
 import { drawStrikeWarning } from '../graphics/fx/Strike';
-import { showAward } from '../graphics/ArcadeHud';
+import type { Award } from '../systems/ArcadeCombat';
 import { spinBody } from '../systems/ArcadeCombat';
 import { usesBossSprite } from '../graphics/boss/Pose';
 import { BossArtwork } from '../graphics/boss/BossArtwork';
@@ -181,6 +181,7 @@ export interface GuestEventReplayHooks {
     color: number,
     scale?: number
   ) => void;
+  onAward: (result: Award) => void;
   onBanner: (text: string, color: string, dur: number) => void;
   onGoldFly?: (x: number, y: number, amount: number, slot: number) => void;
 }
@@ -1172,7 +1173,7 @@ export class GuestWorldRenderer {
         this.hooks.onEclipse(ev);
         break;
       case 'award':
-        showAward(this.scene, ev.result);
+        this.hooks.onAward(ev.result);
         break;
       case 'impact':
         showImpact(this.scene, ev.hit);

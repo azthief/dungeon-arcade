@@ -277,6 +277,8 @@ export interface WorldSnapshot {
   elapsedSeconds: number;
   waveActive: boolean;
   currentWaveIdx: number;
+  route?: import('../systems/StageRoute').RouteState;
+  gate?: import('../systems/StageRoute').PassageProgress;
   merit?: import('../systems/ArcadeCombat').Merit;
   comboMs: number;
   arenaMinX: number;

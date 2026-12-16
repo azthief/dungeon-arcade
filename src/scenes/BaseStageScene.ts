@@ -1,3 +1,7 @@
+import { PassageArt } from '../graphics/PassageArt';
+import { preloadRoutes, RouteScenery } from '../graphics/RouteScenery';
+import { crossesWave, GateHold, junctions, placeExits, routeOptions, routeWave, type Exit, type Passage, type RouteState } from '../systems/StageRoute';
+import { MAX_ECLIPSE } from '../systems/EclipseGauge';
 import { bladeLight, type Cast, electricBurst, pillar, shockwave, showCast, spinFire } from '../graphics/fx/SpellEffects';
 import { type Lightning, showLightning } from '../graphics/fx/Lightning';
 import { drawStrikeWarning, strikes } from '../graphics/fx/Strike';
@@ -5,7 +9,7 @@ import { BossMeter, bossCaption } from '../graphics/BossMeter';
 import { battleGuide } from '../graphics/BattleGuide';
 import { ArcadeHud, showAward } from '../graphics/ArcadeHud';
 import { mountStageScenery } from '../graphics/StageScenery';
-import { grabTarget, spinBody, ThrowArc, WaveMerit } from '../systems/ArcadeCombat';
+import { type Award, grabTarget, spinBody, ThrowArc, WaveMerit } from '../systems/ArcadeCombat';
 import Phaser from 'phaser';
 import { chooseFormation, WaveDirector } from '../systems/WaveDirector';
 import { drawSpawnWarnings, entranceColor } from '../graphics/SpawnWarnings';
@@ -202,6 +206,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected stageHudLabel!: Phaser.GameObjects.Text;
 
   // Wave & Camera progression
+  private route?: RouteState;
+  private gateHold?: GateHold;
+  private exits: Exit[] = [];
+  private passageArt?: PassageArt;
+  private scenery?: RouteScenery;
+  private goLabel!: Phaser.GameObjects.Text;
   private waveDirector?: WaveDirector;
   private spawnWarnings!: Phaser.GameObjects.Graphics;
   protected currentWaveIdx = 0;
@@ -257,6 +267,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected armedItemText!: Phaser.GameObjects.Text;
   protected goBanner!: Phaser.GameObjects.Container;
   private bannerFade?: Phaser.Time.TimerEvent;
+  private waveMedal?: Phaser.GameObjects.Container;
   protected waveBannerText!: Phaser.GameObjects.Text;
   protected bossHudContainer!: Phaser.GameObjects.Container;
   protected bossMeter!: BossMeter;
@@ -293,6 +304,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const { id, bossType } = this.stageDef;
     preloadBossArt(this, MID_BOSS_BY_STAGE[id].archetype);
     if (!this.isSecretRoomScene && this.scene.key !== 'ArenaScene') {
+      preloadRoutes(this, id);
       const forms = { malakor: null, ossian: 'ossian', carmilla: 'arachne', ignis: 'ignis', vesper: 'vesper', ashvael: 'archdemon' } as const;
       const form = forms[bossType];
       if (form) preloadBossArt(this, form);
@@ -340,6 +352,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.secretRoomEntering = false;
     this.waveDirector = undefined;
     this.spawnWarnings = this.add.graphics().setDepth(307);
+    this.route = undefined;
+    this.exits = [];
+    this.passageArt = undefined;
+    this.scenery = undefined;
+    this.gateHold = undefined;
     this.currentWaveIdx = 0;
     this.waveActive = false;
     this.pendingSpawns = 0;
@@ -540,6 +557,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.spawnWeaponSlashVfxLocal(x, gy, z, facing, wid, style, cid),
         onEnemySlashVfx: (x, gy, z, facing, style, color, scale) =>
           this.spawnEnemySlashVfxLocal(x, gy, z, facing, style, color, scale),
+        onAward: result => this.showWaveMedal(result),
         onBanner: (txt, col, dur) => this.showBannerLocal(txt, col, dur),
         onGoldFly: (x, y, amount, slot) =>
           this.spawnFlyingGoldToHud(x, y, amount, slot === -1 || slot === coopManager.mySlot),
@@ -1027,6 +1045,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (this.farArches) this.farArches.tilePositionX = scrollX * 0.22;
     if (this.midCathedral) this.midCathedral.tilePositionX = scrollX * 0.55;
     if (this.floorTile) this.floorTile.tilePositionX = scrollX;
+    this.scenery?.update(scrollX, this.stageDef.worldWidth, this.stageElapsedSec, this.waveActive);
   }
 
   protected buildStageEntities(): void {
@@ -1654,7 +1673,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     // Arcade GO -> Banner
     const goBg = this.add.graphics();
     drawHudPlate(goBg, -48, -16, 96, 32);
-    const goTxt = this.add
+    this.goLabel = this.add
       .text(0, 0, '전진   ➜', {
         fontFamily: UI_FONT, resolution: 2, fontSize: '17px',
         fontStyle: 'bold',
@@ -1663,10 +1682,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
         strokeThickness: 4,
       })
       .setOrigin(0.5);
-    this.goBanner = this.add.container(width - 84, 168, [goBg, goTxt]).setScrollFactor(0).setDepth(6010).setVisible(false);
+    this.goBanner = this.add.container(width - 84, 168, [goBg, this.goLabel]).setScrollFactor(0).setDepth(6010).setVisible(false);
     this.tweens.add({
       targets: this.goBanner,
-      x: width - 72,
       alpha: 0.72,
       duration: 620,
       yoyo: true,
@@ -1697,6 +1715,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected showBannerLocal(text: string, color = '#ffe29c', durationMs = 2000): void {
+    if (this.waveMedal?.active) this.waveMedal.setVisible(false);
     this.waveBannerText.setText(text).setColor(color).setVisible(true).setAlpha(1);
     this.waveBannerText.setScale(Math.min(1, (this.scale.width - 48) / this.waveBannerText.width));
     this.tweens.killTweensOf(this.waveBannerText);
@@ -4720,6 +4739,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.dynamicEvents?.setWaveEvent(wave.gimmickEvent ?? null, wave.lockMinX, wave.lockMaxX, this.createGimmickCallbacks());
 
     if (wave.isBoss) {
+      if (this.route) this.setRoute();
       this.waveDirector = undefined;
       this.spawnWarnings.clear();
       soundEngine.playBgm(def.bossBgm);
@@ -4836,8 +4856,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected createWaveDirector(wave: WaveDefinition, previous?: WaveDirector['formation']): WaveDirector {
     const thief = !this.isSecretRoomScene && !this.shadowThiefSpawnedThisStage && Math.random() < 0.38;
     this.shadowThiefSpawnedThisStage ||= thief;
-    const formation = chooseFormation(this.stageDef.id, wave, previous);
-    return new WaveDirector(wave, formation, Math.random() < 0.5, thief);
+    const planned = this.route?.next === this.currentWaveIdx ? this.passage?.formation : undefined;
+    const formation = planned ?? chooseFormation(this.stageDef.id, wave, previous);
+    return new WaveDirector(wave, formation, Math.random() < 0.5, thief, this.backwards);
   }
 
   private advanceSpawns(dtMs: number): void {
@@ -4955,8 +4976,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   private rewardWave(): void {
-    const result = this.merit.claim();
-    if (!result) return;
+    const award = this.merit.claim();
+    if (!award) return;
+    const bonus = this.route?.next === this.currentWaveIdx ? this.passage?.challenge?.gold : undefined;
+    const result = bonus ? { ...award, gold: award.gold + bonus, routeGold: bonus } : award;
     this.gold += result.gold;
     this.score += result.score;
     for (const m of this.partyMembers) {
@@ -4968,18 +4991,128 @@ export abstract class BaseStageScene extends Phaser.Scene {
         m.gold += result.gold;
       }
     }
-    this.waveBannerText.setVisible(false);
-    showAward(this, result);
+    this.showWaveMedal(result);
     this.queueNetEvent({ t: 'award', result });
+  }
+
+  private showWaveMedal(result: Award): void {
+    this.waveBannerText.setVisible(false);
+    if (this.waveMedal?.active) this.waveMedal.setVisible(false);
+    this.waveMedal = showAward(this, result);
+  }
+
+  private get passage(): Passage | undefined {
+    return this.route && junctions[this.stageDef.id][this.route.next]?.[this.route.choice];
+  }
+
+  private get backwards(): boolean {
+    return !!this.passage?.reverse;
+  }
+
+  private showExits(options: Passage[]): void {
+    this.exits = placeExits(options, this.arenaMinX);
+    this.passageArt = new PassageArt(this, this.exits, coopManager.isCoop());
+    soundEngine.playGoChime();
+  }
+
+  private setRoute(route?: RouteState): void {
+    this.route = route;
+    this.scenery?.destroy();
+    const vista = this.passage?.vista;
+    this.scenery = vista ? new RouteScenery(this, vista, this.floorTile) : undefined;
+    this.passageArt?.destroy();
+    this.passageArt = undefined;
+    this.gateHold = undefined;
+    this.exits = [];
+    this.goLabel.setText(this.backwards ? '⬅   전진' : '전진   ➜');
+    this.goBanner.x = this.backwards ? 80 : this.scale.width - 80;
+    this.cameras.main.fadeIn(380, 10, 5, 15);
+  }
+
+  private enterPassage(choice: number): void {
+    const selected = this.exits[choice];
+    const boss = this.stageDef.waves[this.currentWaveIdx].isBoss;
+    this.setRoute(boss ? undefined : { next: this.currentWaveIdx, choice });
+    const room = routeWave(this.stageDef, this.currentWaveIdx, this.route);
+    const lift = selected.arrival === 'lift';
+    const facing = this.backwards ? -1 : 1;
+    this.arenaMinX = room.lockMinX;
+    this.arenaMaxX = room.lockMaxX;
+    this.cameras.main.scrollX = room.lockMinX;
+    for (const { player, slot } of this.partyMembers) {
+      const inset = (lift ? 390 : 100) + slot * 48;
+      player.arriveAtPassage(
+        this.backwards ? room.lockMaxX - inset : room.lockMinX + inset,
+        [400, 448, 354, 415][slot],
+        facing
+      );
+      if (!player.alive) continue;
+      if (selected.boon === 'heal') player.heal(Math.round(player.maxHp * 0.15));
+      if (selected.boon === 'eclipse') player.eclipse.restore(MAX_ECLIPSE, player.eclipse.activeMs);
+    }
+    // Nothing fired in the previous room should follow the party inside.
+    for (const shot of this.projectiles) shot.destroy();
+    this.projectiles = [];
+    if (lift) {
+      this.startWave(room);
+    } else {
+      this.showBanner(selected.name + '   ◆   ' + selected.hint, '#ffdf9c', 1450);
+      this.showGoBanner(true);
+    }
+  }
+
+  private updatePassage(dtMs: number, input: InputSnapshot): void {
+    if (!this.gateHold || this.stageEnded || this.secretRoomEntering) return;
+    const travellers = this.partyMembers.flatMap(({ player, slot, remoteInput, ringOpen }) => {
+      const local = player === this.player;
+      if (!player.alive || ringOpen || (local && this.helpOpen) || player.z > 0 ||
+          player.isKnockedDown() || player.isSleeping() || player.isSliding()) return [];
+      return [{ slot, x: player.x, y: player.groundY, moveY: (local ? input : remoteInput).moveY }];
+    });
+    const done = this.gateHold.tick(dtMs, this.exits, travellers);
+    this.passageArt?.update(this.gateHold.index, this.gateHold.progress);
+    if (done) this.enterPassage(this.gateHold.index);
+  }
+
+  private leaveEncounter(): void {
+    this.waveActive = false;
+    this.currentWaveIdx++;
+    const options = this.scene.key === 'ArenaScene' || this.isSecretRoomScene
+      ? [] : routeOptions(this.stageDef, this.currentWaveIdx, this.passage);
+    if (options.length) {
+      // Keep both entrances in view while players collect their loot.
+      this.dynamicEvents?.restAtJunction();
+      this.gateHold = new GateHold();
+      this.showExits(options);
+    } else {
+      if (this.route && this.backwards) {
+        this.arenaMinX = this.stageDef.waves[this.route.next].lockMinX;
+      } else {
+        this.arenaMinX = Math.max(0, this.cameras.main.scrollX);
+        this.arenaMaxX = this.stageDef.worldWidth;
+      }
+      this.showGoBanner(true);
+    }
+    this.dynamicEvents?.setWaveEvent(null, this.arenaMinX, this.arenaMaxX, this.createGimmickCallbacks());
+  }
+
+  private syncPassage(snap: WorldSnapshot): void {
+    if (snap.route?.next !== this.route?.next || snap.route?.choice !== this.route?.choice) {
+      this.setRoute(snap.route);
+      this.cameras.main.scrollX = snap.cameraScrollX;
+    }
+    if (snap.gate) {
+      if (!this.passageArt) this.showExits(routeOptions(this.stageDef, snap.currentWaveIdx, this.passage));
+      this.passageArt?.update(snap.gate.index, snap.gate.progress);
+    }
   }
 
   protected updateWaves(dtMs: number): void {
     if (this.stageEnded) return;
     const waves = this.stageDef.waves;
     if (!this.waveActive && this.currentWaveIdx < waves.length) {
-      const nextWave = waves[this.currentWaveIdx];
-      const anyCrossed = this.partyMembers.some((m) => m.player.alive && m.player.x >= nextWave.triggerX);
-      if (anyCrossed || this.player.x >= nextWave.triggerX) {
+      const nextWave = routeWave(this.stageDef, this.currentWaveIdx, this.route);
+      if (this.partyMembers.some(m => m.player.alive && crossesWave(nextWave, this.backwards, m.player.x))) {
         this.startWave(nextWave);
       }
     } else if (this.waveActive) {
@@ -4998,12 +5131,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           );
         if (!anyAlive && !anyObjectiveAlive && this.pendingSpawns <= 0) {
           this.rewardWave();
-          this.waveActive = false;
-          this.currentWaveIdx++;
-          this.arenaMinX = Math.max(0, this.cameras.main.scrollX);
-          this.arenaMaxX = this.stageDef.worldWidth;
-          this.dynamicEvents?.setWaveEvent(null, this.arenaMinX, this.arenaMaxX, this.createGimmickCallbacks());
-          this.showGoBanner(true);
+          this.leaveEncounter();
         }
       }
     }
@@ -5167,9 +5295,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
     // Update All Players (Solo: P1; Co-op Host: P1..P4)
     const padX = 28;
     const cam = this.cameras.main;
-    const moveMinX = this.waveActive ? this.arenaMinX + padX : Math.max(padX, cam.scrollX + padX);
-    const moveMaxX = coopManager.isHost() && !this.waveActive
-      ? Math.min(this.arenaMaxX - padX, cam.scrollX + cam.width - padX)
+    const fixed = this.waveActive || !!this.gateHold;
+    const moveMinX = fixed || (this.backwards && !coopManager.isHost())
+      ? this.arenaMinX + padX
+      : Math.max(this.arenaMinX, cam.scrollX) + padX;
+    const moveMaxX = !fixed && (coopManager.isHost() || this.backwards)
+      ? Math.min(this.arenaMaxX, cam.scrollX + cam.width) - padX
       : this.arenaMaxX - padX;
 
     for (const member of this.partyMembers) {
@@ -5249,6 +5380,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const allPlayers = this.partyMembers.map((m) => m.player);
       const gimmickCb = this.createGimmickCallbacks();
       for (const hazard of this.hazards) {
+        if (this.gateHold && hazard.x >= this.arenaMinX && hazard.x <= this.arenaMaxX) hazard.suppress(500);
         hazard.updateParty(
           dtSec,
           allPlayers,
@@ -5280,7 +5412,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       }
 
       this.dynamicEvents?.update(
-        dtSec,
+        this.gateHold ? 0 : dtSec,
         allPlayers,
         this.enemies,
         this.gimmicks,
@@ -5365,7 +5497,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.updatePickups(dtSec);
 
     // Check Wave Triggers / Clears
-    this.updateWaves(dtMs);
+    if (this.gateHold) this.updatePassage(dtMs, input);
+    else this.updateWaves(dtMs);
 
     // Update Camera, Parallax, Torch Uniforms & HUD
     this.updateCameraAndVisuals(realDtSec);
@@ -5670,10 +5803,21 @@ export abstract class BaseStageScene extends Phaser.Scene {
       coopManager.isHost() && alive.length > 0
         ? alive.reduce((sum, m) => sum + m.player.x, 0) / alive.length
         : this.player.x;
+    const fixed = this.waveActive || !!this.gateHold;
+    const reverse = this.backwards;
+    let target = focusX - cam.width * (reverse ? 0.58 : 0.42);
+    // A single scout at the leading edge can pull the camera along even
+    // when three party members stand still on the other side of the room.
+    if (!fixed && coopManager.isHost()) {
+      for (const m of alive) {
+        target = reverse ? Math.min(target, m.player.x - cam.width * 0.22)
+          : Math.max(target, m.player.x - cam.width * 0.78);
+      }
+    }
     const targetScrollX = Phaser.Math.Clamp(
-      focusX - cam.width * 0.42,
-      this.waveActive ? this.arenaMinX : cam.scrollX,
-      Math.max(this.arenaMinX, this.arenaMaxX - cam.width)
+      target,
+      fixed || reverse ? this.arenaMinX : cam.scrollX,
+      !fixed && reverse ? cam.scrollX : Math.max(this.arenaMinX, this.arenaMaxX - cam.width)
     );
     cam.scrollX += (targetScrollX - cam.scrollX) * Math.min(1, realDtSec * 6.5);
 
@@ -5825,6 +5969,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       merit: this.merit.current,
       comboMs: Math.round(this.comboDecayMs),
       currentWaveIdx: this.currentWaveIdx,
+      route: this.route,
+      gate: this.gateHold && { index: this.gateHold.index, progress: this.gateHold.progress },
       arenaMinX: this.arenaMinX,
       arenaMaxX: this.arenaMaxX,
       cameraScrollX: Math.round(this.cameras.main.scrollX),
@@ -6094,6 +6240,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.arenaMinX = snap.arenaMinX;
     this.arenaMaxX = snap.arenaMaxX;
     this.crimsonTarget = snap.crimsonTarget;
+    this.syncPassage(snap);
     this.goBanner?.setVisible(snap.goBannerVisible);
     drawSpawnWarnings(this.spawnWarnings, snap.spawnWarnings ?? []);
 

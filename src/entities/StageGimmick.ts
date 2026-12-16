@@ -448,6 +448,15 @@ export class StageDynamicEventController {
       .setVisible(false);
   }
 
+  // Gusts and the eclipse target positions in the room being left behind.
+  // Start a fresh warning cycle on arrival so a new room is always dodgeable.
+  public restAtJunction(): void {
+    this.windPhase = 'calm';
+    this.windTimerMs = 4600;
+    this.eclipsePhase = 'charging';
+    this.eclipseTimerMs = 11500;
+  }
+
   public setWaveEvent(evt: WaveGimmickEvent | null, arenaMinX: number, arenaMaxX: number, cb: StageGimmickCallbacks): void {
     this.activeWaveEvent = evt;
     this.boulders = [];

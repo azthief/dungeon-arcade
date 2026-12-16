@@ -73,7 +73,7 @@ export function battleGuide(
   row(left, 131, '5', '주무기 교체');
   row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   ← → 선택   J 사용   Esc 닫기');
   if (arena) line(left, 183, '세 무리를 돌파하고 수문장을 쓰러뜨리세요.');
-  else row(left, 183, '↑  /  E', '전투가 끝난 뒤 빛나는 비밀 문으로 입장');
+  else row(left, 183, '갈림길  ↑ ↓', '입구에서 길게 누르기   ·   비밀 문 ↑ 또는 E');
 
   category(right, -175, '일식과 묘기');
   row(right, -144, 'R   ·   1칸', '섬광 돌파   ·   적을 관통하며 짧게 회피');

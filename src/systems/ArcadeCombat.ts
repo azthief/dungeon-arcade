@@ -109,7 +109,7 @@ export interface Merit {
   technique: boolean;
 }
 
-export type Award = ReturnType<typeof gradeWave>;
+export type Award = ReturnType<typeof gradeWave> & { routeGold?: number };
 
 export function gradeWave(merit: Merit) {
   const n = Number(merit.unhurt) + Number(merit.chain) + Number(merit.technique);

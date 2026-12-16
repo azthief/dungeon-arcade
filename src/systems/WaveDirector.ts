@@ -114,10 +114,13 @@ export class WaveDirector {
   private queue: Deployment[];
   public warnings: SpawnWarning[] = [];
 
-  constructor(private readonly wave: WaveDefinition, readonly formation: Formation, flipLanes: boolean, thief: boolean) {
+  constructor(private readonly wave: WaveDefinition, readonly formation: Formation, flipLanes: boolean, thief: boolean, reverse = false) {
     this.queue = makePlan(wave, formation, flipLanes);
     if (thief) {
       this.queue.push({ type: 'shadow_thief', x: wave.lockMaxX - 54, groundY: 408, at: 2200, reserve: false });
+    }
+    if (reverse) {
+      for (const spawn of this.queue) spawn.x = wave.lockMinX + wave.lockMaxX - spawn.x;
     }
   }
 

@@ -221,6 +221,16 @@ export class Player extends Fighter {
     this.playAnim('idle');
   }
 
+  public arriveAtPassage(x: number, y: number, facing: 1 | -1): void {
+    this.x = x;
+    this.groundY = y;
+    this.facing = facing;
+    this.vx = this.vy = this.dashDir = this.slideTimer = this.backhopTimer = 0;
+    this.isBackhopping = false;
+    if (this.alive) this.invulnTimer = Math.max(this.invulnTimer, 900);
+    this.syncVisuals();
+  }
+
   public isSliding(): boolean {
     return this.slideTimer > 0;
   }
