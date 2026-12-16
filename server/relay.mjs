@@ -228,7 +228,7 @@ function sanitizeName(name, slot) {
 }
 
 const VALID_CLASSES = new Set(['paladin', 'mercenary', 'witchhunter', 'cleric']);
-const VALID_STAGES = new Set(['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4']);
+const VALID_STAGES = new Set(['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4', 'stage5']);
 
 function sanitizeClass(classId) {
   return VALID_CLASSES.has(classId) ? classId : 'paladin';
@@ -486,7 +486,7 @@ const server = http.createServer((req, res) => {
         service: 'dungeon-arcade-coop-relay',
         rooms: rooms.size,
         clients: clients.size,
-        port: PORT,
+        port: server.address()?.port ?? PORT,
       })
     );
     return;
@@ -516,7 +516,8 @@ server.on('upgrade', (req, socket) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[coop-relay] WebSocket relay listening on ws://${HOST}:${PORT} (health: http://localhost:${PORT}/health)`);
+  const { port } = server.address();
+  console.log(`[coop-relay] WebSocket relay listening on ws://${HOST}:${port} (health: http://localhost:${port}/health)`);
 });
 
 function shutdown() {

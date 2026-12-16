@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import test from 'node:test';
+import { runnerImport } from 'vite';
+
+const {
+  module: { STAGE_DEFS },
+} = await runnerImport('./src/data/stages.ts');
+
+test(
+  'co-op accepts every campaign stage, including a direct final-stage start',
+  {
+    timeout: 5000,
+    skip: typeof WebSocket === 'undefined' && 'Requires the native Node WebSocket client',
+  },
+  async (t) => {
+    // Port zero gives this test a private listener, separate from any running game.
+    const relay = spawn(process.execPath, ['server/relay.mjs'], {
+      env: { ...process.env, HOST: '127.0.0.1', PORT: '0' },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    t.after(() => relay.kill('SIGTERM'));
+    const [line] = await once(relay.stdout, 'data');
+    const [url] = String(line).match(/ws:\/\/127\.0\.0\.1:\d+/);
+    const socket = new WebSocket(url);
+    t.after(() => socket.close());
+    await once(socket, 'open');
+
+    async function request(type, startStageId) {
+      const reply = once(socket, 'message');
+      socket.send(JSON.stringify({ type, startStageId }));
+      const [event] = await reply;
+      return JSON.parse(event.data);
+    }
+
+    const created = await request('create_room', 'stage5');
+    assert.equal(created.room.startStageId, 'stage5');
+    for (const id of Object.keys(STAGE_DEFS)) {
+      const changed = await request('update_member', id);
+      assert.equal(changed.room.startStageId, id);
+    }
+    await request('update_member', 'stage1');
+    const launched = await request('start_game', 'stage5');
+    assert.equal(launched.type, 'game_start');
+    assert.equal(launched.stageId, 'stage5');
+    assert.equal(launched.room.startStageId, 'stage5');
+  }
+);
