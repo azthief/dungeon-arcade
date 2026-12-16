@@ -64,8 +64,9 @@ export interface BossCallbacks {
   onRequestTrueFinalTransform?: (boss: BossBase) => void;
 }
 
-const stunHeight: Partial<Record<BossPose['kind'], number>> = {
-  archdemon: 245, ignis: 285, mimic: 124, vesper: 138, arachne: 138,
+const markerHeight: Partial<Record<BossPose['kind'], number>> = {
+  archdemon: 245, ignis: 285, mimic: 126, vesper: 210, arachne: 145,
+  minotaur: 181, gargoyle: 173, griffin: 181, chimera: 177, corona: 186, malakor: 180,
 };
 
 export abstract class BossBase extends Fighter {
@@ -126,17 +127,21 @@ export abstract class BossBase extends Fighter {
     return true;
   }
 
+  // Track the visible head rather than the transparent margins for weapons and wings.
+  public getLabelY(): number {
+    const kind = this.getArtPose()?.kind;
+    const height = kind ? markerHeight[kind] ?? 165 : this.getDisplayHeight() + 18;
+    // Keep the number below the HUD for airborne and oversized forms.
+    return Math.max(160, this.groundY - this.z - height);
+  }
+
   protected renderBossStunVisuals(dtSec: number): void {
     if (!this.stunGfx.active) return;
     this.stunGfx.clear();
     if (!this.alive || this.stunTimer <= 0) return;
     this.stunOrbitTime += dtSec;
     const cx = Math.round(this.x);
-    // The sheet includes empty space for large swings, so place the marker
-    // above the actual head, independent of the underlying frame dimensions.
-    const kind = this.getArtPose()?.kind;
-    const height = (kind && stunHeight[kind]) ?? 165;
-    const cy = Math.round(this.groundY - this.z - height);
+    const cy = Math.round(this.getLabelY());
     this.stunGfx.lineStyle(2, 0xffe46b, 0.65);
     this.stunGfx.strokeEllipse(cx, cy, 48, 14);
     for (let i = 0; i < 4; i++) {

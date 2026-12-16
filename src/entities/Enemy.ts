@@ -1082,6 +1082,10 @@ export class Enemy extends Fighter {
     return Math.max(0, this.stateTimer - this.contactThresholdMs());
   }
 
+  public getLabelY(): number {
+    return this.groundY - this.z - this.getDisplayHeight() - 28;
+  }
+
   public syncHpBar(): void {
     if (!this.hpBarBg.active) return;
     const hpRatio = Phaser.Math.Clamp(this.hp / Math.max(1, this.maxHp), 0, 1);
@@ -1090,7 +1094,7 @@ export class Enemy extends Fighter {
     const barX = Math.round(this.x);
     const barLeftX = Math.round(this.x - fillW / 2);
     const yOff = this.isExternalSprite
-      ? Math.round(this.displayHeightPx * 0.84) + 10
+      ? this.displayHeightPx + 12
       : this.enemyType === 'crimson_knight'
         ? 90
         : this.enemyType === 'hellhound'
@@ -1122,7 +1126,7 @@ export class Enemy extends Fighter {
 
     const cx = Math.round(this.x);
     const yOff = this.isExternalSprite
-      ? Math.max(46, Math.round(this.displayHeightPx * 0.8))
+      ? this.displayHeightPx + 26
       : this.enemyType === 'crimson_knight'
         ? 76
         : this.enemyType === 'hellhound'

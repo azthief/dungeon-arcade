@@ -187,10 +187,10 @@ export class BossAshvael extends BossBase {
     soundEngine.playBossSlam();
     soundEngine.playBossRoar();
     if (nextPhase === 2) {
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 148, 'PHASE 2 — 심연의 재림!', '#d89eff');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), 'PHASE 2 — 심연의 재림!', '#d89eff');
       this.callbacks.onPhase2Awaken(this);
     } else {
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 148, 'PHASE 3 — 붉은 일식 개방!', '#ff4268');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), 'PHASE 3 — 붉은 일식 개방!', '#ff4268');
       this.callbacks.onPhase3Awaken?.(this);
     }
   }
@@ -430,7 +430,7 @@ export class BossAshvael extends BossBase {
         if (!this.hitTriggered && this.stateTimer <= 240) {
           this.hitTriggered = true;
           this.callbacks.onCameraShake(180, 0.011);
-          this.callbacks.onSpawnAfterimage?.(
+          if (this.sprite.visible) this.callbacks.onSpawnAfterimage?.(
             this.x,
             this.groundY,
             this.getFlipX(),
@@ -554,7 +554,7 @@ export class BossAshvael extends BossBase {
         if (!this.hitTriggered && this.stateTimer <= 460) {
           this.hitTriggered = true;
           soundEngine.playMagic();
-          this.callbacks.onFloatingText?.(this.x, this.groundY - 142, '심연의 망령 소환!', '#c77dff');
+          this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '심연의 망령 소환!', '#c77dff');
           const count = Math.max(1, 2 - activeMinionCount);
           for (let i = 0; i < count; i++) {
             const sx = Phaser.Math.Clamp(this.x + (i === 0 ? -130 : 130), minX + 64, maxX - 64);
@@ -595,7 +595,7 @@ export class BossAshvael extends BossBase {
         this.afterimageTimer -= dtMs;
         if (this.afterimageTimer <= 0) {
           this.afterimageTimer = 50;
-          this.callbacks.onSpawnAfterimage?.(
+          if (this.sprite.visible) this.callbacks.onSpawnAfterimage?.(
             this.x,
             this.groundY - this.z,
             this.getFlipX(),
@@ -661,7 +661,7 @@ export class BossAshvael extends BossBase {
           this.hitTriggered = true;
           soundEngine.playMegaCrash();
           this.callbacks.onCameraShake(340, 0.016);
-          this.callbacks.onFloatingText?.(this.x, this.groundY - 144, '전방위 일식 충격파!', '#ff4268');
+          this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '전방위 일식 충격파!', '#ff4268');
 
           // Close-range ground shockwave (jumpable!)
           if (Math.abs(player.x - this.x) <= 185 && absY <= 78 && player.z < 52) {

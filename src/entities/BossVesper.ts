@@ -93,7 +93,7 @@ export class BossVesper extends BossBase {
       this.vy = 0;
       soundEngine.playLightning();
       soundEngine.playBossRoar();
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 155, '폭풍 각성! 뇌전 해골룡!', '#9cf4ff');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '폭풍 각성! 뇌전 해골룡!', '#9cf4ff');
       this.callbacks.onPhase2Awaken(this);
     }
 
@@ -400,18 +400,18 @@ export class BossVesper extends BossBase {
       this.state = 'breath_windup';
       this.stateTimer = 760;
       soundEngine.playTrapTelegraph();
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 148, '뇌전 드래곤 브레스!', '#9cf4ff');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '뇌전 드래곤 브레스!', '#9cf4ff');
     } else if (pat === 1) {
       this.swoopDir = this.x > (minX + maxX) * 0.5 ? -1 : 1;
       this.swoopLaneY = Phaser.Math.Clamp(player.groundY, 356, 456);
       this.state = 'swoop_rise';
       this.stateTimer = 860;
       soundEngine.playJump();
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 148, '폭풍 급강하 활공!', '#ffe680');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '폭풍 급강하 활공!', '#ffe680');
     } else if (pat === 2) {
       this.state = 'wing_buffet';
       this.stateTimer = 760;
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 148, '폭풍 날개 돌풍!', '#8ce8ff');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '폭풍 날개 돌풍!', '#8ce8ff');
     } else if (pat === 3) {
       this.state = 'tail_windup';
       this.stateTimer = 640;
@@ -419,7 +419,7 @@ export class BossVesper extends BossBase {
     } else {
       this.state = 'storm_call';
       this.stateTimer = 820;
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 148, '천둥 낙뢰 소환!', '#b89eff');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '천둥 낙뢰 소환!', '#b89eff');
     }
   }
 

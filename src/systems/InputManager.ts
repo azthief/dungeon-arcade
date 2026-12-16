@@ -180,7 +180,7 @@ export class InputManager {
       }
       // Phaser clears JustDown on key-up, which can precede the next frame.
       // Latch the chord on its first down event, before either key is released.
-      for (const name of ['J', 'Z', 'L', 'C', 'K', 'X', 'SPACE', 'U', 'V', 'I', 'F']) {
+      for (const name of ['J', 'Z', 'L', 'C', 'K', 'X', 'SPACE', 'U', 'V', 'I', 'F', 'SHIFT']) {
         this.keys[name].on('down', () => {
           this.presses.add(name);
           if ((name === 'J' || name === 'Z') && (this.isDown('L') || this.isDown('C'))) {
@@ -372,6 +372,7 @@ export class InputManager {
     const leftHeld = moveX < 0;
     const rightHeld = moveX > 0;
     const upHeld = moveY < 0;
+    const wasHorizontal = this.prevLeftHeld || this.prevRightHeld;
     const leftJust = leftHeld && !this.prevLeftHeld;
     const rightJust = rightHeld && !this.prevRightHeld;
     const upJustPressed = upHeld && !this.prevUpHeld;
@@ -401,8 +402,12 @@ export class InputManager {
       }
     }
 
-    if (this.justDown('SHIFT') && moveX !== 0) {
+    // Accept either order of the chord. Reversing while Shift is still down
+    // ends the run without immediately starting another in the opposite direction.
+    const shiftStartsDash = this.justDown('SHIFT') || (this.isDown('SHIFT') && !wasHorizontal);
+    if (shiftStartsDash && moveX !== 0) {
       dashTriggerDir = moveX > 0 ? 1 : -1;
+      this.lastTapDir = 0;
     }
 
     // Gamepad standard mapping:

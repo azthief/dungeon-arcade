@@ -1,0 +1,149 @@
+import { eclipse } from './Anatomy';
+import { Ink, ink } from './Ink';
+import { bossFrame, layouts, type IllustratedKind } from './BossFrames';
+import type { BossPose, FistPose } from './Pose';
+
+function draw(d: Ink, art: HTMLImageElement, kind: IllustratedKind, frame: number, dy = 0): void {
+  const { width, height, columns, feet } = layouts[kind];
+  d.c.drawImage(
+    art,
+    (frame % columns) * width,
+    Math.floor(frame / columns) * height,
+    width,
+    height,
+    -width / 4,
+    dy - feet / 2,
+    width / 2,
+    height / 2
+  );
+}
+
+function incantation(d: Ink, t: number, x: number, y: number, color: string, r = 13) {
+  const pulse = Math.sin(t * 17);
+  d.glow(x, y, r * 2 + 3 * pulse, color, 0.7);
+  d.glow(x, y, r + 2 * pulse, '#ffefcd', 0.4);
+}
+
+// The giant's hands are independent targets. Their trajectory and charge
+// indicator follow the simulation even when a hit freezes the torso.
+export function ironHand(d: Ink, art: HTMLImageElement, h: FistPose, surge: boolean) {
+  const broken = h.state === 'broken';
+  const exposed = h.state === 'embedded';
+  const charge = h.state === 'windup' || h.state === 'sweep_windup';
+  const color = exposed ? '#ffe45b' : '#ff5a16';
+  if (charge || exposed) d.glow(0, 3, 45, color, 0.8);
+  d.c.save();
+  if (broken) d.c.globalAlpha *= 0.68;
+  draw(d, art, 'ignis', broken ? 3 : 2, 8);
+  d.c.restore();
+  if (broken) return;
+  if (charge) {
+    const sweep = h.state === 'sweep_windup';
+    const a = h.windup;
+    d.glow(sweep ? -26 : -7, sweep ? 0 : 15, 20 + 20 * a, color, 0.5 + 0.5 * a);
+    const edge = sweep ? 'M -23 -11 Q -39 -4 -40 11 L -24 19' : 'M -34 12 L -17 21 L -5 29 L 7 32 L 29 13';
+    d.stroke(edge, a > 0.76 ? '#fffece' : '#ff8927', 1.5 + a * 2.5);
+  }
+  if (exposed || surge) d.glow(-7, 8, 33, color, exposed ? 0.76 : 0.27);
+  d.c.fillStyle = ink;
+  d.c.fillRect(-33, -46, 66, 7);
+  d.c.fillStyle = exposed ? '#fff377' : '#ff7036';
+  d.c.fillRect(-32, -45, 64 * h.hp, 5);
+}
+
+export function illustrate(d: Ink, p: BossPose, art: HTMLImageElement) {
+  const { kind, t, state, phase } = p;
+  if (kind === 'corona' || kind === 'malakor') return;
+  const frame = bossFrame(p);
+  const stone = kind === 'gargoyle' && frame === 7;
+  const azure = kind === 'gargoyle' && p.azure;
+  const energy = azure ? '#3cceff' : '#ff3357';
+  if (kind === 'archdemon') eclipse(d, 4, -181, 69, t, '#ff3b25');
+  if (kind === 'gargoyle') d.glow(0, -72, 107, energy, stone ? 0.25 : 0.57);
+  if (phase > 1 && !('tongue' in p)) {
+    d.glow(0, -76, 114, kind === 'vesper' || kind === 'ossian' ? '#a853ff' : '#ff3123', 0.57);
+  }
+  d.c.save();
+  if (azure) d.c.filter = 'hue-rotate(219deg) saturate(1.55)';
+  else if (kind === 'vesper' && phase === 2 && frame !== 7) d.c.filter = 'hue-rotate(45deg)';
+  draw(d, art, kind, frame, kind === 'ignis' ? 13 : 0);
+  d.c.restore();
+
+  switch (p.kind) {
+    case 'mimic': {
+      if (p.tongue <= 8) break;
+      const reach = Math.max(22, p.tongue);
+      const path = `M20 -64 C${reach * 0.41} -76 ${reach * 0.69} -35 ${reach} -48`;
+      d.stroke(path, ink, 13);
+      d.stroke(path, '#b81545', 10);
+      d.stroke(path, '#ff7f93', 3);
+      d.oval(reach, -48, 7, 6, '#ee345f', ink, 1.3);
+      break;
+    }
+    case 'gargoyle':
+      if (state === 'stone_break') {
+        d.at(0, -60, 0, () => {
+          d.c.globalAlpha = 0.75 + 0.25 * Math.sin(25 * t);
+          for (const crack of [
+            'M4 -53 L-9 -27 L-3 -21 L-13 -1 L-7 1 L-23 28',
+            'M-11 -5 L9 -15 L21 3 L16 14 L29 36',
+            'M-5 -20 L-27 -25 L-38 -39',
+          ]) {
+            d.stroke(crack, energy, 5);
+            d.stroke(crack, '#fff1ad', 1.6);
+          }
+          incantation(d, t, 0, -13, energy, 29);
+        });
+      } else if (stone) d.glow(0, -60, 54, energy, 0.16);
+      break;
+    case 'cerberus':
+      if (frame === 6) {
+        const mouths = [
+          [74, -127],
+          [48, -97],
+          [92, -86],
+        ];
+        const [x, y] = mouths[Math.floor(t / 0.24) % 3];
+        incantation(d, t, x, y, '#ff660e', 18);
+      }
+      break;
+    case 'chimera':
+      if (frame === 6) incantation(d, t, 94, -124, '#6bff42', 19);
+      if (frame === 5) incantation(d, t, 93, -129, '#ff423b', 15);
+      break;
+    case 'vesper':
+      if (frame === 4) incantation(d, t, 73, -64, '#4ae5ff', 23);
+      break;
+    case 'ossian': {
+      const color = frame === 5 ? '#ffad28' : phase === 2 ? '#bb78ff' : '#33ffff';
+      if (frame === 4 || frame === 5) incantation(d, t, 24, -55, color, 26);
+      if (frame < 3) d.glow(17 + p.lookX * 5, -58 + p.lookY * 5, 12, color, 0.56);
+      if (p.barrier > 0)
+        d.at(2, -59, t, () => {
+          d.c.globalAlpha *= p.barrier;
+          for (let i = 0; i < 6; i++)
+            d.at(0, 0, (i * Math.PI) / 3, () => {
+              d.stroke('M-39 -68L39 -68', '#e6f9ff', 2.5);
+              d.jewel(0, -68, 5, color);
+            });
+        });
+      break;
+    }
+    case 'ignis':
+      if (p.open) {
+        d.glow(-42, -70, 69, '#ff4c05', 0.76);
+        incantation(d, t, -42, -70, '#ffde39', 25);
+        d.oval(-42, -70, 45 + 3 * Math.sin(t * 9), 50 + 3 * Math.sin(t * 9), null, '#fff0ac', 1.7);
+      }
+      if (p.flash) d.glow(-42, -70, 85, '#fff1c8', 1);
+      for (let i = 0; i < 12; i++) {
+        const k = (t * 0.84 + i * 0.372) % 1;
+        const x = 32 + Math.cos(t * 3 + i) * 47;
+        d.glow(x, -217 - k * 86, 3, '#ff9732', Math.sin(k * Math.PI));
+      }
+      break;
+    case 'archdemon':
+      if (frame === 0 || frame === 1) incantation(d, t, 16, -150, '#ff3915', 16);
+      break;
+  }
+}

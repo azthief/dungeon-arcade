@@ -1,4 +1,6 @@
 import { Ink } from './Ink';
+import { illustrate } from './Illustrations';
+import { eclipse } from './Anatomy';
 import type { BossPose } from './Pose';
 import { minotaur, mimic, gargoyle } from './Guardians';
 import { beast } from './Beasts';
@@ -6,10 +8,10 @@ import { ossian, arachne, vesper } from './Monsters';
 import { ashvael, malakor } from './Eclipse';
 import { ignis } from './Forge';
 
-export function paintBoss(d: Ink, p: BossPose): void {
+export function paintBoss(d: Ink, p: BossPose, art?: HTMLImageElement): void {
   if ('tongue' in p && p.phase === 2) {
     // Keep the rage tell attached to the body during jumps.
-    const shade = p.kind === 'gargoyle' && p.state === 'stone_guard' ? '#80ccff' : '#ff2942';
+    const shade = p.kind === 'gargoyle' && p.azure ? '#80ccff' : '#ff2942';
     d.glow(0, -53, 84, shade, 0.48);
     for (let i = 0; i < 12; i++) {
       const rise = (p.t * 0.72 + i * 0.37) % 1;
@@ -21,6 +23,7 @@ export function paintBoss(d: Ink, p: BossPose): void {
       });
     }
   }
+  if (art) return illustrate(d, p, art);
   switch (p.kind) {
     case 'malakor':
       return malakor(d, p);
@@ -41,6 +44,8 @@ export function paintBoss(d: Ink, p: BossPose): void {
     case 'vesper':
       return vesper(d, p);
     case 'corona':
+      // Both wings are already painted in the human emperor's sheet.
+      return eclipse(d, 0, -141, 57, p.t, p.phase === 3 ? '#ff2859' : '#c157ff');
     case 'archdemon':
       return ashvael(d, p);
     case 'ignis':

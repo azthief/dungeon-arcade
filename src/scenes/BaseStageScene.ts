@@ -35,7 +35,8 @@ import { RingMenuUI } from '../systems/RingMenuUI';
 import { QuickslotBarUI } from '../systems/QuickslotBarUI';
 import { Player, PlayerCallbacks, PlayerHitboxEvent } from '../entities/Player';
 import { Enemy, EnemySlashStyle } from '../entities/Enemy';
-import { SecretMidBoss } from '../entities/SecretMidBoss';
+import { preloadBossArt } from '../graphics/boss/BossArtwork';
+import { MID_BOSS_BY_STAGE, SecretMidBoss } from '../entities/SecretMidBoss';
 import { BossBase, BossCallbacks, TelegraphStrikeStyle } from '../entities/BossBase';
 import { BossMalakor } from '../entities/BossMalakor';
 import { BossOssian } from '../entities/BossOssian';
@@ -282,6 +283,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
     } else {
       this.incomingCarryover = data?.carryover;
       this.classId = data?.carryover?.classId ?? data?.classId ?? 'paladin';
+    }
+  }
+
+  public preload(): void {
+    const { id, bossType } = this.stageDef;
+    preloadBossArt(this, MID_BOSS_BY_STAGE[id].archetype);
+    if (!this.isSecretRoomScene && this.scene.key !== 'ArenaScene') {
+      const forms = { malakor: null, ossian: 'ossian', carmilla: 'arachne', ignis: 'ignis', vesper: 'vesper', ashvael: 'archdemon' } as const;
+      const form = forms[bossType];
+      if (form) preloadBossArt(this, form);
     }
   }
 
@@ -2899,18 +2910,19 @@ export abstract class BaseStageScene extends Phaser.Scene {
               : evt.heavy
                 ? '#ffd059'
                 : '#ffffff';
-        this.spawnFloatingText(enemy.x, enemy.groundY - enemy.z - 76, dmgText, dmgColor, evt.heavy || isCrit ? '20px' : '16px');
+        const textY = enemy.getLabelY();
+        this.spawnFloatingText(enemy.x, textY, dmgText, dmgColor, evt.heavy || isCrit ? '20px' : '16px');
 
         if (!died) {
           if (wasAirborneBat) {
-            this.spawnFloatingText(enemy.x, enemy.groundY - enemy.z - 102, '격추! DOWN!', '#7ef2ff', '16px');
+            this.spawnFloatingText(enemy.x, textY - 24, '격추! DOWN!', '#7ef2ff', '16px');
           } else if (evt.stunMs && evt.stunMs > 0) {
-            this.spawnFloatingText(enemy.x, enemy.groundY - enemy.z - 102, 'STUN!', stunSk?.primaryHex ?? '#ffe866', '17px');
+            this.spawnFloatingText(enemy.x, textY - 24, 'STUN!', stunSk?.primaryHex ?? '#ffe866', '17px');
             if (this.classId === 'witchhunter') {
               this.spawnMiniLightningSpark(enemy.x, enemy.groundY - enemy.z - 40);
             }
           } else if (evt.isRisingLauncher) {
-            this.spawnFloatingText(enemy.x, enemy.groundY - enemy.z - 102, 'LAUNCH!', launchSk?.primaryHex ?? '#7ef2ff', '17px');
+            this.spawnFloatingText(enemy.x, textY - 24, 'LAUNCH!', launchSk?.primaryHex ?? '#7ef2ff', '17px');
             if (this.classId === 'paladin') {
               this.spawnHitSparks(enemy.x, enemy.groundY - enemy.z - 36, 0xff9a36, 8);
             }
@@ -2969,14 +2981,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
           );
           this.spawnFloatingText(
             matchedTarget.x,
-            matchedTarget.groundY - (isFistPart ? 74 : 108),
+            isFistPart ? matchedTarget.groundY - 74 : boss.getLabelY(),
             isFistPart ? `주먹 ${shown}` : isCrit ? `CRIT ${shown}!` : partMult > 1.2 ? `WEAK ${shown}!` : `${shown}`,
             isFistPart ? '#ffbe55' : isCrit ? '#ff7ae0' : partMult > 1.2 ? '#ffe866' : evt.heavy ? '#ffd059' : '#ffffff',
             evt.heavy || isCrit || partMult > 1.2 ? '21px' : '17px'
           );
           if (!died && !isFistPart && evt.stunMs && evt.stunMs > 0) {
             if (boss.applyStun(evt.bossStunMs ?? 800)) {
-              this.spawnFloatingText(matchedTarget.x, matchedTarget.groundY - 138, 'STUN!', stunSk?.primaryHex ?? '#ffe866', '18px');
+              this.spawnFloatingText(matchedTarget.x, boss.getLabelY() - 24, 'STUN!', stunSk?.primaryHex ?? '#ffe866', '18px');
             }
           }
           if (!died && !isFistPart && wDef.burnDamage > 0) {
@@ -3231,7 +3243,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         }
         this.registerComboHit();
         this.spawnHitSparks(enemy.x, enemy.groundY - 40, cls.accentColor, 12);
-        this.spawnFloatingText(enemy.x, enemy.groundY - 82, `${dmg}!`, '#ffe885', '21px');
+        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}!`, '#ffe885', '21px');
         if (died) this.onEnemyKilled(enemy);
       }
     }
@@ -3250,7 +3262,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (boss.hp < prevHp) {
           this.registerComboHit();
           this.spawnHitSparks(boss.x, boss.groundY - 58, cls.accentColor, 14);
-          this.spawnFloatingText(boss.x, boss.groundY - 118, `${prevHp - boss.hp}!`, '#ffe885', '22px');
+          this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}!`, '#ffe885', '22px');
         }
         if (died) this.onBossDefeated();
       }
@@ -3411,7 +3423,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (now - this.lastMagicImmuneToastMs >= 450) {
       this.lastMagicImmuneToastMs = now;
       this.drawRingBurstVfx(boss.x, boss.groundY - 58, 92, 0xc77dff, 340);
-      this.spawnFloatingText(boss.x, boss.groundY - 128, '반마법 결계! 마법 면역!', '#e6b8ff', '17px');
+      this.spawnFloatingText(boss.x, boss.getLabelY(), '반마법 결계! 마법 면역!', '#e6b8ff', '17px');
     }
   }
 
@@ -3441,9 +3453,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (!contact || died) contact = enemy;
         this.registerComboHit();
         this.spawnHitSparks(enemy.x, enemy.groundY - 40, sparkColor, 10);
-        this.spawnFloatingText(enemy.x, enemy.groundY - 76, `${dmg}`, '#ffe285', '19px');
+        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}`, '#ffe285', '19px');
         if (!died && stunMs > 0) {
-          this.spawnFloatingText(enemy.x, enemy.groundY - 100, 'STUN!', '#ffe866', '15px');
+          this.spawnFloatingText(enemy.x, enemy.getLabelY() - 24, 'STUN!', '#ffe866', '15px');
         }
         if (died) this.onEnemyKilled(enemy);
       }
@@ -3462,9 +3474,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
             if (!contact || died) contact = boss;
             this.registerComboHit();
             this.spawnHitSparks(boss.x, boss.groundY - 58, sparkColor, 12);
-            this.spawnFloatingText(boss.x, boss.groundY - 116, `${prevHp - boss.hp}`, '#ffe285', '21px');
+            this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}`, '#ffe285', '21px');
             if (!died && bossStunMs > 0 && boss.applyStun(bossStunMs)) {
-              this.spawnFloatingText(boss.x, boss.groundY - 140, 'STUN!', '#ffe866', '16px');
+              this.spawnFloatingText(boss.x, boss.getLabelY() - 24, 'STUN!', '#ffe866', '16px');
             }
           }
           if (died) this.onBossDefeated();
@@ -3485,7 +3497,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const died = enemy.takeDamage(dmg, dir, 220, launchZ);
       this.registerComboHit();
       this.spawnHitSparks(enemy.x, enemy.groundY - 40, sparkColor, 10);
-      this.spawnFloatingText(enemy.x, enemy.groundY - 78, `${dmg}!`, '#ffe88a', '20px');
+      this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}!`, '#ffe88a', '20px');
       if (died) this.onEnemyKilled(enemy);
     }
     for (const boss of this.encounterBosses) {
@@ -3500,7 +3512,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (boss.hp < prevHp) {
           this.registerComboHit();
           this.spawnHitSparks(boss.x, boss.groundY - 60, sparkColor, 14);
-          this.spawnFloatingText(boss.x, boss.groundY - 118, `${prevHp - boss.hp}!`, '#ffe88a', '22px');
+          this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}!`, '#ffe88a', '22px');
         }
         if (died) this.onBossDefeated();
       }
@@ -4029,7 +4041,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     // Shadow Thief killed before escaping -> drops ALL stolen loot back + bonus treasure!
     if (enemy.enemyType === 'shadow_thief') {
       soundEngine.playTreasureFanfare();
-      this.spawnFloatingText(enemy.x, enemy.groundY - 96, '도적 처치! 보물 회수!', '#ffe875', '18px');
+      this.spawnFloatingText(enemy.x, enemy.getLabelY(), '도적 처치! 보물 회수!', '#ffe875', '18px');
       if (enemy.stolenGold > 0) {
         this.pickups.push(new FieldPickup(this, 'gold', enemy.x - 24, enemy.groundY, { goldValue: enemy.stolenGold }));
       }
@@ -5327,7 +5339,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
             const dir: 1 | -1 = enemy.x >= sx ? 1 : -1;
             const died = enemy.takeDamage(dmg, dir, kx, lz);
             this.spawnHitSparks(enemy.x, enemy.groundY - 36, 0xffae42, 8);
-            this.spawnFloatingText(enemy.x, enemy.groundY - 74, `함정 ${dmg}!`, '#ffbe66', '15px');
+            this.spawnFloatingText(enemy.x, enemy.getLabelY(), `함정 ${dmg}!`, '#ffbe66', '15px');
             if (died) this.onEnemyKilled(enemy);
           }
         );
@@ -5390,7 +5402,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
             const died = enemy.takeDamage(dmg, dir, enemy.isUndead ? 195 : 42, enemy.isUndead ? 120 : 0);
             this.registerComboHit();
             this.spawnHitSparks(enemy.x, enemy.groundY - 36, enemy.isUndead ? 0xffe066 : 0xc982ff, 6);
-            this.spawnFloatingText(enemy.x, enemy.groundY - 72, `${dmg}`, enemy.isUndead ? '#ffe485' : '#e0b3ff', '15px');
+            this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}`, enemy.isUndead ? '#ffe485' : '#e0b3ff', '15px');
             if (died) this.onEnemyKilled(enemy);
           }
           for (const boss of this.encounterBosses) {
@@ -5405,7 +5417,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
               if (boss.hp < prevHp) {
                 this.registerComboHit();
                 this.spawnHitSparks(boss.x, boss.groundY - 56, 0xffe066, 8);
-                this.spawnFloatingText(boss.x, boss.groundY - 114, `${prevHp - boss.hp}`, '#ffe485', '17px');
+                this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}`, '#ffe485', '17px');
               }
               if (died) this.onBossDefeated();
             }

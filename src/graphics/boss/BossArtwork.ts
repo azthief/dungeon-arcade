@@ -1,8 +1,37 @@
 import Phaser from 'phaser';
+import { resolvePublicAssetUrl } from '../../assets/AssetManifest';
 import { Ink } from './Ink';
+import { ironHand } from './Illustrations';
+import { bossFrame, layouts, type IllustratedKind } from './BossFrames';
 import { paintBoss } from './Paint';
 import { fist } from './Forge';
 import { usesBossSprite, type BossPose, type FistPose } from './Pose';
+
+const sheetKey = (kind: string) => 'encounter_' + kind;
+
+// A stage owns its large sheets while active or sleeping. A nested secret
+// chamber reuses its parent's texture instead of loading a second copy.
+export function preloadBossArt(scene: Phaser.Scene, kind: IllustratedKind) {
+  const key = sheetKey(kind);
+  if (scene.textures.exists(key)) return;
+  const grid = layouts[kind];
+  scene.load.spritesheet(key, resolvePublicAssetUrl('assets/monsters/' + kind + '.webp'), {
+    frameWidth: grid.width,
+    frameHeight: grid.height,
+  });
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+  });
+}
+
+function sheetFor(scene: Phaser.Scene, kind: BossPose['kind']) {
+  if (kind === 'corona' || kind === 'malakor' || !scene.textures.exists(sheetKey(kind))) return;
+  const sheet = scene.textures.get(sheetKey(kind));
+  sheet.setFilter(Phaser.Textures.FilterMode.LINEAR);
+  const image = sheet.getSourceImage() as HTMLImageElement;
+  const { width, height, columns } = layouts[kind];
+  if (image.width === width * columns && image.height === height * (kind === 'ignis' ? 2 : 3)) return image;
+}
 
 type Anchor = { x: number; groundY: number; z: number; facing: number };
 
@@ -58,7 +87,7 @@ function bodyLayer(scene: Phaser.Scene, kind: BossPose['kind']): Layer {
     case 'minotaur':
       return new Layer(scene, 408, 272, 218);
     case 'mimic':
-      return new Layer(scene, 512, 164, 144);
+      return new Layer(scene, 526, 211, 184);
     case 'archdemon':
       return new Layer(scene, 468, 342, 312);
     case 'corona':
@@ -66,18 +95,20 @@ function bodyLayer(scene: Phaser.Scene, kind: BossPose['kind']): Layer {
     case 'vesper':
       return new Layer(scene, 440, 306, 266);
     case 'ignis':
-      return new Layer(scene, 290, 412, 348);
+      return new Layer(scene, 334, 414, 348);
     case 'ossian':
-      return new Layer(scene, 246, 204, 174);
+      return new Layer(scene, 322, 238, 198);
     case 'arachne':
-      return new Layer(scene, 276, 190, 154);
+      return new Layer(scene, 356, 244, 210);
     default:
-      return new Layer(scene, 340, 244, 218);
+      return new Layer(scene, 360, 262, 230);
   }
 }
 
 export class BossArtwork {
   private kind?: BossPose['kind'];
+  private sheet?: HTMLImageElement;
+  private lastEcho = -1;
   private body?: Layer;
   private fists: Layer[] = [];
   private ground?: Phaser.GameObjects.Graphics;
@@ -90,6 +121,7 @@ export class BossArtwork {
       this.destroy();
       if (!p) return;
       this.kind = p.kind;
+      this.sheet = sheetFor(this.scene, p.kind);
       this.body = bodyLayer(this.scene, p.kind);
       this.ground = this.scene.add.graphics().setDepth(310);
       if (p.kind === 'ignis') {
@@ -118,8 +150,40 @@ export class BossArtwork {
       this.chains!.clear().setPosition(x, y).setAlpha(alpha);
       p.hands.forEach((h, i) => this.drawHand(p, h, i, x, y, alpha));
     }
-    const frame = [Math.floor(p.t * 30), p.phase, p.state, p.flash, giant && p.open].join('/');
-    this.body.draw(frame, p.flash && !giant, (d) => paintBoss(d, p));
+    const fast = p.state === 'chain_dash_rush' || p.state === 'dash_slash' || p.state === 'teleport_ambush';
+    if (fast && this.sheet && (p.kind === 'arachne' || p.kind === 'archdemon')) {
+      if (p.t - this.lastEcho >= 0.05) {
+        this.lastEcho = p.t;
+        const grid = layouts[p.kind];
+        const echo = this.scene.add
+          .image(x, y, sheetKey(p.kind), bossFrame(p))
+          .setOrigin(0.5, grid.feet / grid.height)
+          .setScale(0.5)
+          .setFlipX(actor.facing < 0)
+          .setTint(0xff3660)
+          .setAlpha(0.4 * alpha)
+          .setDepth(depth - 1);
+        this.scene.tweens.add({
+          targets: echo,
+          alpha: 0,
+          duration: 185,
+          ease: 'Quad.easeOut',
+          onComplete: () => echo.destroy(),
+        });
+      }
+    }
+    // Flat cels only need uploading again when their pose changes. Keep
+    // flickering fire, spells and the moving tongue on the effects clock.
+    const animated =
+      !this.sheet ||
+      giant ||
+      p.phase > 1 ||
+      p.kind === 'ossian' ||
+      ['stone_break', 'tongue_lash', 'tri_breath', 'serpent_venom', 'lion_roar', 'breath_fire'].includes(p.state);
+    const frame = [animated ? Math.floor(p.t * 30) : bossFrame(p), p.phase, p.state, p.flash, giant && p.open].join(
+      '/'
+    );
+    this.body.draw(frame, p.flash && !giant, (d) => paintBoss(d, p, this.sheet));
   }
 
   // Natural shadows follow the hands. The tell is on the moving knuckles.
@@ -157,7 +221,9 @@ export class BossArtwork {
       .setPosition(Math.round(x + h.x), Math.round(y + cy))
       .setAlpha(alpha);
     const heat = Math.floor(20 * h.windup);
-    hand.draw([h.state, h.hp, h.flash, p.phase, heat].join('/'), h.flash, (d) => fist(d, h, p.phase === 2));
+    hand.draw([h.state, h.hp, h.flash, p.phase, heat].join('/'), h.flash, (d) =>
+      this.sheet ? ironHand(d, this.sheet, h, p.phase === 2) : fist(d, h, p.phase === 2)
+    );
   }
 
   destroy(): void {
@@ -170,5 +236,7 @@ export class BossArtwork {
     this.ground = undefined;
     this.chains = undefined;
     this.kind = undefined;
+    this.sheet = undefined;
+    this.lastEcho = -1;
   }
 }

@@ -27,7 +27,7 @@ export type BossPose = {
 
 export type MidBossPose = Extract<BossPose, { kind: SecretMidBossArchetype }>;
 
-// These two forms retain the original animated human rig in front of the effects.
+// These two forms use the human animation sheet in front of the effects.
 export function usesBossSprite(p?: BossPose): boolean {
   return !p || p.kind === 'corona' || p.kind === 'malakor';
 }

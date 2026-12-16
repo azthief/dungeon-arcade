@@ -149,23 +149,26 @@ public/assets/
 
 ### 4-4. 캐릭터·적·마수·보스 멀티프레임 스프라이트 시트 (`sprites`)
 
-스프라이트 시트는 투명 RGBA PNG로 저장합니다. 각 칸의 크기와 기준점은 `public/assets/manifest.json`의 `sprites` 항목에서 지정합니다. 프레임 번호는 왼쪽 위의 0부터 가로로 증가하고, 다음 행의 첫 칸으로 이어집니다.
+플레이어는 투명 PNG, 몬스터는 투명 WebP를 사용합니다. 프레임 번호는 왼쪽 위의 0부터 가로로 증가하고 다음 행의 첫 칸으로 이어집니다. 칸의 크기와 기준점은 영웅·일반 적·인간형 보스의 경우 `public/assets/manifest.json`의 `sprites`에, 중간보스와 특수 형태의 경우 `src/graphics/boss/BossFrames.ts`에 있습니다.
 
-| 대상 | 파일 및 칸 크기 | 배치 |
-| --- | --- | --- |
-| 플레이어 4직업 | `<id>_battle.png` · 448×336 | 8열 4행의 3584×1344 시트. 0~30번을 쓰고 31번은 빈칸입니다. |
-| 일반 적과 구울 | `<id>_sheet.png` · 240×148 | 12프레임 |
-| 마수 | `<id>_sheet.png` · 176×144 | 12프레임 |
-| 보스 | `boss_<id>_sheet.png` · 384×320 또는 192×192 | 15프레임 |
+| 대상 | 파일 및 칸 크기 | 배치 | 기준점 |
+| --- | --- | --- | --- |
+| 플레이어 4직업 | `sprites/<id>_battle.png` · 448×336 | 8열 4행, 31번은 빈칸 | (224, 308) |
+| 일반 적과 마수 10종 | `monsters/<id>.webp` · 448×320 | 4열 3행 | (224, 292) |
+| 인간형 보스 3종 | `monsters/<id>.webp` · 640×448 | 5열 3행 | (320, 412) |
+| 중간보스 6종, 오시안, 거미형 카밀라 | `monsters/<id>.webp` · 704×480 | 3열 3행 | (352, 444) |
+| 베스페르 | `monsters/vesper.webp` · 848×520 | 3열 3행 | (424, 486) |
+| 대악마 아슈바엘 | `monsters/archdemon.webp` · 896×608 | 3열 3행 | (448, 574) |
+| 이그니스 | `monsters/ignis.webp` · 640×800 | 2열 2행, 노심과 주먹 | (320, 732) |
 
-**플레이어 그림 교체**에는 [영웅 시트 패킹 가이드](../scripts/heroes/README.md)를 참고하세요. `node scripts/heroes/pack.mjs paladin --preview`로 자세를 확인하고, `--preview`를 빼면 배포용 시트를 저장합니다. `node scripts/generate-sprite-sheets.mjs`는 적과 보스 시트를 재생성하며, `--enemies-only`를 붙이면 일반 적과 마수만 저장합니다.
+[영웅 제작 안내](../scripts/heroes/README.md)와 [몬스터 제작 안내](../scripts/monsters/README.md)를 참고하세요. `node scripts/heroes/pack.mjs paladin --preview` 또는 `node scripts/monsters/pack.mjs minotaur --preview`로 자세를 확인한 뒤 `--preview`를 빼면 배포용 시트를 저장합니다. `scripts/generate-sprite-sheets.mjs`는 이전 버전의 PNG를 생성합니다.
 
 플레이어는 오른쪽을 바라보며 칸의 (224, 308)에 발을 맞춥니다. `originX`는 0.5, `originY`는 308/336입니다. `targetHeight`를 168로 설정하면 게임에 224×168 크기로 표시됩니다. `visualHeight`에는 투명 여백을 제외한 직립 신장을 게임 화면 픽셀로 지정합니다. 이름표와 작은 미리보기에 쓰이는 값이며, 생략하면 칸 전체의 표시 높이를 사용합니다. 다른 크기의 시트로 교체할 때는 이 값들과 `frameWidth`, `frameHeight`를 함께 조정하세요.
 
 - **플레이어** · `hero_paladin`, `hero_mercenary`, `hero_witchhunter`, `hero_cleric`
 - **일반 적과 구울** · `enemy_skeleton`, `enemy_cultist`, `enemy_wraith`, `enemy_crimson_knight`, `enemy_mirror_knight`, `enemy_shadow_thief`, `enemy_ghoul`
 - **마수** · `enemy_hellhound`, `enemy_blood_bat`, `enemy_magma_spider`
-- **보스 시트** · `enemy_malakor`, `enemy_ossian`, `enemy_carmilla`, `enemy_ignis`, `enemy_ashvael`
+- **인간형 보스** · `enemy_malakor`, `enemy_carmilla`, `enemy_ashvael`
 - **필드 프롭 / 픽업 (6종)**: `pickup_chest`, `pickup_chest_open`, `pickup_gold`, `pickup_meat`, `secret_door`, `secret_door_open`
 
 #### 비밀문 외부 PNG 드롭인 슬롯 (`secret_door`, `secret_door_open`)
@@ -226,13 +229,13 @@ public/assets/
 | `hurt` | `[10]` | 1 | 1 | `0` | 피격 경직 |
 | `down` | `[11]` | 1 | 1 | `0` | 바닥 넉다운 / 격파 쓰러짐 |
 
-##### C. 보스 시트 5종 (15프레임)
+##### C. 인간형 보스 3종 (15프레임)
 
 | 애니메이션 키 | 프레임 인덱스 | 프레임 수 | 기본 FPS | 반복 (`repeat`) | 동작 설명 |
 | --- | --- | :---: | :---: | :---: | --- |
 | `idle` | `[0, 1, 2]` | 3 | 4~6 | `-1` | 위압적 대기 호흡 / 날개·망토·일식 후광 맥동 |
-| `walk` | `[3, 4, 5, 6]` | 4 | 7~10 | `-1` | 중갑 보행 / 리치 부유 / 카르밀라·아슈바엘 날개짓 보행 |
-| `attack` (`attack1`~`3`) | `[7, 8, 9, 10]` | 4 | 10~14 | `0` | 거대 대검·지팡이·혈검·용암해머·일식대검 4단계 풀스윙 |
+| `walk` | `[3, 4, 5, 6]` | 4 | 7~10 | `-1` | 중갑 보행 / 카밀라·아슈바엘의 망토 움직임 |
+| `attack` (`attack1`~`3`) | `[7, 8, 9, 10]` | 4 | 10~14 | `0` | 대검·혈검·일식대검을 휘두르는 4단계 동작 |
 | `magic` | `[11]` | 1 | 2 | `0` | 광역 마법·낙뢰·운석 소환 포즈 |
 | `guard` | `[12]` | 1 | 1 | `0` | 돌진/강공격 웅크림 예고 및 방어 |
 | `hurt` | `[13]` | 1 | 1 | `0` | 피격 경직 / 기절 |

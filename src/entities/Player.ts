@@ -123,8 +123,7 @@ export class Player extends Fighter {
   public comboQueued = false;
   public comboResetTimer = 0;
 
-  public dashTimer = 0;
-  public dashDir: 1 | -1 = 1;
+  private dashDir: -1 | 0 | 1 = 0;
   public isDashAttack = false;
   public isJumpAttack = false;
   public isStunStrike = false;
@@ -237,6 +236,7 @@ export class Player extends Fighter {
   public applySleep(durationMs = 10000): boolean {
     if (!this.alive || this.sleepTimerMs > 0) return false;
     this.sleepTimerMs = durationMs;
+    this.dashDir = 0;
     this.guarding = false;
     this.slideTimer = 0;
     this.attackTimer = 0;
@@ -308,7 +308,7 @@ export class Player extends Fighter {
     this.comboStep = 0;
     this.finishWindow.reset();
     this.comboQueued = false;
-    this.dashTimer = 0;
+    this.dashDir = 0;
     this.slideTimer = 0;
     this.isBackhopping = false;
     this.backhopTimer = 0;
@@ -447,7 +447,7 @@ export class Player extends Fighter {
     this.finishWindow.reset();
     this.comboQueued = false;
     this.isDashAttack = this.isJumpAttack = false;
-    this.attackTimer = this.dashTimer = 0;
+    this.attackTimer = this.dashDir = 0;
     this.vx = this.vy = 0;
     this.guarding = false;
     if (action === 'release') {
@@ -477,7 +477,7 @@ export class Player extends Fighter {
     this.invulnTimer = Math.max(this.invulnTimer, durationMs + 250);
     this.attackTimer = 0;
     this.whirlwindTimer = 0;
-    this.dashTimer = 0;
+    this.dashDir = 0;
     this.slideTimer = 0;
     this.isBackhopping = false;
     this.backhopTimer = 0;
@@ -495,7 +495,7 @@ export class Player extends Fighter {
     this.comboStep = 0;
     this.finishWindow.reset();
     this.comboQueued = false;
-    this.dashTimer = 0;
+    this.dashDir = 0;
     this.guarding = false;
     this.playAnim('attack3', false);
     this.setMotionAction('attack_whirlwind', Player.MERCENARY_WHIRLWIND_MS);
@@ -580,7 +580,7 @@ export class Player extends Fighter {
     this.comboStep = 0;
     this.finishWindow.reset();
     this.comboQueued = false;
-    this.dashTimer = 0;
+    this.dashDir = 0;
     this.slideTimer = 0;
     this.isBackhopping = false;
     this.backhopTimer = 0;
@@ -850,6 +850,7 @@ export class Player extends Fighter {
 
     // Hurt / Knockdown lock
     if (this.hurtTimer > 0 || this.knockdownTimer > 0) {
+      this.dashDir = 0;
       this.guarding = false;
       this.slideTimer = 0;
       this.whirlwindTimer = 0;
@@ -862,6 +863,7 @@ export class Player extends Fighter {
     }
 
     if (controlsLocked || !this.alive) {
+      this.dashDir = 0;
       this.vx = 0;
       this.vy = 0;
       this.guarding = false;
@@ -987,7 +989,7 @@ export class Player extends Fighter {
         this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, 225);
         this.finishWindow.reset();
         this.guarding = this.comboQueued = false;
-        this.vx = this.vy = this.dashTimer = this.attackTimer = this.comboResetTimer = this.comboStep = 0;
+        this.vx = this.vy = this.dashDir = this.attackTimer = this.comboResetTimer = this.comboStep = 0;
         this.facing = dir;
         this.playAnim('attack3', false);
         this.setMotionAction('attack_heavy', 310);
@@ -1042,7 +1044,7 @@ export class Player extends Fighter {
       this.comboQueued = false;
       this.isStunStrike = false;
       this.isRisingLauncher = false;
-      this.dashTimer = 0;
+      this.dashDir = 0;
       this.guarding = false;
       if (this.classDef.id === 'mercenary') {
         // Mercenary Flame Whirlwind is moveable — do NOT lock in magicCastTimer!
@@ -1189,7 +1191,8 @@ export class Player extends Fighter {
     }
 
     // Guarding (only on ground)
-    if ((input.guardHeld || input.guardPressed || input.throwPressed) && this.z === 0 && this.dashTimer <= 0) {
+    if ((input.guardHeld || input.guardPressed || input.throwPressed) && this.z === 0) {
+      this.dashDir = 0;
       if (!this.guarding) {
         this.guarding = true;
         this.guardStartTime = this.scene.time.now;
@@ -1204,13 +1207,13 @@ export class Player extends Fighter {
       this.guarding = false;
     }
 
-    // Dash trigger
-    if (input.dashTriggerDir !== 0 && this.z === 0) {
-      this.dashTimer = 320;
+    // Only the starting press is buffered. The latest horizontal input keeps
+    // the run alive, even between guest packets, and wins over a stale press.
+    if (this.dashDir !== input.moveX || this.z > 0) this.dashDir = 0;
+    if (this.dashDir === 0 && input.dashTriggerDir !== 0 && input.dashTriggerDir === input.moveX && this.z === 0) {
       this.dashDir = input.dashTriggerDir;
       this.facing = input.dashTriggerDir;
       this.playAnim('run', false);
-      this.setMotionAction('dash', 320);
       this.spawnFootDustPuff(true);
       this.spawnMotionAfterimage(this.classDef.accentColor, 0.52, 200);
       soundEngine.playDash();
@@ -1219,7 +1222,7 @@ export class Player extends Fighter {
     // Normal Jump trigger (uses per-class jumpVelocity & gravity)
     if (input.jumpPressed && this.z === 0) {
       this.vz = this.classDef.stats.jumpVelocity;
-      this.dashTimer = 0;
+      this.dashDir = 0;
       this.lastJumpPressTime = input.nowMs;
       this.backhopUsedThisAir = false;
       this.airStepUsedThisAir = false;
@@ -1231,7 +1234,7 @@ export class Player extends Fighter {
     if (input.attackPressed) {
       if (this.z > 8) {
         this.startJumpAttack();
-      } else if (this.dashTimer > 0) {
+      } else if (this.dashDir !== 0) {
         this.startDashAttack();
       } else {
         const nextStep = this.comboResetTimer > 0 && this.comboStep < this.classDef.maxCombo ? this.comboStep + 1 : 1;
@@ -1243,8 +1246,7 @@ export class Player extends Fighter {
     }
 
     // Movement (Dash or Walk)
-    if (this.dashTimer > 0) {
-      this.dashTimer -= dtMs;
+    if (this.dashDir !== 0) {
       const dashSpd = this.classDef.stats.spd * 2.15;
       this.vx = this.dashDir * dashSpd;
       this.vy = input.moveY * this.classDef.stats.spd * 0.45;
@@ -1412,7 +1414,7 @@ export class Player extends Fighter {
     this.isJumpAttack = false;
     this.paladinDiveArmed = false;
     this.clericJumpSlamArmed = false;
-    this.dashTimer = 0;
+    this.dashDir = 0;
     this.slideTimer = 0;
     this.isBackhopping = false;
     this.backhopTimer = 0;
@@ -1435,7 +1437,7 @@ export class Player extends Fighter {
     this.slideTimer = Player.SLIDE_DURATION_MS;
     this.slideDir = dir;
     this.facing = dir;
-    this.dashTimer = 0;
+    this.dashDir = 0;
     this.guarding = false;
     this.comboStep = 0;
     this.finishWindow.reset();
@@ -1456,7 +1458,7 @@ export class Player extends Fighter {
     this.backhopUsedThisAir = true;
     this.backhopTimer = Player.BACKHOP_DURATION_MS;
     this.backhopDir = (this.facing * -1) as 1 | -1;
-    this.dashTimer = 0;
+    this.dashDir = 0;
     this.guarding = false;
     this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, Player.BACKHOP_IFRAME_MS);
 
@@ -1477,7 +1479,7 @@ export class Player extends Fighter {
     const sk = getClassSkill(this.classDef.id, 'stun_strike');
     const w = this.getEquippedWeapon();
     this.facing = dir;
-    this.dashTimer = 0;
+    this.dashDir = 0;
     this.guarding = false;
     this.comboStep = 0;
     this.finishWindow.reset();
@@ -1505,7 +1507,7 @@ export class Player extends Fighter {
   private startRisingLauncher(): void {
     const sk = getClassSkill(this.classDef.id, 'rising_launcher');
     const w = this.getEquippedWeapon();
-    this.dashTimer = 0;
+    this.dashDir = 0;
     this.guarding = false;
     this.comboStep = 0;
     this.finishWindow.reset();
@@ -1567,7 +1569,7 @@ export class Player extends Fighter {
   }
 
   private startDashAttack(): void {
-    this.dashTimer = 0;
+    this.dashDir = 0;
     this.isDashAttack = true;
     this.isJumpAttack = false;
     this.isStunStrike = false;

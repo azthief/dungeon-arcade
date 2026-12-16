@@ -630,7 +630,7 @@ export class GuestWorldRenderer {
         .setDepth(e.groundY - 1);
 
       const bx = Math.round(e.x);
-      const by = Math.round(e.groundY - e.z - Math.max(58, Math.round(e.displayHeight * 0.84) + 10));
+      const by = Math.round(e.groundY - e.z - Math.max(58, e.displayHeight + 12));
       if (e.strikeMs !== undefined) {
         drawStrikeCue(this.strikeCues, bx, by, e.strikeMs);
         e.strikeMs = Math.max(0, e.strikeMs - dtMs);

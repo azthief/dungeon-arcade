@@ -190,7 +190,7 @@ export class BossOssian extends BossBase {
           this.beamAngle = this.facing > 0 ? -0.35 : Math.PI + 0.35;
           this.beamSweepDir = this.facing > 0 ? 1 : -1;
           soundEngine.playTrapTelegraph();
-          this.callbacks.onFloatingText?.(this.x, this.groundY - 148, '대마안 광선 전개!', '#7ef4ff');
+          this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '대마안 광선 전개!', '#7ef4ff');
         }
         break;
       }
@@ -475,7 +475,7 @@ export class BossOssian extends BossBase {
       this.beamAngle = this.facing > 0 ? -0.4 : Math.PI + 0.4;
       this.beamSweepDir = this.facing > 0 ? 1 : -1;
       soundEngine.playTrapTelegraph();
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 144, '심연 마안 광선!', '#7ef4ff');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '심연 마안 광선!', '#7ef4ff');
     } else if (pat === 1) {
       this.state = 'barrage_windup';
       this.stateTimer = 520;
@@ -484,11 +484,11 @@ export class BossOssian extends BossBase {
       this.state = 'petrify_windup';
       this.stateTimer = 860;
       soundEngine.playTrapTelegraph();
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 144, '석화의 시선! (등을 돌려 회피)', '#d8a6ff');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '석화의 시선! (등을 돌려 회피)', '#d8a6ff');
     } else if (pat === 3 && activeMinionCount < 2) {
       this.state = 'summon_cast';
       this.stateTimer = 760;
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 144, '사령 소환!', '#8cf2ff');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '사령 소환!', '#8cf2ff');
     } else if (pat === 4) {
       this.state = 'teleport_fade';
       this.stateTimer = 520;
@@ -499,7 +499,7 @@ export class BossOssian extends BossBase {
     } else {
       this.state = 'curse_cast';
       this.stateTimer = 720;
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 144, '저주 낙뢰!', '#a68cff');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '저주 낙뢰!', '#a68cff');
     }
   }
 

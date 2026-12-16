@@ -73,7 +73,7 @@ export class BossCarmilla extends BossBase {
     const prev = this.hp;
     this.hp = Math.min(this.maxHp, this.hp + amount);
     if (this.hp > prev) {
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 122, `+${this.hp - prev} 흡혈!`, '#ff7096');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), `+${this.hp - prev} 흡혈!`, '#ff7096');
     }
   }
 
@@ -105,7 +105,7 @@ export class BossCarmilla extends BossBase {
       this.shadow.setScale(2.2);
       soundEngine.playBossSlam();
       soundEngine.playBossRoar();
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 140, '괴수 변신! 블러드 아라크네!', '#ff5c8a');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '괴수 변신! 블러드 아라크네!', '#ff5c8a');
       this.callbacks.onPhase2Awaken(this);
     }
 
@@ -210,7 +210,7 @@ export class BossCarmilla extends BossBase {
         this.afterimageTimer -= dtMs;
         if (this.afterimageTimer <= 0) {
           this.afterimageTimer = 55;
-          this.callbacks.onSpawnAfterimage?.(
+          if (this.sprite.visible) this.callbacks.onSpawnAfterimage?.(
             this.x,
             this.groundY - this.z,
             this.getFlipX(),
@@ -282,7 +282,7 @@ export class BossCarmilla extends BossBase {
             [-85, 0, 85].forEach((vy) => {
               spawnVenom('magma_web', this.x + this.facing * 38, this.groundY, 30, this.facing * (speedX * 0.88), vy, 16, 1950);
             });
-            this.callbacks.onFloatingText?.(this.x, this.groundY - 115, '맹독 거미줄 분사!', '#6eff78');
+            this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '맹독 거미줄 분사!', '#6eff78');
           }
         }
         if (this.stateTimer <= 0) {

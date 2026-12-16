@@ -28,7 +28,7 @@ interface MidBossProfile {
   speedX: number;
 }
 
-const MID_BOSS_BY_STAGE: Record<StageId, MidBossProfile> = {
+export const MID_BOSS_BY_STAGE: Record<StageId, MidBossProfile> = {
   stage1: {
     archetype: 'minotaur',
     nameKo: '미궁의 미노타우로스 광전사',
@@ -257,7 +257,7 @@ export class SecretMidBoss extends BossBase {
     if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
       this.phase = 2;
       soundEngine.playBossRoar();
-      this.callbacks.onFloatingText?.(this.x, this.groundY - 125, '광폭화!', '#ff6e80');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '광폭화!', '#ff6e80');
       this.callbacks.onPhase2Awaken(this);
     }
 
@@ -361,7 +361,7 @@ export class SecretMidBoss extends BossBase {
             // Crashing into the wall shakes loose 2 ceiling rocks & briefly dazes Minotaur!
             soundEngine.playBossSlam();
             this.callbacks.onCameraShake(300, 0.013);
-            this.callbacks.onFloatingText?.(this.x, this.groundY - 122, '벽 충돌! 잠깐 기절!', '#ffe875');
+            this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '벽 충돌! 잠깐 기절!', '#ffe875');
             this.callbacks.onSpawnTelegraphStrike(player.x, player.groundY, 16, 'molten_drop', 820, 48, 26);
             this.callbacks.onSpawnTelegraphStrike(Phaser.Math.Clamp(player.x + 120, minX + 60, maxX - 60), 400, 16, 'molten_drop', 960, 48, 26);
             this.enterRecover(1050);
@@ -497,7 +497,7 @@ export class SecretMidBoss extends BossBase {
           this.stateTimer = 620;
           this.facing = dx >= 0 ? 1 : -1;
           soundEngine.playTrapTelegraph();
-          this.callbacks.onFloatingText?.(this.x, this.groundY - 128, '균열!', this.azure ? '#8feeff' : '#ff8aa0');
+          this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '균열!', this.azure ? '#8feeff' : '#ff8aa0');
         }
         break;
       }
@@ -721,7 +721,7 @@ export class SecretMidBoss extends BossBase {
           [-78, 0, 78].forEach((vy) => {
             spawnPoison('magma_web', this.x + this.facing * 42, this.groundY, 30, this.facing * 310, vy, 15, 1900);
           });
-          this.callbacks.onFloatingText?.(this.x, this.groundY - 118, '뱀꼬리 맹독 분사!', '#6eff78');
+          this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '뱀꼬리 맹독 분사!', '#6eff78');
         }
         if (this.stateTimer <= 0) this.enterRecover(580);
         break;
@@ -807,11 +807,11 @@ export class SecretMidBoss extends BossBase {
         this.state = 'bull_charge_windup';
         this.stateTimer = 600;
         soundEngine.playTrapTelegraph();
-        this.callbacks.onFloatingText?.(this.x, this.groundY - 118, '황소 광란 돌진!', '#ffb84d');
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '황소 광란 돌진!', '#ffb84d');
       } else if (pat === 1) {
         this.state = 'axe_whirlwind';
         this.stateTimer = 1280;
-        this.callbacks.onFloatingText?.(this.x, this.groundY - 118, '대도끼 휠윈드!', '#ffe066');
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '대도끼 휠윈드!', '#ffe066');
       } else {
         this.state = 'earth_cleave_windup';
         this.stateTimer = 540;
@@ -825,18 +825,18 @@ export class SecretMidBoss extends BossBase {
       } else if (pat === 1) {
         this.state = 'coin_spit';
         this.stateTimer = 520;
-        this.callbacks.onFloatingText?.(this.x, this.groundY - 112, '저주 보물 난사!', '#7ef4ff');
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '저주 보물 난사!', '#7ef4ff');
       } else {
         this.state = 'chest_hop';
         this.stateTimer = 1800;
-        this.callbacks.onFloatingText?.(this.x, this.groundY - 112, '미믹 연속 압사!', '#ffe066');
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '미믹 연속 압사!', '#ffe066');
       }
     } else if (this.archetype === 'gargoyle') {
       if (pat === 0) {
         this.state = 'stone_guard';
         this.stateTimer = 3000;
         soundEngine.playGuard(true);
-        this.callbacks.onFloatingText?.(this.x, this.groundY - 118, '석화 방어 태세!', '#c8d6e5');
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '석화 방어 태세!', '#c8d6e5');
       } else if (pat === (this.azure ? 2 : 1)) {
         this.state = 'sky_dive_rise';
         this.stateTimer = 680;
@@ -850,20 +850,20 @@ export class SecretMidBoss extends BossBase {
       if (pat === 0) {
         this.state = 'tri_breath';
         this.stateTimer = 860;
-        this.callbacks.onFloatingText?.(this.x, this.groundY - 115, '삼두 화염 브레스!', '#ff8c2e');
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '삼두 화염 브레스!', '#ff8c2e');
       } else if (pat === 1) {
         this.state = 'hound_pounce';
         this.stateTimer = 1500;
       } else {
         this.state = 'magma_eruption';
         this.stateTimer = 660;
-        this.callbacks.onFloatingText?.(this.x, this.groundY - 115, '용암 지면 폭발!', '#ffae42');
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '용암 지면 폭발!', '#ffae42');
       }
     } else if (this.archetype === 'griffin') {
       if (pat === 0) {
         this.state = 'gale_flap';
         this.stateTimer = 760;
-        this.callbacks.onFloatingText?.(this.x, this.groundY - 118, '폭풍 날개 돌풍!', '#9cf4ff');
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '폭풍 날개 돌풍!', '#9cf4ff');
       } else if (pat === 1) {
         this.chargeDir = this.x > (minX + maxX) * 0.5 ? -1 : 1;
         this.targetY = Phaser.Math.Clamp(player.groundY, 355, 456);
@@ -873,7 +873,7 @@ export class SecretMidBoss extends BossBase {
       } else {
         this.state = 'thunder_call';
         this.stateTimer = 960;
-        this.callbacks.onFloatingText?.(this.x, this.groundY - 118, '천둥 낙뢰 호출!', '#8ce8ff');
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '천둥 낙뢰 호출!', '#8ce8ff');
       }
     } else {
       // Chimera (Stage 5)

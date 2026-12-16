@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>붉은 일식의 성채 · 보스 도감</title>
+    <title>붉은 일식의 성채 · 몬스터 도감</title>
+    <link rel="icon" href="data:," />
     <style>
       * {
         box-sizing: border-box;
@@ -17,12 +18,14 @@
           'Noto Sans KR',
           sans-serif;
         min-height: 100svh;
+        grid-template-columns: minmax(0, 1fr);
         display: grid;
         place-items: center;
       }
       main {
-        width: min(96vw, 1240px, calc((100svh - 170px) * 2.11));
-        min-width: min(96vw, 690px);
+        position: relative;
+        width: min(96%, 1240px, calc((100svh - 170px) * 2.11));
+        min-width: min(96%, 690px);
         margin: 7px auto;
       }
       header,
@@ -142,8 +145,13 @@
         color: #eed6b5;
         font-weight: 700;
       }
-      #status[hidden] {
-        display: none;
+      /* A zero-width iframe during scene load can leave Phaser's canvas at 0 × 0. */
+      #boss[inert] {
+        position: absolute;
+        visibility: hidden;
+        overflow: hidden;
+        width: 100%;
+        height: 0;
       }
       .label {
         position: absolute;
@@ -239,6 +247,219 @@
           bottom: 2%;
         }
       }
+      [hidden] {
+        display: none !important;
+      }
+      .modes,
+      .motions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .modes button {
+        min-height: 39px;
+      }
+      .modes button[aria-pressed=true]::before {
+        content: '◆';
+        color: #ffce82;
+        margin-right: 7px;
+        font-size: 10px;
+      }
+      #gallery {
+        display: grid;
+        gap: 12px;
+      }
+      #gallery-status {
+        display: grid;
+        min-height: 44vh;
+        place-items: center;
+        color: #e8bf90;
+      }
+      .motions {
+        justify-content: center;
+      }
+      .motions button {
+        flex: 1;
+        min-height: 36px;
+      }
+      #playback {
+        background: #3a2935;
+        color: #ffda98;
+        border-color: #87583f;
+      }
+      #playback:disabled {
+        cursor: default;
+      }
+      #roster {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .entry,
+      #detail {
+        background: radial-gradient(ellipse at 50% 48%, var(--glow), transparent 69%),
+          linear-gradient(#100c1acc, #120e1b99 67%, #110a15 91%), var(--hall) center / cover;
+        color: #fff0d5;
+        border: 1px solid #644450;
+        box-shadow: inset 0 0 18px #0e0919a6, 0 6px 14px #05040966;
+        padding: 0;
+        position: relative;
+      }
+      .entry:hover,
+      .entry:focus-visible {
+        color: #ffda8b;
+        border-color: #f4be73;
+        box-shadow: inset 0 0 24px #d982431f;
+      }
+      .entry::before,
+      .entry::after {
+        position: absolute;
+        top: 7px;
+        font: 700 12px Georgia, serif;
+        color: #ecc494;
+        opacity: 0.8;
+      }
+      .entry::before {
+        content: attr(data-index);
+        left: 9px;
+      }
+      .entry::after {
+        content: '+';
+        right: 9px;
+        font-size: 17px;
+        line-height: 14px;
+      }
+      .entry strong {
+        display: block;
+        padding: 9px 2px 11px;
+        background: linear-gradient(#211222de, #130c19);
+        border-top: 1px solid #b3836447;
+        font-size: clamp(13px, 1.25vw, 17px);
+      }
+      .entry canvas,
+      #detail canvas {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        margin: 8px auto 0;
+        background: radial-gradient(ellipse 32% 7% at 50% 91%, #08040ce6, transparent);
+        filter: drop-shadow(0 2px 3px #0008);
+      }
+      #gallery-tip {
+        margin: 0;
+        font-size: 13px;
+        text-align: center;
+        color: #cfbdc2;
+      }
+      #detail {
+        position: fixed;
+        width: min(94vw, 610px);
+        max-height: 96svh;
+        max-width: none;
+        border-color: #c98b58;
+        border-radius: 8px;
+        margin: auto;
+        text-align: center;
+        overflow: auto;
+      }
+      #detail::backdrop {
+        background: #07040bd9;
+        backdrop-filter: blur(4px);
+      }
+      #detail canvas {
+        width: min(90%, 69svh);
+        margin-top: 12px;
+      }
+      #detail .description {
+        padding: 12px;
+        background: #180f1bf5;
+        border-top: 1px solid #754b39;
+      }
+      #detail h2 {
+        margin: 0;
+        color: #ffdb9a;
+        font-size: 21px;
+      }
+      #detail p {
+        margin: 6px 0 16px;
+        color: #ede1dd;
+        word-break: keep-all;
+      }
+      #detail button {
+        padding-inline: 8px;
+      }
+      #detail .arrow,
+      #dismiss {
+        position: absolute;
+        z-index: 1;
+        font-size: 24px;
+        line-height: 1;
+        min-width: 38px;
+        background: #170d1cb3;
+        color: #ffc771;
+      }
+      #prev { left: 8px; top: 33%; }
+      #next { right: 8px; top: 33%; }
+      #dismiss { top: 8px; right: 8px; }
+      @media (max-width: 850px) {
+        #roster {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        header {
+          flex-wrap: wrap;
+          row-gap: 10px;
+        }
+        .modes {
+          order: 3;
+          width: 100%;
+        }
+        .modes button {
+          flex: 1;
+        }
+        #motions button {
+          min-width: 20%;
+        }
+      }
+      @media (min-width: 581px) and (max-width: 850px) {
+        .entry:last-child {
+          grid-column: 2;
+        }
+      }
+      @media (max-width: 580px) {
+        #roster {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 7px;
+        }
+        .motions {
+          gap: 5px;
+        }
+        .motions button,
+        .ctrl button {
+          padding: 6px 7px;
+          font-size: 13px;
+        }
+        #motions button {
+          min-width: 22%;
+        }
+        header span {
+          font-size: 8px;
+          letter-spacing: 0.1em;
+        }
+        nav button {
+          padding-inline: 2px;
+          font-size: 11px;
+        }
+        nav button b {
+          margin-right: 4px;
+        }
+        footer {
+          gap: 7px;
+        }
+        .ctrl {
+          gap: 4px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -246,29 +467,60 @@
       <header>
         <div>
           <span>CITADEL OF THE BLOOD ECLIPSE</span>
-          <h1>보스 도감<small id="place"></small></h1>
+          <h1><b id="heading">보스 도감</b><small id="place"></small></h1>
+        </div>
+        <div class="modes" role="group" aria-label="도감 분류">
+          <button id="boss-mode" aria-controls="boss">보스 · 중간보스</button>
+          <button id="regular-mode" aria-controls="gallery">일반 몬스터</button>
         </div>
         <a href="./index.html?skipIntro=1" target="_blank" rel="noopener">게임 시작 ↗</a>
       </header>
-      <nav aria-label="스테이지"></nav>
-      <figure>
-        <iframe
-          src="./index.html?skipIntro=1"
-          tabindex="-1"
-          title="중간보스와 스테이지 보스 동작 미리보기"
-        ></iframe>
-        <div class="label"><b>◆ MID-BOSS ◆</b><strong id="left"></strong></div>
-        <div class="label alt"><b>◆ BOSS ◆</b><strong id="right"></strong></div>
-        <div id="status" role="status">성채의 문을 여는 중…</div>
-      </figure>
-      <footer>
-        <div class="ctrl">
-          <button id="base">기본형</button><button id="awaken">각성</button
-          ><button id="final" hidden>최종형</button>
-        </div>
-        <span id="tip"></span>
-        <div class="ctrl"><button id="attack">공격 동작</button><button id="pause">일시정지</button></div>
-      </footer>
+      <section id="boss" aria-label="보스 도감">
+        <nav aria-label="스테이지"></nav>
+        <figure>
+          <iframe
+            tabindex="-1"
+            title="중간보스와 스테이지 보스 동작 미리보기"
+          ></iframe>
+          <div class="label"><b>◆ MID-BOSS ◆</b><strong id="left"></strong></div>
+          <div class="label alt"><b>◆ BOSS ◆</b><strong id="right"></strong></div>
+          <div id="status" role="status">성채의 문을 여는 중…</div>
+        </figure>
+        <footer>
+          <div class="ctrl">
+            <button id="base">기본형</button><button id="awaken">각성</button
+            ><button id="final" hidden>최종형</button>
+          </div>
+          <span id="tip"></span>
+          <div class="ctrl"><button id="attack">공격 동작</button><button id="pause">일시정지</button></div>
+        </footer>
+      </section>
+      <section id="gallery" aria-label="일반 몬스터 도감" hidden>
+        <div id="gallery-status" role="status">몬스터를 불러오는 중…</div>
+        <div id="gallery-actions"></div>
+        <div id="roster"></div>
+        <p id="gallery-tip" hidden>몬스터를 선택하면 동작을 크게 볼 수 있습니다.</p>
+        <dialog id="detail" aria-labelledby="detail-name">
+          <button id="dismiss" aria-label="닫기" autofocus>×</button>
+          <button class="arrow" id="prev" aria-label="이전 몬스터">‹</button>
+          <button class="arrow" id="next" aria-label="다음 몬스터">›</button>
+          <canvas aria-hidden="true"></canvas>
+          <div class="description">
+            <h2 id="detail-name" aria-live="polite"></h2>
+            <p id="detail-note"></p>
+            <div id="detail-actions"></div>
+          </div>
+        </dialog>
+      </section>
+      <div id="motions" class="motions" role="group" aria-label="몬스터 동작" hidden>
+        <button data-motion="idle">대기</button>
+        <button data-motion="walk">이동</button>
+        <button data-motion="attack">공격</button>
+        <button data-motion="guard">방어</button>
+        <button data-motion="hurt">피격</button>
+        <button data-motion="down">쓰러짐</button>
+        <button id="playback">일시정지</button>
+      </div>
     </main>
     <script>
       const $ = (s) => document.querySelector(s),
@@ -384,10 +636,11 @@
           b.sprite.setFlipX(true);
           b.sprite.setPosition(b.x, 393).setDepth(404);
           changeForm(form);
+          await wait(85);
           busy = false;
           ui();
-          await wait(85);
           statusBox.hidden = true;
+          if (!gallery.hidden) g.loop.sleep();
         } catch (err) {
           fail(err);
         }
@@ -460,7 +713,12 @@
       function tick(now) {
         const dt = Math.min(0.06, (now - last) * 0.001);
         last = now;
-        if (!busy && s && !paused) {
+        if (!gallery.hidden) {
+          if (!still && !playback.disabled) {
+            elapsed += dt;
+            renderGallery();
+          }
+        } else if (!busy && s && !paused) {
           t += dt;
           pose();
         }
@@ -486,7 +744,6 @@
         busy = false;
         ready = true;
         await openStage(5);
-        requestAnimationFrame(tick);
       }
       $('#pause').onclick = () => {
         paused = !paused;
@@ -500,7 +757,174 @@
         ui();
       };
       ['base', 'awaken', 'final'].forEach((n, i) => ($('#' + n).onclick = () => changeForm(i + 1)));
-      init().catch(fail);
+      // The gallery reads the game atlases directly. It can be opened without booting Phaser.
+      const cast = [
+        ['skeleton', '해골 병사', '작은 방패 뒤에서 칼을 빼내 재빠르게 찌릅니다.', '#e69a504d'],
+        ['cultist', '적월 광신도', '붉은 구슬로 저주를 쏘고, 가까이 다가가면 순간이동합니다.', '#ff395f55'],
+        ['wraith', '갑주 망령', '그림자 속으로 사라졌다가 등 뒤에서 낫을 휘두릅니다.', '#20d8d15c'],
+        ['ghoul', '납골당 구울', '옆으로 빠르게 파고들어 긴 발톱을 뻗습니다.', '#8ac8454d'],
+        ['crimson_knight', '핏빛 기사', '방패로 앞을 막고 긴 도끼창으로 반격합니다.', '#ff363644'],
+        ['mirror_knight', '거울 방패 기사', '거울 방패로 화살과 단검을 되돌려 보냅니다.', '#58b9ff66'],
+        ['shadow_thief', '그림자 도적', '가까이 붙어 전리품을 훔친 뒤 달아납니다.', '#b85cff55'],
+        ['hellhound', '지옥 사냥개', '불길을 두르고 뛰어들거나 멀리서 화염구를 뿜습니다.', '#ff70184d'],
+        ['blood_bat', '거대 흡혈박쥐', '공중을 선회하다 급강하하거나 음파로 공격합니다.', '#f34d9c55'],
+        ['magma_spider', '용암 거미', '멀리서는 용암 거미줄을 뿜고 가까이서는 송곳니로 뭅니다.', '#ffa83e55'],
+      ];
+      const gallery = $('#gallery');
+      const detail = $('#detail');
+      const controls = $('#motions');
+      const playback = $('#playback');
+      const motionButtons = [...controls.querySelectorAll('[data-motion]')];
+      const cards = [];
+      let selected = 0;
+      let motion = 'idle';
+      let still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let elapsed = 0;
+      let loading;
+
+      function draw(canvas, monster) {
+        const { entry, image } = monster;
+        const clip = entry.animations[motion];
+        // Leave a short recovery beat between swings at the game's attack speed.
+        const count = clip.frames.length;
+        const cycle = motion === 'attack' ? count * 2 : count;
+        const frame = clip.frames[Math.min(count - 1, Math.floor(elapsed * clip.frameRate) % cycle)];
+        if (canvas.dataset.last === monster.key + frame) return;
+        const w = entry.frameWidth;
+        const h = entry.frameHeight;
+        const cols = image.naturalWidth / w;
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
+        }
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(image, (frame % cols) * w, Math.floor(frame / cols) * h, w, h, 0, 0, w, h);
+        canvas.dataset.last = monster.key + frame;
+      }
+
+      function renderGallery() {
+        if (gallery.hidden || !cards.length) return;
+        if (detail.open) draw($('#detail canvas'), cards[selected]);
+        else cards.forEach((monster) => draw(monster.canvas, monster));
+      }
+
+      function updateControls() {
+        motionButtons.forEach((button) => pressed(button, button.dataset.motion === motion));
+        const single = cards.every(({ entry }) => entry.animations[motion].frames.length === 1);
+        playback.disabled = single;
+        playback.textContent = single ? '정지 자세' : still ? '재생' : '일시정지';
+        renderGallery();
+      }
+
+      motionButtons.forEach((button) => {
+        button.onclick = () => {
+          motion = button.dataset.motion;
+          elapsed = 0;
+          still = false;
+          updateControls();
+        };
+      });
+      playback.onclick = () => {
+        still = !still;
+        updateControls();
+      };
+
+      function inspect(index) {
+        selected = (index + cards.length) % cards.length;
+        const { name, note, glow } = cards[selected];
+        detail.style.setProperty('--glow', glow);
+        $('#detail-name').textContent = name;
+        $('#detail-note').textContent = note;
+        if (!detail.open) {
+          $('#detail-actions').append(controls);
+          detail.showModal();
+        }
+        renderGallery();
+      }
+      $('#prev').onclick = () => inspect(selected - 1);
+      $('#next').onclick = () => inspect(selected + 1);
+      $('#dismiss').onclick = () => detail.close();
+      detail.onclick = (e) => {
+        if (e.target !== detail) return;
+        const box = detail.getBoundingClientRect();
+        if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) {
+          detail.close();
+        }
+      };
+      detail.onkeydown = (e) => {
+        if (e.key === 'ArrowLeft') inspect(selected - 1);
+        if (e.key === 'ArrowRight') inspect(selected + 1);
+      };
+      detail.onclose = () => {
+        $('#gallery-actions').append(controls);
+        renderGallery();
+      };
+
+      async function loadGallery() {
+        const response = await fetch('./assets/manifest.json');
+        if (!response.ok) throw Error('Missing asset manifest');
+        const { sprites, backgrounds } = await response.json();
+        gallery.style.setProperty('--hall', 'url("' + backgrounds.stage1.path + '")');
+        const loaded = await Promise.all(cast.map(async ([key, name, note, glow]) => {
+          const entry = sprites['enemy_' + key];
+          const image = new Image();
+          image.src = entry.path;
+          await image.decode();
+          return { key, name, note, glow, entry, image, canvas: document.createElement('canvas') };
+        }));
+        loaded.forEach((monster, i) => {
+          const card = document.createElement('button');
+          card.className = 'entry';
+          card.dataset.index = String(i + 1).padStart(2, '0');
+          card.style.setProperty('--glow', monster.glow);
+          card.setAttribute('aria-haspopup', 'dialog');
+          const name = document.createElement('strong');
+          name.textContent = monster.name;
+          card.append(monster.canvas, name);
+          card.onclick = () => inspect(i);
+          cards.push(monster);
+          $('#roster').append(card);
+        });
+        $('#gallery-status').hidden = true;
+        $('#gallery-actions').append(controls);
+        controls.hidden = $('#gallery-tip').hidden = false;
+        updateControls();
+      }
+
+      let booting = false;
+      function showMode() {
+        const ordinary = location.hash === '#monsters';
+        gallery.hidden = !ordinary;
+        $('#boss').toggleAttribute('inert', ordinary);
+        pressed($('#regular-mode'), ordinary);
+        pressed($('#boss-mode'), !ordinary);
+        $('#heading').textContent = ordinary ? '일반 몬스터 도감' : '보스 도감';
+        $('#place').hidden = ordinary;
+        if (ordinary) {
+          if (ready && !busy) g.loop.sleep();
+          loading ??= loadGallery().catch((err) => {
+            console.error(err);
+            $('#gallery-status').textContent = '몬스터를 불러오지 못했습니다. 페이지를 새로고침해 주세요.';
+          });
+          renderGallery();
+        } else {
+          if (detail.open) detail.close();
+          if (!booting) {
+            booting = true;
+            iframe.src = './index.html?skipIntro=1';
+            init().catch(fail);
+          } else if (ready) {
+            g.loop.wake();
+            g.scale.refresh();
+          }
+        }
+      }
+      $('#regular-mode').onclick = () => { location.hash = 'monsters'; };
+      $('#boss-mode').onclick = () => { location.hash = 'bosses'; };
+      window.addEventListener('hashchange', showMode);
+      showMode();
+      requestAnimationFrame(tick);
     </script>
   </body>
 </html>
