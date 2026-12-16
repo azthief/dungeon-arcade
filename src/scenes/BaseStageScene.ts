@@ -6045,6 +6045,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         })),
       props: this.props.map((pr, idx) => ({ idx, broken: pr.broken, hp: pr.hp })),
       hazards: this.hazards.map((hz, idx) => ({ idx, ...hz.getNetState() })),
+      rockfall: this.dynamicEvents?.getRockfall(),
       gimmicks: this.gimmicks.map((g, idx) => g.getNetState(idx)),
       strikes: this.strikeTasks.map((st) => ({
         id: this.getNetId(st),
@@ -6205,6 +6206,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
       for (const g of this.latestGuestSnapshot.gimmicks ?? []) {
         this.gimmicks[g.idx]?.applyNetVisual(g, realDtSec, this.player.x);
       }
+      this.dynamicEvents?.drawCatacombs(
+        this.latestGuestSnapshot.players,
+        this.latestGuestSnapshot.gimmicks?.length ? this.gimmicks : [],
+        !!this.latestGuestSnapshot.boss?.alive,
+        this.latestGuestSnapshot.rockfall,
+        this.arenaMaxX,
+        realDtSec
+      );
 
       const fx = getArcadePostFX(cam);
       if (fx) {

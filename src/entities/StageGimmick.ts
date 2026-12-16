@@ -6,12 +6,18 @@ import {
   StageMechanicType,
   WaveGimmickEvent,
 } from '../types/game';
-import type { NetGimmickState } from '../net/CoopProtocol';
+import { ROCK_ENTRY_OFFSET, Rockfall } from '../graphics/Rockfall';
+import type { NetGimmickState, NetRockfall } from '../net/CoopProtocol';
 import { Player } from './Player';
 import { Enemy } from './Enemy';
 import { StageHazard } from './StageHazard';
 import { fixtureParts, hangingFixture, drawChain } from '../graphics/StageFixtures';
 import { soundEngine } from '../audio/SoundEngine';
+
+const fixtureLights: Record<StageGimmickType, number> = {
+  cathedral_bell: 0xffb736, soul_brazier: 0x43efff, blood_altar: 0xff2946,
+  steam_valve: 0x46caff, lightning_rod: 0x75defe, chandelier_drop: 0xffbb53,
+};
 
 export interface StageGimmickCallbacks {
   onHitEnemiesInRadius: (
@@ -65,6 +71,8 @@ export class StageGimmickObject {
   private topGfx: Phaser.GameObjects.Graphics;
   private parts: ReturnType<typeof fixtureParts>;
   private lamp?: Phaser.GameObjects.Image;
+  private readonly partScale: { x: number; y: number };
+  private readonly glow: Phaser.GameObjects.Image;
   private labelTxt: Phaser.GameObjects.Text;
 
   constructor(scene: Phaser.Scene, def: GimmickPlacement) {
@@ -87,6 +95,14 @@ export class StageGimmickObject {
 
     this.gfx = scene.add.graphics().setDepth(this.groundY - 2);
     this.parts = fixtureParts(scene, this.type, this.x, this.groundY);
+    const { part } = this.parts;
+    this.partScale = { x: part.scaleX, y: part.scaleY };
+    const centerY = part.y + (this.type === 'cathedral_bell' ? 28 : this.type === 'soul_brazier' ? -10 : 0);
+    this.glow = scene.add.image(this.x, centerY, 'fx_soft_glow')
+      .setDepth(this.groundY + 1)
+      .setTint(fixtureLights[this.type])
+      .setDisplaySize(87, 87)
+      .setBlendMode(Phaser.BlendModes.ADD);
     if (this.type === 'chandelier_drop') {
       this.lamp = hangingFixture(scene, false, this.x + 110, this.groundY - 180, this.groundY + 1);
     }
@@ -193,6 +209,7 @@ export class StageGimmickObject {
         cb.onHitEnemiesInRadius(this.x, this.groundY, 200, 95, 28, 190, 170, 0xff426e, 1.2, 900);
         cb.onAddScore(500);
         this.labelTxt.setVisible(false);
+        this.glow.setVisible(false);
         this.parts.base.setVisible(false);
         this.parts.part.setVisible(false);
         this.gfx.clear();
@@ -303,9 +320,14 @@ export class StageGimmickObject {
     const pulse = 0.65 + 0.35 * Math.sin(t * 5.2);
     const ready = this.cooldownMs <= 0;
     const part = this.parts.part;
-    part.setTint(ready ? 0xffffff : 0x80798c);
+    const strength = this.type === 'soul_brazier' ? (this.activated ? 0.96 : 0.16) : ready ? 0.48 : 0.08;
+    this.glow.setAlpha(this.hitFlashMs > 0 ? 1 : strength * pulse);
+    part.setTint(ready ? (this.type === 'chandelier_drop' ? 0xffb974 : 0xffffff) : 0x858394);
     if (this.hitFlashMs > 0) part.setTintFill(0xfff5ca);
 
+    // Ground the painted objects without scaling their shadows with the moving parts.
+    const width = this.parts.base.displayWidth;
+    this.gfx.fillStyle(0x0a0514, 0.52).fillEllipse(x, y + 2, width, 12);
     if (this.type === 'cathedral_bell') {
       // Swing from the upper loop after a strike and settle under gravity.
       const elapsed = (7500 - this.cooldownMs) / 1000;
@@ -316,7 +338,10 @@ export class StageGimmickObject {
         this.topGfx.lineBetween(sx, y - 56, sx, y - 44);
       }
     } else if (this.type === 'soul_brazier') {
-      part.setVisible(this.activated).setScale(0.49 + pulse * 0.035, 0.45 + 0.1 * Math.sin(t * 11) ** 2);
+      part.setVisible(this.activated).setScale(
+        this.partScale.x * (0.98 + pulse * 0.07),
+        this.partScale.y * (0.9 + 0.2 * Math.sin(t * 11) ** 2)
+      );
       for (let i = 0; i < 5; i++) {
         const u = (t * 0.69 + i * 0.2) % 1;
         const px = x + 13 * Math.sin(i * 7.5 + u * 3);
@@ -370,18 +395,19 @@ export class StageGimmickObject {
     this.gfx.destroy();
     this.topGfx.destroy();
     this.labelTxt.destroy();
+    this.glow.destroy();
     this.parts.base.destroy();
     this.parts.part.destroy();
     this.lamp?.destroy();
   }
 }
 
+const BOULDER_WARNING_MS = 820;
+
 interface RollingBoulder {
   x: number;
   groundY: number;
   vx: number;
-  radius: number;
-  rot: number;
   hitPlayers: Set<object>;
   hitEnemies: Set<object>;
 }
@@ -405,6 +431,9 @@ export class StageDynamicEventController {
 
   // Rolling boulders (Stage 2A)
   private boulders: RollingBoulder[] = [];
+  private rockfall?: Rockfall;
+  private pools: Phaser.GameObjects.Image[] = [];
+  private warningActive = false;
   private boulderSpawnTimerMs = 1200;
   private boulderWarningLaneY: number | null = null;
   private boulderWarningTimerMs = 0;
@@ -433,7 +462,7 @@ export class StageDynamicEventController {
     this.worldOverlayGfx = scene.add.graphics().setDepth(320);
     this.screenOverlayGfx = scene.add.graphics().setScrollFactor(0).setDepth(4200);
     this.statusText = scene.add
-      .text(scene.scale.width / 2, 114, '', {
+      .text(scene.scale.width / 2, 167, '', {
         fontSize: '12px',
         fontStyle: 'bold',
         color: '#ffe89c',
@@ -459,6 +488,7 @@ export class StageDynamicEventController {
 
   public setWaveEvent(evt: WaveGimmickEvent | null, arenaMinX: number, arenaMaxX: number, cb: StageGimmickCallbacks): void {
     this.activeWaveEvent = evt;
+    this.rockfall?.draw(undefined, arenaMaxX, 1);
     this.boulders = [];
     this.boulderWarningLaneY = null;
     this.boulderSpawnTimerMs = 1400;
@@ -496,51 +526,15 @@ export class StageDynamicEventController {
     let hudMsg = '';
     let hudColor = '#ffe89c';
 
-    // 1. Stage 2A: Catacombs Darkness lifted by lighting Soul Braziers
-    if (this.mechanic === 'catacombs_darkness') {
-      const braziers = gimmicks.filter((g) => g.type === 'soul_brazier');
-      const litCount = braziers.filter((g) => g.activated).length;
-      const total = Math.max(1, braziers.length);
-      const darkAlpha = bossActive ? 0.14 : Phaser.Math.Clamp(0.46 - (litCount / total) * 0.34, 0.1, 0.46);
-      const { width, height } = this.scene.scale;
-      this.screenOverlayGfx.fillStyle(0x040712, darkAlpha);
-      this.screenOverlayGfx.fillRect(0, 0, width, height);
-
-      // Subtle warm-cyan illumination pools around alive players & lit braziers
-      for (const p of players) {
-        if (!p.alive) continue;
-        this.worldOverlayGfx.fillStyle(0x5ae8ff, 0.08);
-        this.worldOverlayGfx.fillEllipse(p.x, p.groundY - 26, 220, 120);
-      }
-      for (const b of braziers) {
-        if (!b.activated) continue;
-        this.worldOverlayGfx.fillStyle(0x5ae8ff, 0.12);
-        this.worldOverlayGfx.fillEllipse(b.x, b.groundY - 20, 320, 160);
-      }
-      if (!bossActive && litCount < total) {
-        hudMsg = `납골당 암흑 — 성화 화로 점화 (${litCount}/${total})`;
-        hudColor = '#8cf2ff';
-      }
-    }
-
-    // 2. Stage 2A Wave 2: Rolling Bone Boulders
+    // Stage 2A Wave 2: Rolling Bone Boulders
     if (this.activeWaveEvent === 'rolling_boulders') {
       if (this.boulderWarningLaneY !== null) {
         this.boulderWarningTimerMs -= dtMs;
-        // Draw flashing lane arrow warning on right edge of arena
-        const pulse = 0.5 + 0.5 * Math.sin(this.windAnimTime * 22);
-        this.worldOverlayGfx.fillStyle(0xff425c, 0.18 + 0.18 * pulse);
-        this.worldOverlayGfx.fillRect(arenaMinX, this.boulderWarningLaneY - 20, arenaMaxX - arenaMinX, 40);
-        this.worldOverlayGfx.lineStyle(2, 0xffd066, 0.9 * pulse);
-        this.worldOverlayGfx.strokeRect(arenaMinX, this.boulderWarningLaneY - 20, arenaMaxX - arenaMinX, 40);
-
         if (this.boulderWarningTimerMs <= 0) {
           this.boulders.push({
-            x: arenaMaxX + 26,
+            x: arenaMaxX + ROCK_ENTRY_OFFSET,
             groundY: this.boulderWarningLaneY,
             vx: -390,
-            radius: 30,
-            rot: 0,
             hitPlayers: new Set(),
             hitEnemies: new Set(),
           });
@@ -553,7 +547,7 @@ export class StageDynamicEventController {
         if (this.boulderSpawnTimerMs <= 0) {
           const lanes = [362, 408, 452];
           this.boulderWarningLaneY = lanes[Math.floor(Math.random() * lanes.length)];
-          this.boulderWarningTimerMs = 820;
+          this.boulderWarningTimerMs = BOULDER_WARNING_MS;
           soundEngine.playTrapTelegraph();
         }
       }
@@ -561,27 +555,6 @@ export class StageDynamicEventController {
       for (let i = this.boulders.length - 1; i >= 0; i--) {
         const b = this.boulders[i];
         b.x += b.vx * dtSec;
-        b.rot -= dtSec * 8.5;
-
-        // Draw rolling bone boulder
-        this.worldOverlayGfx.fillStyle(0x000000, 0.45);
-        this.worldOverlayGfx.fillEllipse(b.x, b.groundY + 5, 58, 18);
-        this.worldOverlayGfx.fillStyle(0xb9b0a8, 0.98);
-        this.worldOverlayGfx.fillCircle(b.x, b.groundY - b.radius + 4, b.radius);
-        this.worldOverlayGfx.lineStyle(3, 0x3b3036, 0.95);
-        this.worldOverlayGfx.strokeCircle(b.x, b.groundY - b.radius + 4, b.radius);
-        // Rotating skull/rib spokes
-        for (let k = 0; k < 4; k++) {
-          const a = b.rot + (k * Math.PI) / 2;
-          this.worldOverlayGfx.lineStyle(2.5, 0xeae2d6, 0.85);
-          this.worldOverlayGfx.lineBetween(
-            b.x,
-            b.groundY - b.radius + 4,
-            b.x + Math.cos(a) * (b.radius - 5),
-            b.groundY - b.radius + 4 + Math.sin(a) * (b.radius - 5)
-          );
-        }
-
         // Hit players (can jump over!)
         for (const p of players) {
           if (!p.alive || b.hitPlayers.has(p)) continue;
@@ -603,8 +576,10 @@ export class StageDynamicEventController {
           this.boulders.splice(i, 1);
         }
       }
-      hudMsg = '낙석 경보 — 해골 바위 회피! (점프 또는 상하 이동)';
-      hudColor = '#ffcf70';
+    }
+    if (this.mechanic === 'catacombs_darkness') {
+      this.drawCatacombs(players, gimmicks, bossActive, this.getRockfall(), arenaMaxX);
+      return;
     }
 
     // 3. Stage 2B Wave 2: Blood Altar objective indicator
@@ -778,7 +753,69 @@ export class StageDynamicEventController {
     }
   }
 
+  public getRockfall(): NetRockfall | undefined {
+    if (this.activeWaveEvent !== 'rolling_boulders') return;
+    return {
+      warning: this.boulderWarningLaneY === null
+        ? undefined
+        : { y: this.boulderWarningLaneY, progress: 1 - this.boulderWarningTimerMs / BOULDER_WARNING_MS },
+      stones: this.boulders.map(b => ({ x: Math.round(b.x * 10) / 10, y: b.groundY })),
+    };
+  }
+
+  // Share the lighting, cue and moving artwork. Only the host chooses lanes
+  // and runs the damage checks.
+  public drawCatacombs(
+    players: readonly { alive: boolean; x: number; groundY: number }[],
+    gimmicks: StageGimmickObject[],
+    bossActive: boolean,
+    state: NetRockfall | undefined,
+    right: number,
+    guestDt?: number
+  ): void {
+    if (this.mechanic !== 'catacombs_darkness') return;
+    if (guestDt !== undefined) {
+      if (state?.warning && !this.warningActive) soundEngine.playTrapTelegraph();
+      this.warningActive = !!state?.warning;
+    }
+    if (state && !this.rockfall) this.rockfall = new Rockfall(this.scene);
+    this.rockfall?.draw(state, right, guestDt === undefined ? 1 : Math.min(1, guestDt * 36));
+
+    const braziers = gimmicks.filter(g => g.type === 'soul_brazier');
+    const lit = braziers.filter(g => g.activated);
+    const { width, height } = this.scene.scale;
+    const shade = bossActive ? 0.14 : 0.46 - lit.length / Math.max(1, braziers.length) * 0.34;
+    this.screenOverlayGfx.clear();
+    if (braziers.length) this.screenOverlayGfx.fillStyle(0x040712, shade).fillRect(0, 0, width, height);
+
+    let index = 0;
+    const illuminate = (x: number, y: number, size: number, intensity: number) => {
+      const light = this.pools[index++] ?? this.addPool();
+      light.setVisible(true).setPosition(x, y).setDisplaySize(size, size * 0.55).setAlpha(intensity);
+    };
+    if (braziers.length) {
+      for (const p of players) if (p.alive) illuminate(p.x, p.groundY - 26, 300, 0.14);
+      for (const b of lit) illuminate(b.x, b.groundY - 20, 405, 0.34);
+    }
+    for (; index < this.pools.length; index++) this.pools[index].setVisible(false);
+
+    if (state) {
+      this.statusText.setText('해골 바위  ◆  점프 또는 위아래로 회피').setColor('#ffcf70').setVisible(true);
+    } else if (!bossActive && lit.length < braziers.length) {
+      this.statusText.setText(`납골당 암흑 — 성화 화로 점화 (${lit.length}/${braziers.length})`).setColor('#8cf2ff').setVisible(true);
+    } else this.statusText.setVisible(false);
+  }
+
+  private addPool(): Phaser.GameObjects.Image {
+    const pool = this.scene.add.image(0, 0, 'fx_soft_glow').setDepth(320)
+      .setBlendMode(Phaser.BlendModes.ADD).setTint(0x5ae8ff);
+    this.pools.push(pool);
+    return pool;
+  }
+
   public destroy(): void {
+    this.rockfall?.destroy();
+    for (const pool of this.pools) pool.destroy();
     this.worldOverlayGfx.destroy();
     this.screenOverlayGfx.destroy();
     this.statusText.destroy();

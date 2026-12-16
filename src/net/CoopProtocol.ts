@@ -211,6 +211,11 @@ export interface NetHazardState {
   suppressed?: boolean;
 }
 
+export interface NetRockfall {
+  warning?: { y: number; progress: number };
+  stones: Array<{ x: number; y: number }>;
+}
+
 export interface NetGimmickState {
   idx: number;
   hp: number;
@@ -299,6 +304,7 @@ export interface WorldSnapshot {
   props: NetPropState[];
   hazards: NetHazardState[];
   gimmicks?: NetGimmickState[];
+  rockfall?: NetRockfall;
   strikes: NetStrikeState[];
   secretDoors: Array<{ id: string; cleared: boolean }>;
   secretRoom?: {

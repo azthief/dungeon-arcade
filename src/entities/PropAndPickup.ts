@@ -1,3 +1,4 @@
+import { setUrn } from '../graphics/FixtureArt';
 import Phaser from 'phaser';
 import { PickupType, PropType, WeaponId } from '../types/game';
 import { WEAPON_MAP } from '../data/weapons';
@@ -37,6 +38,7 @@ export class DestructibleProp {
       .setOrigin(resolved.originX, resolved.originY)
       .setScale(resolved.scale)
       .setDepth(groundY + 5);
+    if (type === 'urn') setUrn(this.sprite, false);
   }
 
   public takeHit(): boolean {
@@ -78,7 +80,8 @@ export class DestructibleProp {
         .setScale(open.scale)
         .setAlpha(0.95);
     } else {
-      this.sprite.setFrame(1).setAlpha(0.8);
+      if (!setUrn(this.sprite, true)) this.sprite.setFrame(1);
+      this.sprite.setAlpha(0.8);
       this.shadow.setAlpha(0.48);
     }
     if (this.sprite.visible) this.playBreak();

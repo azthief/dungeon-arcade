@@ -1,3 +1,4 @@
+import { fixtureSprite, paintedFixture, plates } from './FixtureArt';
 import type Phaser from 'phaser';
 import type { HazardType, StageGimmickType } from '../types/game';
 import { Ink, gold, ink, steel } from './boss/Ink';
@@ -206,7 +207,7 @@ const pivot: Record<StageGimmickType, number> = {
 };
 
 export function fixtureParts(scene: Phaser.Scene, type: StageGimmickType, x: number, y: number) {
-  return {
+  return paintedFixture(scene, type, x, y) ?? {
     base: relief(scene, type, x, y, y - 1, 108, 132, 116, (d) => frame(d, type)),
     part: relief(scene, type + '-part', x, y - pivot[type], y + 2, 112, 128, 64, (d) => mechanism(d, type)),
   };
@@ -251,6 +252,9 @@ function crucible(d: Ink): void {
 }
 
 export function hangingFixture(scene: Phaser.Scene, lava: boolean, x: number, y: number, depth: number) {
+  const sprite = lava ? fixtureSprite(scene, 'crucible', x, y, 93, 76)
+    : fixtureSprite(scene, 'chandelier', x, y, 96, 91);
+  if (sprite) return sprite.setDepth(depth);
   return relief(scene, lava ? 'crucible' : 'chandelier', x, y, depth, 120, 96, 54, lava ? crucible : chandelier);
 }
 
@@ -356,6 +360,9 @@ function sigil(d: Ink, type: HazardType): void {
 }
 
 export function floorTrap(scene: Phaser.Scene, type: HazardType, x: number, y: number, rx: number, ry: number) {
+  const name = plates[type];
+  const art = name && fixtureSprite(scene, name, x, y, rx * 2.04, ry * 2.04);
+  if (art) return art.setDepth(305);
   const plate = relief(scene, 'floor-' + type, x, y, 305, 116, 62, 31, (d) => {
     if (type === 'spike_trap') spikePlate(d);
     else if (type === 'lava_geyser' || type === 'flame_vent') vent(d, type === 'lava_geyser');
