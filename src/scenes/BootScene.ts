@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { CLASS_LIST } from '../data/classes';
+import { selectionArt } from '../graphics/select/HeroSelection';
 import { generateAllSprites } from '../graphics/SpriteGenerator';
 import { ARCADE_PIPELINE_KEY, ArcadePostFXPipeline } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
@@ -24,6 +26,11 @@ export class BootScene extends Phaser.Scene {
   public preload(): void {
     const { width, height } = this.scale;
     this.queuedExternalAssets = false;
+
+    // Start the full-resolution selection art alongside the Phaser load.
+    for (const url of [selectionArt('bastion'), ...CLASS_LIST.map(cls => selectionArt(cls.id))]) {
+      new Image().src = url;
+    }
 
     this.add
       .text(width / 2, height / 2, '붉은 일식의 성채를 불러오는 중...', {

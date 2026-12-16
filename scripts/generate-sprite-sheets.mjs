@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Generates all 19 multi-frame articulated 2D sprite sheets into public/assets/sprites/<id>_sheet.png
+ * Generates enemy and boss sprite sheets into public/assets/sprites/<id>_sheet.png
  * using headless Chrome's native Skia Canvas 2D renderer (zero external npm dependencies).
  *
  * Usage:
@@ -161,7 +161,10 @@ async function main() {
     fs.mkdirSync(OUT_DIR, { recursive: true });
     fs.mkdirSync(PREVIEW_DIR, { recursive: true });
 
-    for (const s of payload.sheets) {
+    // The original rig still offers hero poses in its preview. Only scripts/heroes/pack.mjs
+    // exports playable heroes, using the registered illustrations for each class.
+    const sheets = payload.sheets.filter(s => s.kind !== 'hero');
+    for (const s of sheets) {
       const outPath = path.join(OUT_DIR, `${s.id}_sheet.png`);
       const buf = dataUrlToBuffer(s.dataUrl);
       fs.writeFileSync(outPath, buf);
@@ -178,7 +181,7 @@ async function main() {
       console.log(`[spritegen] Wrote contact sheet preview -> ${previewPath}`);
     }
 
-    console.log(`[spritegen] Done! Generated ${payload.sheets.length} sprite sheets.`);
+    console.log(`[spritegen] Done! Generated ${sheets.length} sprite sheets.`);
   } finally {
     if (cdp) cdp.close();
     if (chrome.exitCode === null && chrome.signalCode === null) {

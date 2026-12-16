@@ -90,7 +90,7 @@ public/assets/
 | 필터링 | 자동 `LINEAR` (픽셀 아트 설정과 무관하게 선명하고 부드럽게 표시) |
 | 슬롯 키 | `paladin`, `mercenary`, `witchhunter`, `cleric` |
 
-적용 위치: 타이틀 캐릭터 선택 카드, 인게임 좌상단 HUD, 행상인 상점 상단 바, 결과/진엔딩 화면.
+적용 위치: 영웅 선택 화면의 하단 초상화, 인게임 좌상단 HUD, 행상인 상점 상단 바, 결과/진엔딩 화면.
 
 ---
 
@@ -104,7 +104,7 @@ public/assets/
 | 필터링 | 자동 `LINEAR` |
 
 지원 슬롯 키:
-- `stage1` — Stage 1 폐허가 된 대성당 (타이틀/로비 배경 겸용)
+- `stage1` — Stage 1 폐허가 된 대성당 (시작 지점 미리보기/로비 배경 겸용)
 - `stage2a` — Stage 2A 지하 납골당 (분기 카드 미리보기 겸용)
 - `stage2b` — Stage 2B 핏빛 수도원 (분기 카드 미리보기 겸용)
 - `stage3` — Stage 3 피의 용광로 (출정 카드 미리보기 겸용)
@@ -149,21 +149,23 @@ public/assets/
 
 ### 4-4. 캐릭터·적·마수·보스 멀티프레임 스프라이트 시트 (`sprites`)
 
-모든 플레이어(4직업), 일반 적·마수(8종), 보스(5종)는 **투명 배경 가로 멀티프레임 스프라이트 시트 PNG (`*_sheet.png`)**가 기본 활성화(`"enabled": true`, `"mode": "spritesheet"`)되어 있으며, 동일한 규격(또는 `manifest.json`의 `animations` 재매핑)으로 외부 에셋팩 스프라이트 시트로 즉시 교체할 수 있습니다.
+스프라이트 시트는 투명 RGBA PNG로 저장합니다. 각 칸의 크기와 기준점은 `public/assets/manifest.json`의 `sprites` 항목에서 지정합니다. 프레임 번호는 왼쪽 위의 0부터 가로로 증가하고, 다음 행의 첫 칸으로 이어집니다.
 
-| 항목 | 표준 규격 |
-| --- | --- |
-| 포맷 | **투명 배경 가로 스트립 스프라이트 시트 RGBA PNG** |
-| 프레임 크기 | 플레이어 / 일반 적 / 마수: **128×128** · 보스: **192×192** |
-| 기준점(Origin) & 바닥 정렬 | `"originX": 0.5`, `"originY": 1.0`, `"defaultFacing": 1` (우측 정면). 각 프레임의 발바닥을 `y = frameHeight - 2` (`126px` / `190px`)에 정렬하면 `walkMinY=318` 바닥 타일 및 접지 그림자와 정확히 맞물립니다. |
-| 재생성 스크립트 | `node scripts/generate-sprite-sheets.mjs` (`scripts/sprite-rig-renderer.js` 기반 2D 관절 리깅 시트 재생성) |
-| 고해상도 외부 시트 | 임의 프레임 크기를 쓸 경우 `"frameWidth"`, `"frameHeight"`, `"targetHeight"`, `"filter": "LINEAR"` 지정 |
+| 대상 | 파일 및 칸 크기 | 배치 |
+| --- | --- | --- |
+| 플레이어 4직업 | `<id>_battle.png` · 448×336 | 8열 4행의 3584×1344 시트. 0~30번을 쓰고 31번은 빈칸입니다. |
+| 일반 적과 구울 | `<id>_sheet.png` · 240×148 | 12프레임 |
+| 마수 | `<id>_sheet.png` · 176×144 | 12프레임 |
+| 보스 | `boss_<id>_sheet.png` · 384×320 또는 192×192 | 15프레임 |
 
-지원 엔티티 키 및 기본 활성 파일 (총 17종 스프라이트 시트 + 6종 프롭/픽업):
-- **플레이어 (4직업, 128×128 × 31프레임 = 3968×128)**: `hero_paladin` (`paladin_sheet.png`), `hero_mercenary` (`mercenary_sheet.png`), `hero_witchhunter` (`witchhunter_sheet.png`), `hero_cleric` (`cleric_sheet.png`)
-- **일반 적 (4종, 128×128 × 12프레임 = 1536×128)**: `enemy_skeleton` (`skeleton_sheet.png`), `enemy_cultist` (`cultist_sheet.png`), `enemy_wraith` (`wraith_sheet.png`), `enemy_crimson_knight` (`crimson_knight_sheet.png`)
-- **마수 & 구울 (4종, 128×128 × 12프레임 = 1536×128)**: `enemy_ghoul` (`ghoul_sheet.png`), `enemy_hellhound` (`hellhound_sheet.png`), `enemy_blood_bat` (`blood_bat_sheet.png`), `enemy_magma_spider` (`magma_spider_sheet.png`)
-- **보스 (5종, 192×192 × 15프레임 = 2880×192)**: `enemy_malakor` (`boss_malakor_sheet.png`), `enemy_ossian` (`boss_ossian_sheet.png`), `enemy_carmilla` (`boss_carmilla_sheet.png`), `enemy_ignis` (`boss_ignis_sheet.png`), `enemy_ashvael` (`boss_ashvael_sheet.png`)
+**플레이어 그림 교체**에는 [영웅 시트 패킹 가이드](../scripts/heroes/README.md)를 참고하세요. `node scripts/heroes/pack.mjs paladin --preview`로 자세를 확인하고, `--preview`를 빼면 배포용 시트를 저장합니다. `node scripts/generate-sprite-sheets.mjs`는 적과 보스 시트를 재생성하며, `--enemies-only`를 붙이면 일반 적과 마수만 저장합니다.
+
+플레이어는 오른쪽을 바라보며 칸의 (224, 308)에 발을 맞춥니다. `originX`는 0.5, `originY`는 308/336입니다. `targetHeight`를 168로 설정하면 게임에 224×168 크기로 표시됩니다. `visualHeight`에는 투명 여백을 제외한 직립 신장을 게임 화면 픽셀로 지정합니다. 이름표와 작은 미리보기에 쓰이는 값이며, 생략하면 칸 전체의 표시 높이를 사용합니다. 다른 크기의 시트로 교체할 때는 이 값들과 `frameWidth`, `frameHeight`를 함께 조정하세요.
+
+- **플레이어** · `hero_paladin`, `hero_mercenary`, `hero_witchhunter`, `hero_cleric`
+- **일반 적과 구울** · `enemy_skeleton`, `enemy_cultist`, `enemy_wraith`, `enemy_crimson_knight`, `enemy_mirror_knight`, `enemy_shadow_thief`, `enemy_ghoul`
+- **마수** · `enemy_hellhound`, `enemy_blood_bat`, `enemy_magma_spider`
+- **보스 시트** · `enemy_malakor`, `enemy_ossian`, `enemy_carmilla`, `enemy_ignis`, `enemy_ashvael`
 - **필드 프롭 / 픽업 (6종)**: `pickup_chest`, `pickup_chest_open`, `pickup_gold`, `pickup_meat`, `secret_door`, `secret_door_open`
 
 #### 비밀문 외부 PNG 드롭인 슬롯 (`secret_door`, `secret_door_open`)
@@ -195,7 +197,7 @@ public/assets/
 
 #### 표준 스프라이트 시트 프레임 인덱스 표
 
-##### A. 플레이어 4직업 (`128×128 × 31프레임`)
+##### A. 플레이어 4직업 (31프레임)
 
 | 애니메이션 키 | 프레임 인덱스 | 프레임 수 | 기본 FPS | 반복 (`repeat`) | 동작 설명 |
 | --- | --- | :---: | :---: | :---: | --- |
@@ -207,13 +209,13 @@ public/assets/
 | `jump` | `[20, 21]` | 2 | 5 | `0` | 도약 무릎 접음(`20`) → 하강 착지 준비(`21`) |
 | `guard` | `[22]` | 1 | 1 | `0` | 방패/무기 정면 방어 자세 |
 | `hurt` | `[23]` | 1 | 1 | `0` | 뒤로 젖혀지는 피격 경직 |
-| `down` | `[24]` | 1 | 1 | `0` | 바닥(`y=126`)에 완전히 쓰러진 넉다운 포즈 |
+| `down` | `[24]` | 1 | 1 | `0` | 바닥(`y=308`)에 완전히 쓰러진 넉다운 포즈 |
 | `magic` | `[25]` | 1 | 1 | `0` | 무기/성물 거양 대마법·특수기 영창 |
 | `slide` | `[26]` | 1 | 1 | `0` | 저자세 고속 슬라이딩 |
 | `backhop` | `[27]` | 1 | 1 | `0` | 공중 후방 회피 백홉 |
 | `attack3` | `[28, 29, 30]` | 3 | 12~15 | `0` | 콤보 피니시 / 대시 강공격 (머리 위 풀스윙 내려치기) |
 
-##### B. 일반 적 4종 & 마수/구울 4종 (`128×128 × 12프레임`)
+##### B. 일반 적과 마수 10종 (12프레임)
 
 | 애니메이션 키 | 프레임 인덱스 | 프레임 수 | 기본 FPS | 반복 (`repeat`) | 동작 설명 |
 | --- | --- | :---: | :---: | :---: | --- |
@@ -224,7 +226,7 @@ public/assets/
 | `hurt` | `[10]` | 1 | 1 | `0` | 피격 경직 |
 | `down` | `[11]` | 1 | 1 | `0` | 바닥 넉다운 / 격파 쓰러짐 |
 
-##### C. 보스 5종 (`192×192 × 15프레임`)
+##### C. 보스 시트 5종 (15프레임)
 
 | 애니메이션 키 | 프레임 인덱스 | 프레임 수 | 기본 FPS | 반복 (`repeat`) | 동작 설명 |
 | --- | --- | :---: | :---: | :---: | --- |
@@ -234,21 +236,22 @@ public/assets/
 | `magic` | `[11]` | 1 | 2 | `0` | 광역 마법·낙뢰·운석 소환 포즈 |
 | `guard` | `[12]` | 1 | 1 | `0` | 돌진/강공격 웅크림 예고 및 방어 |
 | `hurt` | `[13]` | 1 | 1 | `0` | 피격 경직 / 기절 |
-| `down` | `[14]` | 1 | 1 | `0` | 격파 붕괴 포즈 (`y=190` 정렬) |
+| `down` | `[14]` | 1 | 1 | `0` | 격파 붕괴 포즈 |
 | `jump` | `[12, 8]` | 2 | 6 | `0` | 공중 도약 / 급강하(카르밀라) |
 
-외부 에셋팩 시트로 교체할 때 예시:
+다음은 팔라딘을 같은 규격의 시트로 교체하는 예시입니다.
 ```json
 "hero_paladin": {
   "enabled": true,
   "mode": "spritesheet",
-  "path": "assets/sprites/my_custom_paladin_sheet.png",
-  "frameWidth": 128,
-  "frameHeight": 128,
-  "targetHeight": 104,
+  "path": "assets/sprites/my_custom_paladin_battle.png",
+  "frameWidth": 448,
+  "frameHeight": 336,
+  "targetHeight": 168,
+  "visualHeight": 112,
   "defaultFacing": 1,
   "originX": 0.5,
-  "originY": 1.0,
+  "originY": 0.916666666667,
   "filter": "LINEAR",
   "animations": {
     "idle": { "frames": [0, 1, 2, 3], "frameRate": 6, "repeat": -1 },
@@ -259,7 +262,11 @@ public/assets/
     "jump": { "frames": [20, 21], "frameRate": 5, "repeat": 0 },
     "guard": { "frames": [22], "frameRate": 1, "repeat": 0 },
     "hurt": { "frames": [23], "frameRate": 1, "repeat": 0 },
-    "down": { "frames": [24], "frameRate": 1, "repeat": 0 }
+    "down": { "frames": [24], "frameRate": 1, "repeat": 0 },
+    "magic": { "frames": [25], "frameRate": 1, "repeat": 0 },
+    "slide": { "frames": [26], "frameRate": 1, "repeat": 0 },
+    "backhop": { "frames": [27], "frameRate": 1, "repeat": 0 },
+    "attack3": { "frames": [28, 29, 30], "frameRate": 13, "repeat": 0 }
   }
 }
 ```
@@ -349,10 +356,10 @@ public/assets/
    npm run dev
    ```
    - 브라우저에서 `http://localhost:5173/?skipIntro=1`로 접속하면 오프닝을 건너뛰고 바로 타이틀·스테이지 선택으로 진입해 배경/아이콘/스프라이트를 빠르게 테스트할 수 있습니다.
-   - 오프닝 동영상을 테스트할 때는 `?skipIntro=1` 없이 `http://localhost:5173/`으로 접속하거나 타이틀 좌상단의 `[O] 오프닝 다시 보기` 버튼을 누르세요.
+   - 오프닝 동영상을 테스트할 때는 `?skipIntro=1` 없이 `http://localhost:5173/`으로 접속하거나 타이틀 좌상단의 `[O] 오프닝` 버튼을 누르세요.
 
 2. **타이틀 화면 빠른 점프 기능 활용**
-   - 타이틀 화면 하단 스테이지 선택 바에서 `ST 1 · 대성당`, `행상인 상점`, `ST 2A · 납골당`, `ST 2B · 수도원`, `ST 3 · 용광로`, `ST 4 · 알현실`을 클릭해 각 스테이지 배경과 아이콘을 즉시 확인할 수 있습니다.
+   - 성채 앞 영웅 선택 화면에서 하단의 시작 지점을 클릭하거나 숫자 `1`~`7`로 스테이지 1, 상점, 2A, 2B, 3, 4, 5 중 하나를 선택하고 `Enter`로 시작합니다. [배경과 전신 원화 제작 기록](../scripts/heroes/selection.md)에서 선택 화면의 그림을 확인할 수 있습니다.
 
 3. **프로덕션 빌드 & 네트워크 검증**
    ```bash

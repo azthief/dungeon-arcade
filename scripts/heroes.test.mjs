@@ -1,0 +1,50 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, stat } from 'node:fs/promises';
+
+const root = new URL('../', import.meta.url);
+const read = (name) => readFile(new URL(name, root));
+const heroes = ['paladin', 'mercenary', 'witchhunter', 'cleric'];
+const { sprites } = JSON.parse(await read('public/assets/manifest.json'));
+
+test('The selection scene ships the citadel and four transparent hero images', async () => {
+  for (const id of ['bastion', ...heroes]) {
+    const image = await read(`public/assets/procession/${id}.webp`);
+    assert.equal(image.toString('ascii', 8, 12), 'WEBP', id);
+    if (id === 'bastion') continue;
+    const chunk = image.toString('ascii', 12, 16);
+    const alpha = chunk === 'VP8X' ? image[20] & 16 : chunk === 'VP8L' && image[24] & 16;
+    assert.ok(alpha, `${id} needs a transparent background`);
+  }
+});
+
+for (const id of heroes) {
+  test(`${id} battle poses match their source pages, canvas and animation indices`, async () => {
+    const art = sprites['hero_' + id];
+    const config = JSON.parse(await read(`scripts/heroes/${id}.json`));
+    assert.equal(art.enabled, true);
+    assert.equal(art.mode, 'spritesheet');
+    assert.equal(art.visualHeight, config.height);
+    assert.equal(art.targetHeight / art.frameHeight, 0.5);
+    assert.equal(art.originX, 0.5);
+    assert.equal(Math.round(art.originY * art.frameHeight), 308);
+
+    const png = await read('public/' + art.path);
+    assert.equal(png.toString('ascii', 1, 4), 'PNG');
+    assert.equal(png.readUInt32BE(16), 8 * art.frameWidth);
+    assert.equal(png.readUInt32BE(20), 4 * art.frameHeight);
+    assert.equal(png[25], 6, 'RGBA atlas');
+
+    const expected = Array.from({ length: 31 }, (_, i) => i);
+    const used = new Set(Object.values(art.animations).flatMap((anim) => anim.frames));
+    assert.deepEqual(used, new Set(expected));
+    const sources = [];
+    for (const page of config.sheets) {
+      const file = new URL(`scripts/heroes/art/${id}/${page.file}`, root);
+      assert.ok((await stat(file)).size > 0);
+      assert.equal(page.frames.length, page.rows * page.cols);
+      sources.push(...page.frames.filter((f) => f !== -1));
+    }
+    assert.deepEqual(sources.sort((a, b) => a - b), expected);
+  });
+}

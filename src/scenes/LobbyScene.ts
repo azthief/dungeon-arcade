@@ -1,14 +1,11 @@
 import Phaser from 'phaser';
+import { selectionArt } from '../graphics/select/HeroSelection';
 import { CLASS_LIST, CLASS_MAP } from '../data/classes';
 import { STAGE_DEFS } from '../data/stages';
 import { ClassId, StageId } from '../types/game';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
-import {
-  getExternalBackgroundKey,
-  getExternalSpritePreviewInfo,
-  hasExternalBackground,
-} from '../assets/AssetManifest';
+import { getExternalBackgroundKey, hasExternalBackground } from '../assets/AssetManifest';
 import { coopManager } from '../net/CoopManager';
 import { resolveDefaultRelayUrl, RoomState } from '../net/CoopProtocol';
 
@@ -326,13 +323,8 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   private renderHeroThumbHtml(classId: ClassId, sizePx: number, alt: string): string {
-    const info = getExternalSpritePreviewInfo(`hero_${classId}`);
-    if (!info) return '';
-    const safeUrl = this.escapeHtml(info.url);
-    if (info.isSpritesheet) {
-      return `<div role="img" aria-label="${this.escapeHtml(alt)}" style="width:${sizePx}px; height:${sizePx}px; flex-shrink:0; background-image:url('${safeUrl}'); background-repeat:no-repeat; background-position:0 0; background-size:auto 100%; filter:drop-shadow(0 2px 3px rgba(0,0,0,0.85));"></div>`;
-    }
-    return `<img src="${safeUrl}" alt="${this.escapeHtml(alt)}" style="width:${sizePx}px; height:${sizePx}px; flex-shrink:0; object-fit:contain; filter:drop-shadow(0 2px 3px rgba(0,0,0,0.85));" />`;
+    const safeUrl = this.escapeHtml(selectionArt(classId));
+    return `<img src="${safeUrl}" alt="${this.escapeHtml(alt)}" style="width:${sizePx}px; height:${Math.round(sizePx * 1.35)}px; flex-shrink:0; object-fit:contain; filter:drop-shadow(0 2px 3px #000c);" />`;
   }
 
   private renderWaitingRoom(room: RoomState): void {

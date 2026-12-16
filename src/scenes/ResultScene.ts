@@ -7,7 +7,7 @@ import { createGothicPortraitFrame, hasPortraitTexture } from '../graphics/Portr
 import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
 import { coopManager } from '../net/CoopManager';
-import { getExternalBackgroundKey, hasExternalBackground } from '../assets/AssetManifest';
+import { getExternalBackgroundKey, hasExternalBackground, resolveFighterSprite } from '../assets/AssetManifest';
 
 interface ResultActionButton {
   rect: Phaser.GameObjects.Rectangle;
@@ -127,6 +127,14 @@ export class ResultScene extends Phaser.Scene {
 
     // Hero portrait frame + mini sprite accent + Rank badge (on victory)
     const heroColX = width / 2 - 234;
+    const art = resolveFighterSprite(this, `hero_${cls.id}`);
+    const pose = `${art.textureKey}_${victory ? 'magic' : 'hurt'}`;
+    const drawFighter = (x: number, y: number, height: number) => {
+      const figure = this.add.sprite(x, y, art.textureKey, 0)
+        .setOrigin(art.originX, art.originY)
+        .setScale(art.scale * height / Math.max(1, art.displayHeight));
+      if (!art.isSingleFrame && this.anims.exists(pose)) figure.play(pose);
+    };
     if (hasPortraitTexture(this, cls.id)) {
       if (victory) {
         const rank = this.computeClearRank();
@@ -168,11 +176,7 @@ export class ResultScene extends Phaser.Scene {
         });
       }
 
-      const miniHero = this.add
-        .sprite(heroColX + 46, summaryY + (victory ? 46 : 42), `hero_${cls.id}`, 0)
-        .setOrigin(0.46, 0.92)
-        .setScale(0.64);
-      miniHero.play(victory ? `hero_${cls.id}_magic` : `hero_${cls.id}_hurt`);
+      drawFighter(heroColX + 46, summaryY + (victory ? 46 : 42), 66);
 
       this.add
         .text(heroColX, summaryY + (victory ? 63 : 60), cls.nameKo, {
@@ -189,11 +193,7 @@ export class ResultScene extends Phaser.Scene {
         })
         .setOrigin(0.5);
     } else {
-      const hero = this.add
-        .sprite(heroColX, summaryY + 36, `hero_${cls.id}`, 0)
-        .setOrigin(0.46, 0.92)
-        .setScale(1.4);
-      hero.play(victory ? `hero_${cls.id}_magic` : `hero_${cls.id}_hurt`);
+      drawFighter(heroColX, summaryY + 36, 97);
 
       this.add
         .text(heroColX, summaryY + 60, `${cls.nameKo}`, {

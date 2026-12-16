@@ -395,7 +395,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.buildEnvironment();
     this.buildStageEntities();
 
-    const startX = this.isSecretRoomScene ? 175 : 140;
+    const startX = this.isSecretRoomScene || coopManager.isCoop() ? 175 : 140;
     let localMemberRef: PartyMemberState | undefined;
     this.player = new Player(
       this,
@@ -457,8 +457,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
       members.forEach((m, idx) => {
         const mCarry = coopManager.partyCarryovers[m.slot];
         const mCls = CLASS_MAP[m.classId] ?? CLASS_MAP.mercenary;
-        const spawnX = Math.max(48, startX - 32 * (idx + 1));
-        const spawnY = Phaser.Math.Clamp(385 + (idx % 3) * 32, 330, 468);
+        // Leave a separate lane for each silhouette and the nameplate above it.
+        const spawnX = startX + (idx === 0 ? -76 : 76 * idx);
+        const spawnY = [375, 365, 425][idx];
         const mOwned: WeaponId[] = mCarry?.ownedWeapons?.length
           ? Array.from(new Set<WeaponId>(['iron_default', ...mCarry.ownedWeapons]))
           : ['iron_default'];
@@ -1976,7 +1977,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const edge = bubble.width / 2 + 6;
       const left = this.cameras.main.scrollX;
       const x = Phaser.Math.Clamp(pos.x, left + edge, left + this.scale.width - edge);
-      bubble.setVisible(true).setPosition(x, Math.max(102, pos.groundY - pos.z - 156));
+      bubble.setVisible(true).setPosition(x, Math.max(102, pos.groundY - pos.z - (coopManager.isSolo() ? 184 : 204)));
     };
     follow();
     this.tweens.add({
@@ -2054,6 +2055,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(5200);
 
+    // Clamp on each client so labels near the screen edge remain readable.
+    const left = this.cameras.main.scrollX;
+    const right = left + this.scale.width;
+    const inset = t.width / 2 + 6;
+    if (x >= left && x <= right && inset * 2 < this.scale.width) {
+      t.x = Phaser.Math.Clamp(t.x, left + inset, right - inset);
+    }
     this.tweens.add({
       targets: t,
       y: y - 38,
@@ -2188,7 +2196,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected handleStunStrikeStart(player: Player): void {
     const sk = getClassSkill(player.classDef.id, 'stun_strike');
     this.triggerHeroVoiceShout(player, 'stun');
-    this.spawnFloatingText(player.x, player.groundY - player.z - 94, `${sk.nameKo}!`, sk.primaryHex, '17px');
+    this.showSkillName(player, `${sk.nameKo}!`, sk.primaryHex, '17px');
     this.spawnSlideDust(player.x - player.facing * 12, player.groundY, player.facing);
 
     if (player.classDef.id === 'paladin') {
@@ -2219,7 +2227,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected handleRisingLauncherStart(player: Player): void {
     const sk = getClassSkill(player.classDef.id, 'rising_launcher');
     this.triggerHeroVoiceShout(player, 'launch');
-    this.spawnFloatingText(player.x, player.groundY - player.z - 94, `${sk.nameKo}!`, sk.primaryHex, '17px');
+    this.showSkillName(player, `${sk.nameKo}!`, sk.primaryHex, '17px');
     this.spawnHitSparks(player.x + player.facing * 26, player.groundY - 26, sk.primaryColor, 12);
 
     if (player.classDef.id === 'paladin') {
@@ -3123,12 +3131,19 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.damageEnemiesInRadius(cx, cy, 134, 62, Math.round(player.getEffectiveAtk() * 1.15), 230, 185, 0xd89eff, 1.35);
   }
 
+  private showSkillName(player: Player, label: string, color: string, size: string): void {
+    const clearance = coopManager.isSolo() ? 11 : 33;
+    const y = player.groundY - player.z - player.getDisplayHeight() - clearance;
+    this.spawnFloatingText(player.x, y, label, color, size);
+  }
+
   protected executeClassSpecial(player: Player): void {
     const id = player.classDef.id;
     const atk = player.getEffectiveAtk();
     soundEngine.playMagic();
     this.triggerHeroVoiceShout(player, 'special');
-    this.spawnFloatingText(player.x, player.groundY - 94, player.classDef.specialNameKo, player.classDef.accentHex, '16px');
+    const effect = id === 'mercenary' ? ' · 슈퍼아머' : id === 'cleric' ? ' · 치유' : '';
+    this.showSkillName(player, player.classDef.specialNameKo + effect, player.classDef.accentHex, '16px');
     this.cameras.main.shake(180, 0.008);
 
     if (id === 'paladin') {
@@ -3149,7 +3164,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
       });
     } else if (id === 'mercenary') {
       // 화염 대선풍: moveable 0.95s 360° Flame Whirlwind with Super Armor (driven by Player.whirlwindTimer!)
-      this.spawnFloatingText(player.x, player.groundY - 114, 'SUPER ARMOR · 휠윈드!', '#ffaa44', '14px');
       this.drawRingBurstVfx(player.x, player.groundY - 30, 138, 0xff4d2e, 380);
     } else if (id === 'witchhunter') {
       // 연쇄 뇌전 사슬: chains violet lightning from initial frontal target to up to 4 additional enemies + shock stun!
@@ -3160,7 +3174,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const zone = new SanctuaryZone(this, player.x, player.groundY, Math.round(atk * 0.68));
       this.sanctuaryZones.push(zone);
       this.drawRingBurstVfx(player.x, player.groundY - 20, 146, 0xffe066, 460);
-      this.spawnFloatingText(player.x, player.groundY - 114, '치유·퇴마 성역 전개!', '#ffe485', '14px');
       // Immediate initial Turn Undead pulse
       this.damageEnemiesInRadius(player.x, player.groundY, 136, 64, Math.round(atk * 1.15), 270, 190, 0xd89eff, 1.65);
     }
@@ -3192,7 +3205,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.cameras.main.shake(270, 0.0135);
     this.hitstopMs = Math.max(this.hitstopMs, 85);
 
-    this.spawnFloatingText(cx, visualY - 64, `MEGA CRASH! · ${cls.megaCrashNameKo}`, cls.accentHex, '19px');
+    this.showSkillName(player, `MEGA CRASH! · ${cls.megaCrashNameKo}`, cls.accentHex, '19px');
     if (hpCost > 0) {
       this.spawnFloatingText(cx, visualY - 40, `-${hpCost} HP`, '#ff6478', '13px');
     }
@@ -5243,7 +5256,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
       if (member.tagText) {
         const base = member.slot === 0 ? 'P1 ★' : `P${member.slot + 1}`;
         const suffix = !member.player.alive ? ' [DOWN]' : member.ringOpen ? ' [RING]' : isLocal ? ' (나)' : '';
-        const tagYOffset = member.player.knockdownPhase === 'down' ? 52 : 88;
+        const tagYOffset = member.player.knockdownPhase === 'down'
+          ? 52
+          : Math.max(88, member.player.getDisplayHeight() + 12);
         member.tagText
           .setText(`${base}${suffix}`)
           .setPosition(Math.round(member.player.x), Math.round(member.player.groundY - member.player.z - tagYOffset))

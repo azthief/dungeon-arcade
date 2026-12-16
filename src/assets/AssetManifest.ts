@@ -80,6 +80,8 @@ export interface SpriteAssetEntry {
   frameWidth?: number;
   frameHeight?: number;
   targetHeight?: number;
+  /** Standing height in game pixels before the optional scale multiplier, excluding atlas padding. */
+  visualHeight?: number;
   defaultFacing?: 1 | -1;
   filter?: 'NEAREST' | 'LINEAR';
   scale?: number;
@@ -408,7 +410,9 @@ export function resolveFighterSprite(scene: Phaser.Scene, baseTextureKey: string
     const scaleMult = entry.scale ?? 1.0;
     const scale =
       entry.targetHeight && entry.targetHeight > 0 ? (entry.targetHeight / srcH) * scaleMult : scaleMult;
-    const displayHeight = Math.round(srcH * scale);
+    const displayHeight = Math.round(
+      entry.visualHeight && entry.visualHeight > 0 ? entry.visualHeight * scaleMult : srcH * scale,
+    );
     const defaultFacing: 1 | -1 =
       entry.defaultFacing ?? (single && baseTextureKey.startsWith('enemy_') ? -1 : 1);
 
