@@ -38,6 +38,8 @@ export function destinationTitle(id: Destination, coop: boolean) {
   return (id === 'stage5' ? '최종장' : id.slice(-1) + '장') + ' · ' + STAGE_DEFS[id].titleKo;
 }
 
+// Load the next encounter at low priority while the shop is visible.
+// A hidden CSS background would wait for the player to open the map.
 function route(id: keyof typeof routes, vote: boolean, corners: string) {
   const stage = STAGE_DEFS[id];
   const [boss, tip, tactic] = routes[id];
@@ -47,7 +49,9 @@ function route(id: keyof typeof routes, vote: boolean, corners: string) {
   const scenery = bg?.enabled ? resolvePublicAssetUrl(bg.path) : '';
   return `<button class="route" data-route="${id}" style="--tone:${stage.bannerColor}">
     <span class="scene" style="background-image:url('${scenery}')">
-      <i class="guardian ${boss}" style="background-image:url('${resolvePublicAssetUrl('assets/monsters/' + boss + '.webp')}');aspect-ratio:${grid.width} / ${grid.height};background-size:${grid.columns * 100}% auto"></i>
+      <i class="guardian ${boss}" style="aspect-ratio:${grid.width} / ${grid.height}">
+        <img alt="" fetchpriority="low" src="${resolvePublicAssetUrl('assets/monsters/' + boss + '.webp')}" style="width:${grid.columns * 100}%">
+      </i>
       <span class="chapter">${stage.stageCode}　<span aria-label="난이도 ${difficulty}">${'★'.repeat(difficulty)}</span></span>
       <strong>${stage.titleKo}</strong>
     </span>
