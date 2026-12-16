@@ -3,6 +3,8 @@ import { resolvePublicAssetUrl } from '../../assets/AssetManifest';
 import { Ink } from './Ink';
 import { ironHand } from './Illustrations';
 import { bossFrame, layouts, type IllustratedKind } from './BossFrames';
+import { beam, tell, laneWidth, rayLength } from './Spells';
+import { casting, furnaceHand } from './Casting';
 import { paintBoss } from './Paint';
 import { fist } from './Forge';
 import { usesBossSprite, type BossPose, type FistPose } from './Pose';
@@ -43,9 +45,8 @@ class Layer {
   private readonly d: Ink;
   private frame = '';
 
-  constructor(scene: Phaser.Scene, width: number, height: number, base: number) {
+  constructor(scene: Phaser.Scene, width: number, height: number, base: number, density = 2) {
     const key = 'boss-art-' + Phaser.Utils.String.UUID();
-    const density = 2;
     const textures = scene.textures;
     this.texture = textures.createCanvas(key, width * density, height * density)!;
     const ctx = this.texture.getContext();
@@ -110,6 +111,8 @@ export class BossArtwork {
   private sheet?: HTMLImageElement;
   private lastEcho = -1;
   private body?: Layer;
+  private ray?: Layer;
+  private mark?: Layer;
   private fists: Layer[] = [];
   private ground?: Phaser.GameObjects.Graphics;
   private chains?: Phaser.GameObjects.Graphics;
@@ -126,7 +129,7 @@ export class BossArtwork {
       this.ground = this.scene.add.graphics().setDepth(310);
       if (p.kind === 'ignis') {
         this.chains = this.scene.add.graphics().setDepth(354);
-        this.fists = p.hands.map(() => new Layer(this.scene, 112, 96, 54));
+        this.fists = p.hands.map(() => new Layer(this.scene, 128, 120, 70));
       }
     }
     if (!p || !this.body || !this.ground) return;
@@ -142,8 +145,9 @@ export class BossArtwork {
       .setFlipX(!giant && actor.facing < 0)
       .setAlpha(alpha);
     const ground = this.ground.clear().setPosition(x, actor.groundY).setAlpha(alpha);
+    this.syncSpells(p, actor.facing);
     if (hidden) return;
-    if (p.kind === 'arachne' && p.state.startsWith('dive_')) {
+    if (p.kind === 'arachne' && p.phase > 1 && p.state.startsWith('dive_')) {
       ground.lineStyle(3, 0xaa1734, 0.85).lineBetween(0, -actor.groundY, 0, -actor.z - 70);
       ground.lineStyle(1, 0xffd2ae, 0.78).lineBetween(1, -actor.groundY, 1, -actor.z - 70);
     } else if (p.kind === 'ignis') {
@@ -151,7 +155,7 @@ export class BossArtwork {
       p.hands.forEach((h, i) => this.drawHand(p, h, i, x, y, alpha));
     }
     const fast = p.state === 'chain_dash_rush' || p.state === 'dash_slash' || p.state === 'teleport_ambush';
-    if (fast && this.sheet && (p.kind === 'arachne' || p.kind === 'archdemon')) {
+    if (fast && this.sheet && !usesBossSprite(p) && (p.kind === 'arachne' || p.kind === 'archdemon')) {
       if (p.t - this.lastEcho >= 0.05) {
         this.lastEcho = p.t;
         const grid = layouts[p.kind];
@@ -179,11 +183,46 @@ export class BossArtwork {
       giant ||
       p.phase > 1 ||
       p.kind === 'ossian' ||
-      ['stone_break', 'tongue_lash', 'tri_breath', 'serpent_venom', 'lion_roar', 'breath_fire'].includes(p.state);
+      !['stalk', 'hover_stalk', 'recover', 'intro', 'stone_guard', 'landed_recover'].includes(p.state);
     const frame = [animated ? Math.floor(p.t * 30) : bossFrame(p), p.phase, p.state, p.flash, giant && p.open].join(
       '/'
     );
-    this.body.draw(frame, p.flash && !giant, (d) => paintBoss(d, p, this.sheet));
+    this.body.draw(frame, p.flash && !giant, (d) => {
+      if (p.kind !== 'arachne' || p.phase > 1) paintBoss(d, p, this.sheet);
+      casting(d, p);
+    });
+  }
+
+  // Dynamic textures are allocated on the first cast, then reused even when
+  // the origin, angle and reach change every tick. Keep the aim on the
+  // simulation's exact endpoints, independent of the illustrated pose.
+  private syncSpells(p: BossPose, facing: number) {
+    const { ray, mark, kind } = p;
+    const time = Math.floor(p.t * 30);
+    if (ray) {
+      const layer = this.ray ??= new Layer(this.scene, rayLength + 124, 144, 72, 1);
+      const dx = ray.tx - ray.x;
+      const dy = ray.ty - ray.y;
+      layer.image.setVisible(true)
+        .setDepth(kind === 'ossian' ? 4920 : kind === 'vesper' ? 4930 : 4950)
+        .setAlpha(ray.fade ?? 1)
+        .setPosition(ray.x + dx / 2, ray.y + dy / 2)
+        .setRotation(Math.atan2(dy, dx))
+        .setScale(Math.hypot(dx, dy) / rayLength, 1);
+      layer.draw([time, p.phase, ray.charge !== undefined].join('/'), false, d => beam(d, p, ray));
+    } else this.ray?.image.setVisible(false);
+    if (mark) {
+      const layer = this.mark ??= new Layer(this.scene, 456, 200, 100, 1);
+      const lane = 'width' in mark;
+      const gaze = mark.shape === 'gaze';
+      const ash = kind === 'archdemon' || kind === 'corona';
+      layer.image.setVisible(true)
+        .setDepth(ash ? mark.y - (mark.shape === 'scorch' ? 1 : 2) : 310)
+        .setPosition(mark.x + (lane ? mark.width / 2 : gaze ? facing * 145 : 0), mark.y)
+        .setFlipX((gaze || lane) && facing < 0)
+        .setScale(lane ? mark.width / laneWidth : 1, 1);
+      layer.draw([time, mark.shape].join('/'), false, d => tell(d, p, mark));
+    } else this.mark?.image.setVisible(false);
   }
 
   // Natural shadows follow the hands. The tell is on the moving knuckles.
@@ -221,12 +260,19 @@ export class BossArtwork {
       .setPosition(Math.round(x + h.x), Math.round(y + cy))
       .setAlpha(alpha);
     const heat = Math.floor(20 * h.windup);
-    hand.draw([h.state, h.hp, h.flash, p.phase, heat].join('/'), h.flash, (d) =>
-      this.sheet ? ironHand(d, this.sheet, h, p.phase === 2) : fist(d, h, p.phase === 2)
-    );
+    const tick = h.state === 'hover' || h.state === 'broken' ? 0 : Math.floor(p.t * 24);
+    hand.draw([h.state, h.hp, h.flash, p.phase, heat, tick].join('/'), h.flash, (d) => {
+      if (this.sheet) ironHand(d, this.sheet, h, p.phase === 2);
+      else fist(d, h, p.phase === 2);
+      furnaceHand(d, h, p.t);
+    });
   }
 
   destroy(): void {
+    this.ray?.image.destroy();
+    this.mark?.image.destroy();
+    this.ray = undefined;
+    this.mark = undefined;
     this.body?.image.destroy();
     this.ground?.destroy();
     this.chains?.destroy();

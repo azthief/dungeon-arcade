@@ -1,3 +1,4 @@
+import { loadSpellArt, registerSpellArt } from '../graphics/fx/SpellArt';
 import Phaser from 'phaser';
 import { CLASS_LIST } from '../data/classes';
 import { selectionArt } from '../graphics/select/HeroSelection';
@@ -26,6 +27,7 @@ export class BootScene extends Phaser.Scene {
   public preload(): void {
     const { width, height } = this.scale;
     this.queuedExternalAssets = false;
+    loadSpellArt(this);
 
     // Start the full-resolution selection art alongside the Phaser load.
     for (const url of [selectionArt('bastion'), ...CLASS_LIST.map(cls => selectionArt(cls.id))]) {
@@ -69,6 +71,7 @@ export class BootScene extends Phaser.Scene {
 
     // Apply LINEAR filtering to portraits, backgrounds & icons, and register external spritesheet anims
     finalizeManifestTextures(this, manifest);
+    registerSpellArt(this);
 
     // Wire optional external BGM / SFX overrides (automatic fallback to Web Audio synth)
     soundEngine.configureManifestAudio(manifest.audio);

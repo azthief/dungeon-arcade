@@ -55,8 +55,8 @@ export class BossOssian extends BossBase {
   private flashTimerMs = 0;
   private antiMagicFlashMs = 0;
 
-  private telegraphGfx: Phaser.GameObjects.Graphics;
-  private beamGfx: Phaser.GameObjects.Graphics;
+  private mark?: BossPose['mark'];
+  private ray?: BossPose['ray'];
   private callbacks: BossCallbacks;
 
   constructor(scene: Phaser.Scene, x: number, groundY: number, callbacks: BossCallbacks) {
@@ -70,8 +70,6 @@ export class BossOssian extends BossBase {
 
     // Hide humanoid fallback sprite — render full giant floating Beholder!
     this.sprite.setVisible(false);
-    this.telegraphGfx = scene.add.graphics().setDepth(310);
-    this.beamGfx = scene.add.graphics().setDepth(4920);
     soundEngine.playBossRoar();
   }
 
@@ -107,8 +105,8 @@ export class BossOssian extends BossBase {
       this.phase = 2;
       this.state = 'phase2_roar';
       this.stateTimer = 1150;
-      this.telegraphGfx.clear();
-      this.beamGfx.clear();
+      this.mark = undefined;
+      this.ray = undefined;
       this.vx = 0;
       this.vy = 0;
       soundEngine.playBossRoar();
@@ -117,8 +115,8 @@ export class BossOssian extends BossBase {
 
     if (this.hp <= 0) {
       this.alive = false;
-      this.telegraphGfx.clear();
-      this.beamGfx.clear();
+      this.mark = undefined;
+      this.ray = undefined;
       this.stunGfx.clear();
       return true;
     }
@@ -148,8 +146,8 @@ export class BossOssian extends BossBase {
       this.stunTimer = Math.max(0, this.stunTimer - dtMs);
       this.vx *= Math.pow(0.05, dtSec);
       this.vy = 0;
-      this.telegraphGfx.clear();
-      this.beamGfx.clear();
+      this.mark = undefined;
+      this.ray = undefined;
       this.z = 16;
       this.updateBasePhysics(dtSec, minX, maxX);
       this.renderBossStunVisuals(dtSec);
@@ -223,9 +221,11 @@ export class BossOssian extends BossBase {
         const progress = Phaser.Math.Clamp(1 - this.stateTimer / 760, 0, 1);
         const eyeX = this.x + this.facing * 24;
         const eyeY = this.groundY - this.z - 52;
-        this.beamGfx.clear();
-        this.beamGfx.lineStyle(2.5, 0x7ef4ff, 0.4 + 0.55 * progress);
-        this.beamGfx.lineBetween(eyeX, eyeY, eyeX + Math.cos(this.beamAngle) * 520, eyeY + Math.sin(this.beamAngle) * 260);
+        this.ray = {
+          x: eyeX, y: eyeY, charge: progress,
+          tx: eyeX + Math.cos(this.beamAngle) * 520,
+          ty: eyeY + Math.sin(this.beamAngle) * 260,
+        };
         if (this.stateTimer <= 0) {
           this.state = 'eyebeam_sweep';
           this.stateTimer = this.phase === 2 ? 1250 : 980;
@@ -245,15 +245,7 @@ export class BossOssian extends BossBase {
         const endX = eyeX + Math.cos(this.beamAngle) * 540;
         const endY = Phaser.Math.Clamp(eyeY + Math.sin(this.beamAngle) * 240, 320, 480);
 
-        this.beamGfx.clear();
-        this.beamGfx.lineStyle(22, this.phase === 2 ? 0x9b5cff : 0x28d6f0, 0.34);
-        this.beamGfx.lineBetween(eyeX, eyeY, endX, endY);
-        this.beamGfx.lineStyle(11, 0x7ef4ff, 0.84);
-        this.beamGfx.lineBetween(eyeX, eyeY, endX, endY);
-        this.beamGfx.lineStyle(4, 0xffffff, 0.98);
-        this.beamGfx.lineBetween(eyeX, eyeY, endX, endY);
-        this.beamGfx.fillStyle(0x7ef4ff, 0.72);
-        this.beamGfx.fillEllipse(endX, endY, 44, 18);
+        this.ray = { x: eyeX, y: eyeY, tx: endX, ty: endY };
 
         // Distance from player point to beam segment
         if (this.beamHitCooldown <= 0 && player.alive) {
@@ -276,7 +268,7 @@ export class BossOssian extends BossBase {
         }
 
         if (this.stateTimer <= 0) {
-          this.beamGfx.clear();
+          this.ray = undefined;
           this.state = 'recover';
           this.stateTimer = this.phase === 2 ? 520 : 680;
         }
@@ -287,18 +279,7 @@ export class BossOssian extends BossBase {
         this.vx = 0;
         this.vy = 0;
         const progress = Phaser.Math.Clamp(1 - this.stateTimer / 860, 0, 1);
-        const pulse = 0.55 + 0.45 * Math.sin(this.animTime * 28);
-        this.telegraphGfx.clear();
-        const originX = this.x + this.facing * 26;
-        const originY = this.groundY;
-        const tip1X = originX + this.facing * 290;
-        const tip1Y = originY - 68;
-        const tip2X = originX + this.facing * 290;
-        const tip2Y = originY + 68;
-        this.telegraphGfx.fillStyle(0x9b5cff, 0.14 + 0.26 * progress);
-        this.telegraphGfx.fillTriangle(originX, originY, tip1X, tip1Y, tip2X, tip2Y);
-        this.telegraphGfx.lineStyle(2.5, 0xffe46b, 0.9 * pulse);
-        this.telegraphGfx.strokeTriangle(originX, originY, tip1X, tip1Y, tip2X, tip2Y);
+        this.mark = { shape: 'gaze', x: this.x + this.facing * 26, y: this.groundY, progress };
         if (this.stateTimer <= 0) {
           this.state = 'petrify_flash';
           this.stateTimer = 320;
@@ -310,7 +291,7 @@ export class BossOssian extends BossBase {
       case 'petrify_flash': {
         if (!this.hitTriggered) {
           this.hitTriggered = true;
-          this.telegraphGfx.clear();
+          this.mark = undefined;
           soundEngine.playLightning();
           this.callbacks.onCameraShake(200, 0.008);
           const relX = (player.x - this.x) * this.facing;
@@ -415,14 +396,12 @@ export class BossOssian extends BossBase {
         this.vx = 0;
         this.vy = 0;
         const progress = Phaser.Math.Clamp(1 - this.stateTimer / 520, 0, 1);
-        this.telegraphGfx.clear();
-        this.telegraphGfx.lineStyle(3, 0x7ef4ff, 0.9);
-        this.telegraphGfx.strokeEllipse(this.teleportTargetX, this.teleportTargetY, 110 * (1.2 - progress * 0.2), 46);
+        this.mark = { shape: 'warp', x: this.teleportTargetX, y: this.teleportTargetY, progress };
         if (this.stateTimer <= 0) {
           this.x = this.teleportTargetX;
           this.groundY = this.teleportTargetY;
           this.facing = player.x >= this.x ? 1 : -1;
-          this.telegraphGfx.clear();
+          this.mark = undefined;
           soundEngine.playTeleport();
           this.state = 'teleport_arrive';
           this.stateTimer = 360;
@@ -463,8 +442,8 @@ export class BossOssian extends BossBase {
   private chooseNextPattern(player: Player, minX: number, maxX: number, activeMinionCount: number): void {
     this.facing = player.x >= this.x ? 1 : -1;
     this.hitTriggered = false;
-    this.telegraphGfx.clear();
-    this.beamGfx.clear();
+    this.mark = undefined;
+    this.ray = undefined;
 
     const pat = this.patternIndex % 5;
     this.patternIndex++;
@@ -505,15 +484,11 @@ export class BossOssian extends BossBase {
 
   public override getArtPose(): BossPose {
     return {
+      ray: this.ray,
+      mark: this.mark,
       kind: 'ossian', t: this.animTime, state: this.state, phase: this.phase,
       flash: this.flashTimerMs > 0, barrier: this.antiMagicFlashMs / 460,
       lookX: this.eyeLookX * this.facing, lookY: this.eyeLookY,
     };
-  }
-
-  public override destroy(): void {
-    this.telegraphGfx.destroy();
-    this.beamGfx.destroy();
-    super.destroy();
   }
 }

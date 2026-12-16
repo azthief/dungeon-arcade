@@ -1,3 +1,6 @@
+import { bladeLight, type Cast, electricBurst, pillar, shockwave, showCast, spinFire } from '../graphics/fx/SpellEffects';
+import { type Lightning, showLightning } from '../graphics/fx/Lightning';
+import { drawStrikeWarning, strikes } from '../graphics/fx/Strike';
 import { BossMeter, bossCaption } from '../graphics/BossMeter';
 import { battleGuide } from '../graphics/BattleGuide';
 import { ArcadeHud, showAward } from '../graphics/ArcadeHud';
@@ -27,7 +30,7 @@ import {
   WeaponId,
 } from '../types/game';
 import { drawHudPlate, EclipseHud, UI_FONT } from '../systems/BattleHud';
-import { drawEclipseAura, EclipseEffect, showEclipse } from '../graphics/EclipseFx';
+import { HeroAuras, EclipseEffect, showEclipse } from '../graphics/EclipseFx';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame } from '../graphics/PortraitUI';
 import { createEmptyInputSnapshot, InputManager, InputSnapshot, mergeCombatPresses } from '../systems/InputManager';
@@ -241,7 +244,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   // HUD elements
   private eclipseHud!: EclipseHud;
-  private eclipseAura!: Phaser.GameObjects.Graphics;
+  private heroAuras!: HeroAuras;
   protected readonly hudHpBarWidth = 180;
   protected readonly hudSpBarWidth = 242;
   protected hpBarFill!: Phaser.GameObjects.Rectangle;
@@ -531,7 +534,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         onFloatingText: (x, y, txt, col, sz) => this.spawnFloatingTextLocal(x, y, txt, col, sz),
         onHitSparks: (x, y, col, cnt) => this.spawnHitSparksLocal(x, y, col, cnt),
         onRingBurst: (x, y, r, col, dur) => this.drawRingBurstVfxLocal(x, y, r, col, dur),
-        onPillar: (x, gy, w, inner, outer, dur) => this.drawPillarVfxLocal(x, gy, w, inner, outer, dur),
+        onPillar: (x, gy, w, inner, outer, dur, style) => pillar(this, x, gy, w, inner, outer, dur, style),
         onShockwave: (x, gy, rx, ry, col, dur) => this.drawGroundShockwaveEllipseVfxLocal(x, gy, rx, ry, col, dur),
         onSlashVfx: (x, gy, z, facing, wid, style, cid) =>
           this.spawnWeaponSlashVfxLocal(x, gy, z, facing, wid, style, cid),
@@ -554,7 +557,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.DESTROY, () => this.cleanupCoopNetworking());
 
     // ==================== ARCADE HUD ====================
-    this.eclipseAura = this.add.graphics().setDepth(100).setBlendMode(Phaser.BlendModes.ADD);
+    this.heroAuras = new HeroAuras(this);
     this.buildHud();
     this.onStageIntro();
   }
@@ -1757,17 +1760,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected refreshHud(): void {
     this.eclipseHud.sync(this.player.eclipse);
-    this.eclipseAura.clear();
-    const t = this.time.now / 1000;
+    this.heroAuras.begin();
     if (this.guestRenderer && this.latestGuestSnapshot) {
       for (const ps of this.latestGuestSnapshot.players) {
-        if (!ps.alive || !ps.eclipseMs) continue;
+        if (!ps.alive || (!ps.eclipseMs && !ps.whirlwinding)) continue;
         const pos = this.guestRenderer.getPlayerVisualPos(ps.slot) ?? ps;
-        drawEclipseAura(this.eclipseAura, pos.x, pos.groundY, t);
+        this.heroAuras.draw(ps.slot, pos, ps.eclipseMs ?? 0, ps.whirlwinding);
       }
     } else {
-      for (const { player } of this.partyMembers) {
-        if (player.alive && player.eclipse.activeMs > 0) drawEclipseAura(this.eclipseAura, player.x, player.groundY, t);
+      for (const { slot, player } of this.partyMembers) {
+        if (player.alive) this.heroAuras.draw(slot, player, player.eclipse.activeMs, player.isWhirlwinding());
       }
     }
     const hpRatio = Phaser.Math.Clamp(this.player.hp / this.player.maxHp, 0, 1);
@@ -1970,6 +1972,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const voiceMs = soundEngine.playHeroVoiceShout(classId, cue, local);
     const player = this.partyMembers.find(member => member.slot === slot)?.player;
     const position = () => this.guestRenderer ? this.guestRenderer.getPlayerVisualPos(slot) : player;
+    // A large crest rises behind the hero on these moves. Keep the spoken
+    // line and move name together beside it, even at the camera edges.
+    const besideCrest = cue === 'mega' || cue === 'magic';
+    const dx = besideCrest ? this.crestTextOffset(position()?.x ?? this.player.x) : 0;
     const previous = this.voiceBubbles.get(slot);
     if (previous) {
       this.tweens.killTweensOf(previous);
@@ -1987,7 +1993,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       if (!pos) return bubble.setVisible(false);
       const edge = bubble.width / 2 + 6;
       const left = this.cameras.main.scrollX;
-      const x = Phaser.Math.Clamp(pos.x, left + edge, left + this.scale.width - edge);
+      const x = Phaser.Math.Clamp(pos.x + dx, left + edge, left + this.scale.width - edge);
       bubble.setVisible(true).setPosition(x, Math.max(102, pos.groundY - pos.z - (coopManager.isSolo() ? 184 : 204)));
     };
     follow();
@@ -2222,12 +2228,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       // Shock Thrust high-speed violet-cyan lightning lance & afterimage
       soundEngine.playLightning();
       this.spawnAfterimage(player.x, player.groundY - player.z, player.getFlipX(), player.textureKey, 8, sk.primaryColor, player.sprite.angle);
-      const bolt = this.add.graphics().setDepth(player.groundY + 24);
-      bolt.lineStyle(4, sk.primaryColor, 0.92);
-      bolt.lineBetween(player.x, player.groundY - 38, player.x + player.facing * 128, player.groundY - 38);
-      bolt.lineStyle(2, sk.secondaryColor, 0.98);
-      bolt.lineBetween(player.x, player.groundY - 38, player.x + player.facing * 128, player.groundY - 34);
-      this.tweens.add({ targets: bolt, alpha: 0, duration: 220, onComplete: () => bolt.destroy() });
+      const y = player.groundY - 52;
+      this.emitLightning({ t: 'lightning', path: [[player.x, y], [player.x + player.facing * 128, y]], color: sk.primaryColor, thrust: true });
     } else {
       // Exorcism Smash holy purification pulse
       this.drawRingBurstVfx(player.x + player.facing * 32, player.groundY - 32, 92, sk.primaryColor, 340);
@@ -2351,6 +2353,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const outerColor = stunSk ? stunSk.primaryColor : launchSk ? launchSk.primaryColor : weaponOuter;
     const haloColor = stunSk ? stunSk.secondaryColor : launchSk ? launchSk.secondaryColor : weaponGlow;
     const coreColor = weaponCore;
+    if (style === 'heavy' || style === 'stun' || style === 'launcher') {
+      const red = classId === 'mercenary' || weaponId === 'eclipse_relic';
+      bladeLight(this, cx + facing * 39, cy - 12, groundY + 29, facing, red, style === 'launcher', 147, outerColor);
+    }
 
     const originX = x + facing * 12;
     const originY = cy;
@@ -2523,6 +2529,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const cy = groundY - z - Math.round(36 * scale);
     const gfx = this.add.graphics().setDepth(groundY + 26);
 
+    if (style === 'heavy') {
+      bladeLight(this, cx + facing * 46 * scale, cy - 8, groundY + 27, facing, true, false, 134 * scale, color);
+    }
     if (style === 'claw') {
       // Triple parallel beast claw rake arcs!
       for (let i = -1; i <= 1; i++) {
@@ -2655,20 +2664,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected spawnMiniLightningSpark(x: number, y: number): void {
-    const gfx = this.add.graphics().setDepth(5160);
-    gfx.lineStyle(2.5, 0x7ef2ff, 0.96);
-    gfx.beginPath();
-    gfx.moveTo(x - 10, y - 34);
-    gfx.lineTo(x + 8, y - 16);
-    gfx.lineTo(x - 6, y - 2);
-    gfx.lineTo(x + 10, y + 16);
-    gfx.strokePath();
-    this.tweens.add({
-      targets: gfx,
-      alpha: 0,
-      duration: 180,
-      onComplete: () => gfx.destroy(),
-    });
+    electricBurst(this, x, y, 66);
   }
 
   protected equipWeapon(weaponId: WeaponId, announce = true, actor?: PartyMemberState): void {
@@ -3117,7 +3113,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.cameras.main.shake(180, 0.01);
     this.drawRingBurstVfx(cx, cy - 16, 148, 0xff4526, 360);
     this.drawGroundShockwaveEllipseVfx(cx, cy, 156, 66, 0xff7836, 380);
-    this.spawnFloatingText(player.x, player.groundY - 88, '대지 분쇄!', '#ff8c42', '16px');
+    spinFire(this, cx, cy, 268);
+    this.spawnFloatingText(player.x, player.groundY - 135, '대지 분쇄!', '#ff8c42', '16px');
     return this.damageEnemiesInRadius(cx, cy, 152, 74, Math.round(player.getEffectiveAtk() * 1.05), 270, 265, 0xff5a36, 1.0);
   }
 
@@ -3143,16 +3140,30 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.damageEnemiesInRadius(cx, cy, 134, 62, Math.round(player.getEffectiveAtk() * 1.15), 230, 185, 0xd89eff, 1.35);
   }
 
-  private showSkillName(player: Player, label: string, color: string, size: string): void {
+  private crestTextOffset(x: number): number {
+    return x - this.cameras.main.scrollX < this.scale.width / 2 ? 180 : -180;
+  }
+
+  private showSkillName(player: Player, label: string, color: string, size: string, offsetX = 0): void {
     const clearance = coopManager.isSolo() ? 11 : 33;
     const y = player.groundY - player.z - player.getDisplayHeight() - clearance;
-    this.spawnFloatingText(player.x, y, label, color, size);
+    this.spawnFloatingText(player.x + offsetX, y, label, color, size);
+  }
+
+  private castEffect(player: Player, action: Cast['action']): void {
+    const event: Cast = {
+      t: 'cast', action, classId: player.classDef.id, x: Math.round(player.x),
+      y: Math.round(player.groundY), z: Math.round(player.z), facing: player.facing,
+    };
+    showCast(this, event);
+    this.queueNetEvent(event);
   }
 
   protected executeClassSpecial(player: Player): void {
     const id = player.classDef.id;
     const atk = player.getEffectiveAtk();
     soundEngine.playMagic();
+    this.castEffect(player, 'special');
     this.triggerHeroVoiceShout(player, 'special');
     const effect = id === 'mercenary' ? ' · 슈퍼아머' : id === 'cleric' ? ' · 치유' : '';
     this.showSkillName(player, player.classDef.specialNameKo + effect, player.classDef.accentHex, '16px');
@@ -3209,23 +3220,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
     soundEngine.playMegaCrash();
     this.triggerHeroVoiceShout(player, 'mega');
 
-    const rgb = Phaser.Display.Color.IntegerToRGB(cls.accentColor);
-    const flashR = Math.round((rgb.r + 255) * 0.5);
-    const flashG = Math.round((rgb.g + 255) * 0.5);
-    const flashB = Math.round((rgb.b + 255) * 0.5);
-    this.cameras.main.flash(190, flashR, flashG, flashB, false);
+    this.castEffect(player, 'mega');
     this.cameras.main.shake(270, 0.0135);
     this.hitstopMs = Math.max(this.hitstopMs, 85);
 
-    this.showSkillName(player, `MEGA CRASH! · ${cls.megaCrashNameKo}`, cls.accentHex, '19px');
+    this.showSkillName(player, `MEGA CRASH! · ${cls.megaCrashNameKo}`, cls.accentHex, '19px', this.crestTextOffset(player.x));
     if (hpCost > 0) {
       this.spawnFloatingText(cx, visualY - 40, `-${hpCost} HP`, '#ff6478', '13px');
     }
-
-    this.drawRingBurstVfx(cx, visualY, radiusX, cls.accentColor, 420);
-    this.drawRingBurstVfx(cx, visualY, Math.round(radiusX * 0.72), 0xffffff, 280);
-    this.drawGroundShockwaveEllipseVfx(cx, cy, radiusX, Math.round(radiusY * 0.78), cls.accentColor, 440);
-    this.spawnRadialBurstParticles(cx, visualY, cls.accentColor, 22, radiusX * 0.92);
 
     const baseDmg = Math.round(player.getEffectiveAtk() * 2.4);
     for (const enemy of this.enemies) {
@@ -3305,16 +3307,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     color: number,
     durationMs: number
   ): void {
-    const ellipse = this.add.ellipse(x, groundY, 36, 16, color, 0.22).setStrokeStyle(3.5, color, 0.95).setDepth(groundY + 4);
-    this.tweens.add({
-      targets: ellipse,
-      scaleX: (rx * 2) / 36,
-      scaleY: (ry * 2) / 16,
-      alpha: 0,
-      duration: durationMs,
-      ease: 'Cubic.easeOut',
-      onComplete: () => ellipse.destroy(),
-    });
+    shockwave(this, x, groundY, rx, ry, color, durationMs);
   }
 
   protected drawGroundShockwaveEllipseVfx(
@@ -3329,27 +3322,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.queueNetEvent({ t: 'shock', x: Math.round(x), gy: Math.round(groundY), rx, ry, color, dur: durationMs });
   }
 
-  protected spawnRadialBurstParticles(x: number, y: number, color: number, count: number, maxDist: number): void {
-    for (let i = 0; i < count; i++) {
-      const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.18;
-      const dist = maxDist * (0.65 + Math.random() * 0.4);
-      const sp = this.add
-        .image(x, y, 'fx_spark')
-        .setTint(i % 3 === 0 ? 0xffffff : color)
-        .setScale(i % 2 === 0 ? 1.55 : 1.15)
-        .setDepth(5140);
-      this.tweens.add({
-        targets: sp,
-        x: x + Math.cos(angle) * dist,
-        y: y + Math.sin(angle) * dist * 0.62,
-        scale: 0.12,
-        alpha: 0,
-        duration: 280 + Math.random() * 140,
-        ease: 'Cubic.easeOut',
-        onComplete: () => sp.destroy(),
-      });
-    }
-  }
 
   protected executeRingItem(itemId: string, actor?: PartyMemberState): void {
     const p = actor?.player ?? this.player;
@@ -3381,8 +3353,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     soundEngine.playMagic();
     this.triggerHeroVoiceShout(p, 'magic');
     this.queueNetEvent({ t: 'sfx', name: 'magic' });
-    this.cameras.main.flash(320, 255, 235, 210, false);
-    this.queueNetEvent({ t: 'flash', dur: 320, r: 255, g: 235, b: 210 });
+    this.castEffect(p, 'scroll');
     this.cameras.main.shake(380, 0.014);
     this.queueNetEvent({ t: 'shake', dur: 380, inten: 0.014 });
     this.showBanner(`★ ${cls.magicNameKo} (${cls.magicNameEn}) ★`, cls.accentHex, 1400);
@@ -3401,9 +3372,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
       if (targets.length === 0) this.drawPillarVfx(p.x + p.facing * 120, p.groundY, 64, 0xfff2a8, 0xf4b942, 620);
       this.damageAllVisibleEnemies(Math.round(cls.stats.atk * 3.8), 260, 0xffe478, 1.35);
     } else if (cls.id === 'mercenary') {
-      for (let i = -2; i <= 2; i++) {
-        this.drawPillarVfx(p.x + i * 110, p.groundY, 68, 0xffb347, 0xe63529, 620);
-      }
       this.damageAllVisibleEnemies(Math.round(cls.stats.atk * 3.6), 310, 0xff5a36, 1.15);
     } else if (cls.id === 'witchhunter') {
       soundEngine.playLightning();
@@ -3528,7 +3496,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
     applyShockStun = false,
     preferFacing?: 1 | -1
   ): void {
-    const gfx = this.add.graphics().setDepth(5150);
     const pool: Array<{ target: Enemy | BossBase; isBoss: boolean }> = [];
     this.enemies.forEach((e) => {
       if (e.alive) pool.push({ target: e, isBoss: false });
@@ -3564,45 +3531,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
       curY = next.target.groundY - 40;
     }
 
-    let prevX = startX;
-    let prevY = startY;
-
-    if (chosen.length === 0 && preferFacing) {
-      // Visual forward lightning lash even if no target is present
-      gfx.lineStyle(5, color, 0.95);
-      gfx.beginPath();
-      gfx.moveTo(startX, startY);
-      gfx.lineTo(startX + preferFacing * 95, startY - 12);
-      gfx.lineTo(startX + preferFacing * 195, startY + 6);
-      gfx.strokePath();
+    const path: Lightning['path'] = [[startX, startY - 18]];
+    for (const { target } of chosen) {
+      path.push([Math.round(target.x), Math.round(target.groundY - target.z - 52)]);
     }
+    if (chosen.length === 0) path.push([startX + (preferFacing ?? 1) * 195, startY - 12]);
+    this.emitLightning({ t: 'lightning', path, color });
 
     chosen.forEach((entry, idx) => {
-      const tx = entry.target.x;
-      const ty = entry.target.groundY - 42;
-      const mid1X = prevX + (tx - prevX) * 0.35 + (Math.random() - 0.5) * 28;
-      const mid1Y = prevY + (ty - prevY) * 0.35 + (Math.random() - 0.5) * 24;
-      const mid2X = prevX + (tx - prevX) * 0.7 + (Math.random() - 0.5) * 28;
-      const mid2Y = prevY + (ty - prevY) * 0.7 + (Math.random() - 0.5) * 24;
-      // Outer violet lightning chain + bright electric white core
-      gfx.lineStyle(6, color, 0.92);
-      gfx.beginPath();
-      gfx.moveTo(prevX, prevY);
-      gfx.lineTo(mid1X, mid1Y);
-      gfx.lineTo(mid2X, mid2Y);
-      gfx.lineTo(tx, ty);
-      gfx.strokePath();
-      gfx.lineStyle(2, 0xe8fbff, 0.98);
-      gfx.beginPath();
-      gfx.moveTo(prevX, prevY);
-      gfx.lineTo(mid1X, mid1Y);
-      gfx.lineTo(mid2X, mid2Y);
-      gfx.lineTo(tx, ty);
-      gfx.strokePath();
-      prevX = tx;
-      prevY = ty;
-
-      const dir = tx >= startX ? 1 : -1;
+      const [tx, ty] = path[idx + 1];
+      const dir = entry.target.x >= startX ? 1 : -1;
       if (entry.isBoss && (entry.target as BossBase).magicImmune) {
         this.notifyBossMagicImmune(entry.target as BossBase);
         return;
@@ -3618,9 +3556,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
         }
         this.registerComboHit();
         this.spawnHitSparks(tx, ty, color, 10);
-        this.spawnFloatingText(tx, ty - 42, `${prevHp - entry.target.hp}⚡`, '#d8a6ff', '19px');
+        this.spawnFloatingText(tx, entry.target.getLabelY(), `${prevHp - entry.target.hp}⚡`, '#d8a6ff', '19px');
         if (!died && applyShockStun) {
-          this.spawnFloatingText(tx, ty - 64, 'SHOCK!', '#8ceeff', '13px');
+          this.spawnFloatingText(tx, entry.target.getLabelY() - 22, 'SHOCK!', '#8ceeff', '13px');
         }
       }
       if (died) {
@@ -3628,46 +3566,23 @@ export abstract class BaseStageScene extends Phaser.Scene {
         else this.onEnemyKilled(entry.target as Enemy);
       }
     });
-
-    this.tweens.add({
-      targets: gfx,
-      alpha: 0,
-      duration: 420,
-      onComplete: () => gfx.destroy(),
-    });
   }
 
-  protected drawPillarVfxLocal(x: number, groundY: number, width: number, innerColor: number, outerColor: number, durationMs: number): void {
-    const gfx = this.add.graphics().setDepth(groundY + 25);
-    gfx.fillStyle(outerColor, 0.6);
-    gfx.fillRect(x - width / 2, 0, width, groundY + 8);
-    gfx.fillStyle(innerColor, 0.85);
-    gfx.fillRect(x - width * 0.24, 0, width * 0.48, groundY + 8);
-    gfx.fillStyle(outerColor, 0.5);
-    gfx.fillEllipse(x, groundY, width * 1.4, 34);
-    this.tweens.add({
-      targets: gfx,
-      alpha: 0,
-      duration: durationMs,
-      onComplete: () => gfx.destroy(),
-    });
+  private emitLightning(event: Lightning): void {
+    showLightning(this, event);
+    this.queueNetEvent(event);
   }
 
-  protected drawPillarVfx(x: number, groundY: number, width: number, innerColor: number, outerColor: number, durationMs: number): void {
-    this.drawPillarVfxLocal(x, groundY, width, innerColor, outerColor, durationMs);
-    this.queueNetEvent({ t: 'pillar', x: Math.round(x), gy: Math.round(groundY), w: width, inner: innerColor, outer: outerColor, dur: durationMs });
+  protected drawPillarVfx(
+    x: number, groundY: number, width: number, innerColor: number, outerColor: number, durationMs: number,
+    style?: TelegraphStrikeStyle
+  ): void {
+    pillar(this, x, groundY, width, innerColor, outerColor, durationMs, style);
+    this.queueNetEvent({ t: 'pillar', x: Math.round(x), gy: Math.round(groundY), w: width, inner: innerColor, outer: outerColor, dur: durationMs, style });
   }
 
   protected drawRingBurstVfxLocal(x: number, y: number, radius: number, color: number, durationMs: number): void {
-    const ring = this.add.circle(x, y, 20, color, 0.24).setStrokeStyle(4, color, 0.95).setDepth(5120);
-    this.tweens.add({
-      targets: ring,
-      scale: radius / 20,
-      alpha: 0,
-      duration: durationMs,
-      ease: 'Cubic.easeOut',
-      onComplete: () => ring.destroy(),
-    });
+    shockwave(this, x, y, radius, radius, color, durationMs);
   }
 
   protected drawRingBurstVfx(x: number, y: number, radius: number, color: number, durationMs: number): void {
@@ -5636,27 +5551,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       task.timerMs -= dtMs;
       const progress = Phaser.Math.Clamp(1 - task.timerMs / Math.max(1, task.totalMs), 0, 1);
 
-      const palette =
-        task.style === 'cursed_bolt'
-          ? { fill: 0x26e0ff, line: 0x9b6bff, inner: 0xd8fcff, outer: 0x2ec4ff }
-          : task.style === 'blood_drain'
-            ? { fill: 0xc90e3a, line: 0xffd066, inner: 0xffb3c6, outer: 0xb80d38 }
-            : task.style === 'molten_drop'
-              ? { fill: 0xff4a14, line: 0xffd052, inner: 0xfff2a8, outer: 0xff5a18 }
-              : task.style === 'eclipse_meteor'
-                ? { fill: 0x8c14c8, line: 0xffd466, inner: 0xffe6f0, outer: 0xff1e56 }
-                : { fill: 0xff1e42, line: 0xff5e78, inner: 0xffd1d9, outer: 0xff1c42 };
-
-      task.gfx.clear();
-      task.gfx.fillStyle(palette.fill, 0.18 + 0.28 * progress);
-      task.gfx.fillEllipse(task.x, task.groundY, task.radiusX * 2, task.radiusY * 1.35);
-      task.gfx.lineStyle(2.5, palette.line, 0.92);
-      task.gfx.strokeEllipse(
-        task.x,
-        task.groundY,
-        task.radiusX * 2 * (1.15 - progress * 0.2),
-        task.radiusY * 1.35 * (1.15 - progress * 0.2)
-      );
+      const palette = strikes[task.style];
+      drawStrikeWarning(task.gfx, task, progress);
 
       if (task.timerMs <= 0) {
         task.gfx.destroy();
@@ -5667,7 +5563,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         } else {
           soundEngine.playLightning();
         }
-        this.drawPillarVfx(task.x, task.groundY, 56, palette.inner, palette.outer, 350);
+        this.drawPillarVfx(task.x, task.groundY, 56, palette.inner, palette.outer, 350, task.style);
         this.cameras.main.shake(120, 0.007);
         if (!this.stageEnded) {
           for (const m of this.partyMembers) {
@@ -5935,6 +5831,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         id: this.getNetId(e),
         type: e.enemyType,
         strikeMs: e.getStrikeCueMs(),
+        spell: e.getSpellPose(),
         x: Math.round(e.x * 10) / 10,
         groundY: Math.round(e.groundY * 10) / 10,
         z: Math.round(e.z * 10) / 10,
@@ -5960,6 +5857,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           id: this.getNetId(pr),
           kind: pr.kind,
           fromPlayer: pr.fromPlayer,
+          inflictsPoison: pr.inflictsPoison || undefined,
           x: Math.round(pr.x),
           groundY: Math.round(pr.groundY),
           z: Math.round(pr.z),

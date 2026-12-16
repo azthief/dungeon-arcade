@@ -44,6 +44,7 @@ export function paintBoss(d: Ink, p: BossPose, art?: HTMLImageElement): void {
     case 'vesper':
       return vesper(d, p);
     case 'corona':
+      if (p.phase < 2) return;
       // Both wings are already painted in the human emperor's sheet.
       return eclipse(d, 0, -141, 57, p.t, p.phase === 3 ? '#ff2859' : '#c157ff');
     case 'archdemon':

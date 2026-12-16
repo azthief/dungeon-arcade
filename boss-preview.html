@@ -257,8 +257,18 @@
         flex-wrap: wrap;
         gap: 6px;
       }
+      .modes a,
       .modes button {
         min-height: 39px;
+      }
+      .modes a {
+        justify-content: center;
+        background: #1f1924;
+        border-color: #66465d;
+        color: #edc5ff;
+      }
+      .modes a:hover {
+        border-color: #daafff;
       }
       .modes button[aria-pressed=true]::before {
         content: '◆';
@@ -414,7 +424,9 @@
           order: 3;
           width: 100%;
         }
-        .modes button {
+        .modes > * {
+          padding-inline: 5px;
+          font-size: clamp(11px, 3.4vw, 14px);
           flex: 1;
         }
         #motions button {
@@ -472,6 +484,7 @@
         <div class="modes" role="group" aria-label="도감 분류">
           <button id="boss-mode" aria-controls="boss">보스 · 중간보스</button>
           <button id="regular-mode" aria-controls="gallery">일반 몬스터</button>
+          <a href="./spell-preview.html">마법 도감</a>
         </div>
         <a href="./index.html?skipIntro=1" target="_blank" rel="noopener">게임 시작 ↗</a>
       </header>

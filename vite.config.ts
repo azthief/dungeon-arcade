@@ -10,7 +10,7 @@ export default defineConfig({
     target: 'es2022',
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
-      input: ['index.html', 'boss-preview.html'],
+      input: ['index.html', 'boss-preview.html', 'spell-preview.html'],
       output: {
         manualChunks: {
           phaser: ['phaser'],

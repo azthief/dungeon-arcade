@@ -56,8 +56,8 @@ export class BossAshvael extends BossBase {
   private teleportTargetY = 400;
   private beamLaneY = 400;
   private afterimageTimer = 0;
-  private telegraphGfx: Phaser.GameObjects.Graphics;
-  private beamGfx: Phaser.GameObjects.Graphics;
+  private mark?: BossPose['mark'];
+  private ray?: BossPose['ray'];
   private callbacks: BossCallbacks;
   private auraTime = 0;
   private demonFlashMs = 0;
@@ -73,8 +73,6 @@ export class BossAshvael extends BossBase {
     if (!this.isExternalSprite) {
       this.applyScaleMultiplier(1.14);
     }
-    this.telegraphGfx = scene.add.graphics().setDepth(310);
-    this.beamGfx = scene.add.graphics().setDepth(4950);
     this.playAnim('idle');
     soundEngine.playBossRoar();
   }
@@ -152,8 +150,8 @@ export class BossAshvael extends BossBase {
         this.stateTimer = 4200;
         this.vx = 0;
         this.vy = 0;
-        this.telegraphGfx.clear();
-        this.beamGfx.clear();
+        this.mark = undefined;
+        this.ray = undefined;
         this.callbacks.onRequestTrueFinalTransform?.(this);
         return false;
       }
@@ -167,8 +165,8 @@ export class BossAshvael extends BossBase {
       this.vy = 0;
       this.sprite.clearTint().setAlpha(1);
       this.playAnim('hurt', false);
-      this.telegraphGfx.clear();
-      this.beamGfx.clear();
+      this.mark = undefined;
+      this.ray = undefined;
       return true;
     }
     return false;
@@ -178,8 +176,8 @@ export class BossAshvael extends BossBase {
     this.phase = nextPhase;
     this.state = 'phase_roar';
     this.stateTimer = 1250;
-    this.telegraphGfx.clear();
-    this.beamGfx.clear();
+    this.mark = undefined;
+    this.ray = undefined;
     this.vx = 0;
     this.vy = 0;
     this.sprite.setAlpha(1);
@@ -211,8 +209,8 @@ export class BossAshvael extends BossBase {
       this.attackCooldown -= dtMs;
     }
 
-    this.telegraphGfx.clear();
-    this.beamGfx.clear();
+    this.mark = undefined;
+    this.ray = undefined;
 
     if (
       this.stunTimer > 0 &&
@@ -408,11 +406,7 @@ export class BossAshvael extends BossBase {
         this.vy = 0;
         this.stateTimer -= dtMs;
         const progress = Phaser.Math.Clamp(1 - this.stateTimer / (this.phase === 3 ? 480 : 600), 0, 1);
-        this.telegraphGfx.setDepth(this.groundY - 2);
-        this.telegraphGfx.fillStyle(0x9b24e8, 0.25 + 0.35 * progress);
-        this.telegraphGfx.fillEllipse(this.x, this.groundY, 136, 56);
-        this.telegraphGfx.lineStyle(3, 0xff3662, 0.95);
-        this.telegraphGfx.strokeEllipse(this.x, this.groundY, 152 * (1.2 - 0.25 * progress), 64 * (1.2 - 0.25 * progress));
+        this.mark = { shape: 'warp', x: this.x, y: this.groundY, progress };
         this.sprite.setAlpha(progress * 0.45);
         if (this.stateTimer <= 0) {
           this.sprite.setAlpha(1);
@@ -485,18 +479,14 @@ export class BossAshvael extends BossBase {
         this.stateTimer -= dtMs;
         const total = this.phase === 3 ? 740 : 860;
         const progress = Phaser.Math.Clamp(1 - this.stateTimer / total, 0, 1);
-        const pulse = 0.55 + 0.45 * Math.sin(this.auraTime * 34);
         // Full-arena horizontal beam warning corridor at beamLaneY!
         const beamX0 = this.facing > 0 ? this.x + 28 : minX;
         const beamW = this.facing > 0 ? maxX - (this.x + 28) : this.x - 28 - minX;
-        this.telegraphGfx.setDepth(this.beamLaneY - 2);
-        this.telegraphGfx.fillStyle(0xff1e4b, (0.16 + 0.28 * progress) * pulse);
-        this.telegraphGfx.fillRect(beamX0, this.beamLaneY - 26, Math.max(120, beamW), 52);
-        this.telegraphGfx.lineStyle(2.5, 0xffd466, 0.92 * pulse);
-        this.telegraphGfx.strokeRect(beamX0, this.beamLaneY - 26, Math.max(120, beamW), 52);
-        // Aiming laser center hairline
-        this.beamGfx.lineStyle(2, 0xff6688, 0.85 * progress);
-        this.beamGfx.lineBetween(this.x + this.facing * 26, this.beamLaneY - 38, this.facing > 0 ? maxX : minX, this.beamLaneY - 38);
+        this.mark = { shape: 'lane', x: beamX0, y: this.beamLaneY, width: Math.max(120, beamW), progress };
+        this.ray = {
+          x: this.x + this.facing * 72, y: this.beamLaneY - 63, charge: progress,
+          tx: this.facing > 0 ? maxX : minX, ty: this.beamLaneY - 63,
+        };
 
         if (this.stateTimer <= 0) {
           this.state = 'beam_fire';
@@ -516,18 +506,12 @@ export class BossAshvael extends BossBase {
         const fade = Math.min(1, this.stateTimer / 180);
         const beamX0 = this.facing > 0 ? this.x + 26 : minX;
         const beamW = Math.max(120, this.facing > 0 ? maxX - (this.x + 26) : this.x - 26 - minX);
-        const by = this.beamLaneY - 38;
-        // Massive Crimson-Violet Abyssal Beam!
-        this.beamGfx.fillStyle(0x9b14d9, 0.55 * fade);
-        this.beamGfx.fillRect(beamX0, by - 30, beamW, 60);
-        this.beamGfx.fillStyle(0xff1e4b, 0.85 * fade);
-        this.beamGfx.fillRect(beamX0, by - 18, beamW, 36);
-        this.beamGfx.fillStyle(0xfff0f5, 0.96 * fade);
-        this.beamGfx.fillRect(beamX0, by - 7, beamW, 14);
-        // Floor scorch corridor
-        this.telegraphGfx.setDepth(this.beamLaneY - 1);
-        this.telegraphGfx.fillStyle(0xff2454, 0.35 * fade);
-        this.telegraphGfx.fillRect(beamX0, this.beamLaneY - 24, beamW, 48);
+        const by = this.beamLaneY - 63;
+        this.ray = {
+          x: this.x + this.facing * 72, y: by,
+          tx: this.facing > 0 ? beamX0 + beamW : beamX0, ty: by, fade: Math.max(0, fade),
+        };
+        this.mark = { shape: 'scorch', x: beamX0, y: this.beamLaneY, width: beamW, progress: Math.max(0, fade) };
 
         // Hit check (dodgeable by stepping out of Y lane, jumping high > 78px, guarding, or sliding i-frames)
         const inFront = this.facing > 0 ? player.x >= this.x + 12 : player.x <= this.x - 12;
@@ -637,12 +621,7 @@ export class BossAshvael extends BossBase {
         this.vy = 0;
         this.stateTimer -= dtMs;
         const progress = Phaser.Math.Clamp(1 - this.stateTimer / 860, 0, 1);
-        const pulse = 0.6 + 0.4 * Math.sin(this.auraTime * 30);
-        this.telegraphGfx.setDepth(this.groundY - 2);
-        this.telegraphGfx.fillStyle(0xff1e4b, 0.16 + 0.28 * progress);
-        this.telegraphGfx.fillEllipse(this.x, this.groundY, 370, 152);
-        this.telegraphGfx.lineStyle(3.5, 0xffd466, 0.95 * pulse);
-        this.telegraphGfx.strokeEllipse(this.x, this.groundY, 370 * (1.15 - 0.15 * progress), 152 * (1.15 - 0.15 * progress));
+        this.mark = { shape: 'nova', x: this.x, y: this.groundY, progress };
         this.sprite.setTint(Math.floor(this.stateTimer / 65) % 2 === 0 ? 0xff4268 : 0xffe082);
         if (this.stateTimer <= 0) {
           this.sprite.clearTint();
@@ -715,8 +694,10 @@ export class BossAshvael extends BossBase {
   }
 
   public override getArtPose(): BossPose | undefined {
-    if (this.round !== 2 && this.phase < 2) return;
+    if (this.round !== 2 && this.phase < 2 && !this.mark && !this.ray) return;
     return {
+      ray: this.ray,
+      mark: this.mark,
       kind: this.round === 2 ? 'archdemon' : 'corona', t: this.auraTime, state: this.state,
       phase: this.phase, flash: this.demonFlashMs > 0,
     };
@@ -803,11 +784,5 @@ export class BossAshvael extends BossBase {
     this.vx = 0;
     this.vy = 0;
     this.sprite.clearTint().setAlpha(1);
-  }
-
-  public override destroy(): void {
-    this.telegraphGfx.destroy();
-    this.beamGfx.destroy();
-    super.destroy();
   }
 }

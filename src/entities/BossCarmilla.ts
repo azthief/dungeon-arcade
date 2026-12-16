@@ -415,8 +415,7 @@ export class BossCarmilla extends BossBase {
     }
   }
 
-  public override getArtPose(): BossPose | undefined {
-    if (this.phase < 2) return;
+  public override getArtPose(): BossPose {
     return {
       kind: 'arachne', t: this.auraTime, state: this.state, phase: this.phase,
       flash: this.spiderFlashMs > 0, moving: Math.abs(this.vx) + Math.abs(this.vy) > 5,

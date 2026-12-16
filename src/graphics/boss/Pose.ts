@@ -10,6 +10,21 @@ export interface FistPose {
   windup: number;
 }
 
+export interface BossRay {
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+  charge?: number;
+  fade?: number;
+}
+
+export type BossMark = {
+  x: number;
+  y: number;
+  progress: number;
+} & ({ shape: 'warp' | 'gaze' | 'nova' } | { shape: 'lane' | 'scorch'; width: number });
+
 // The host sends these inputs alongside the actor's position. All angles,
 // anatomy and lighting are computed locally from the same animation clock.
 export type BossPose = {
@@ -17,6 +32,9 @@ export type BossPose = {
   state: string;
   phase: number;
   flash: boolean;
+  ray?: BossRay;
+  mark?: BossMark;
+  windup?: number;
 } & (
   | { kind: SecretMidBossArchetype; tongue: number; moving: boolean; azure?: boolean }
   | { kind: 'ossian'; lookX: number; lookY: number; barrier: number }
@@ -27,7 +45,7 @@ export type BossPose = {
 
 export type MidBossPose = Extract<BossPose, { kind: SecretMidBossArchetype }>;
 
-// These two forms use the human animation sheet in front of the effects.
+// Human forms use the human animation sheet in front of the effects.
 export function usesBossSprite(p?: BossPose): boolean {
-  return !p || p.kind === 'corona' || p.kind === 'malakor';
+  return !p || p.kind === 'corona' || p.kind === 'malakor' || (p.kind === 'arachne' && p.phase < 2);
 }

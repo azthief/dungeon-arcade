@@ -682,6 +682,10 @@ export class Player extends Fighter {
 
     const finalizePhysics = () => {
       this.updateBasePhysics(dtSec, minX, maxX);
+      // Keep the caster readable against the luminous invocation.
+      if (this.magicCastTimer > 0 || this.megaCrashTimer > 0 || this.eclipse.activeMs > 0) {
+        this.sprite.setAlpha(Math.max(0.84, this.sprite.alpha));
+      }
       // Detect landing events for Paladin dive slam & Cleric 360° holy ring!
       if (wasAirborne && this.z === 0) {
         this.airStepUsedThisAir = false;
@@ -1349,22 +1353,6 @@ export class Player extends Fighter {
         this.passiveAuraGfx.fillEllipse(this.x, this.groundY, superArmor ? 96 : 74 + rage * 18, superArmor ? 36 : 26);
         this.passiveAuraGfx.lineStyle(superArmor ? 3 : 2, superArmor ? 0xffae42 : 0xff3b30, (superArmor ? 0.95 : 0.65) * pulse);
         this.passiveAuraGfx.strokeEllipse(this.x, this.groundY, superArmor ? 94 : 72 + rage * 18, superArmor ? 34 : 24);
-      }
-      if (this.whirlwindTimer > 0) {
-        // Blazing 360° Flame Whirlwind vortex ring around Mercenary!
-        const cy = this.groundY - this.z - 32;
-        this.passiveAuraGfx.setDepth(this.groundY + 18);
-        this.passiveAuraGfx.lineStyle(6, 0xff4518, 0.85);
-        this.passiveAuraGfx.strokeEllipse(this.x, cy, 188, 72);
-        this.passiveAuraGfx.lineStyle(3, 0xffe066, 0.95);
-        this.passiveAuraGfx.strokeEllipse(this.x, cy, 152, 56);
-        for (let i = 0; i < 6; i++) {
-          const a = this.passiveAuraTime * 18 + (i * Math.PI) / 3;
-          const fx = this.x + Math.cos(a) * 86;
-          const fy = cy + Math.sin(a) * 32;
-          this.passiveAuraGfx.fillStyle(i % 2 === 0 ? 0xff7024 : 0xfff0a0, 0.92);
-          this.passiveAuraGfx.fillCircle(fx, fy, 5);
-        }
       }
     }
   }

@@ -1,4 +1,5 @@
 import { inStrikeRange, planApproach, type AttackVariant, type SquadMember } from '../systems/EnemyTactics';
+import { EnemyMagic, spellFrame, type EnemySpellPose } from '../graphics/fx/EnemyMagic';
 import { drawStrikeCue } from '../graphics/StrikeCue';
 import Phaser from 'phaser';
 import { stageEnemy, nextStageAttack, type StageEnemy } from '../systems/StageEnemies';
@@ -51,6 +52,7 @@ export class Enemy extends Fighter {
   public stolenItemId: RingItemId | null = null;
   public thiefFleeTimerMs = 6800;
   public thiefFleeDir: 1 | -1 = 1;
+  private readonly magic: EnemyMagic;
   private telegraphGfx: Phaser.GameObjects.Graphics;
   private aiTime = 0;
   private zigzagPhase: number;
@@ -111,6 +113,7 @@ export class Enemy extends Fighter {
     this.specialCooldown = 2200 + Math.random() * 1800;
     this.zigzagPhase = Math.random() * Math.PI * 2;
     this.attackCooldown = 450 + Math.random() * 500;
+    this.magic = new EnemyMagic(scene);
     this.telegraphGfx = scene.add.graphics().setDepth(308);
     this.motionTrailTint =
       enemyType === 'ghoul'
@@ -312,6 +315,7 @@ export class Enemy extends Fighter {
     if (this.hp <= 0) {
       this.alive = false;
       this.stunTimer = 0;
+      this.magic.sync(this);
       this.stunGfx.clear();
       this.telegraphGfx.clear();
       this.sprite.setAlpha(1);
@@ -327,6 +331,7 @@ export class Enemy extends Fighter {
     if (!this.alive) return;
     const prevHp = this.hp;
     this.alive = false;
+    this.magic.sync(this);
     this.hp = 0;
     this.vx = 0;
     this.vy = 0;
@@ -342,6 +347,7 @@ export class Enemy extends Fighter {
     if (!this.alive) return;
     const dtMs = dtSec * 1000;
     this.aiTime += dtSec;
+    this.magic.sync(this);
     this.telegraphGfx.clear();
 
     if (this.attackCooldown > 0) {
@@ -437,17 +443,6 @@ export class Enemy extends Fighter {
       return;
     }
 
-    // Gleaming Silver Mirror Shield visual in front of Mirror Knight!
-    if (this.enemyType === 'mirror_knight' && this.stunTimer <= 0 && this.knockdownTimer <= 0) {
-      const mx = Math.round(this.x + this.facing * 24);
-      const my = Math.round(this.groundY - this.z - 38);
-      const shimmer = 0.65 + 0.35 * Math.sin(this.aiTime * 11);
-      this.telegraphGfx.fillStyle(0x9cf8ff, 0.34 * shimmer);
-      this.telegraphGfx.fillEllipse(mx, my, 14, 48);
-      this.telegraphGfx.lineStyle(2.5, 0xe8fbff, 0.92 * shimmer);
-      this.telegraphGfx.strokeEllipse(mx, my, 14, 48);
-    }
-
     if (this.state === 'special_move') {
       this.stateTimer -= dtMs;
       if (this.specialKind === 'wraith_phase') {
@@ -455,8 +450,6 @@ export class Enemy extends Fighter {
         this.sprite.setAlpha(0.28);
         this.vx = (this.specialTargetX - this.x) * 5.2;
         this.vy = (this.specialTargetY - this.groundY) * 5.2;
-        this.telegraphGfx.lineStyle(2, 0xc77dff, 0.8);
-        this.telegraphGfx.strokeEllipse(this.specialTargetX, this.specialTargetY, 64, 24);
         if (this.stateTimer <= 0) {
           this.sprite.setAlpha(0.92);
           this.vx = 0;
@@ -473,8 +466,6 @@ export class Enemy extends Fighter {
         this.sprite.setAlpha(0.25);
         this.vx = 0;
         this.vy = 0;
-        this.telegraphGfx.lineStyle(2, 0xff5a8c, 0.85);
-        this.telegraphGfx.strokeEllipse(this.specialTargetX, this.specialTargetY, 56, 22);
         if (this.stateTimer <= 0) {
           this.x = Phaser.Math.Clamp(this.specialTargetX, minX + 34, maxX - 34);
           this.groundY = Phaser.Math.Clamp(this.specialTargetY, 342, 466);
@@ -668,9 +659,6 @@ export class Enemy extends Fighter {
           // Aerial crimson sonic screech ring!
           this.z += (52 - this.z) * Math.min(1, dtSec * 6);
           this.vz = 0;
-          const p = Phaser.Math.Clamp(1 - this.stateTimer / 340, 0, 1);
-          this.telegraphGfx.lineStyle(3.5, 0xff4278, 0.9 * (1 - p));
-          this.telegraphGfx.strokeEllipse(this.x, this.groundY - this.z - 20, 50 + p * 125, 22 + p * 54);
           if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
             this.attackFired = true;
             soundEngine.playTrapTrigger();
@@ -1046,7 +1034,32 @@ export class Enemy extends Fighter {
     } else {
       this.updateBasePhysics(dtSec, minX, maxX);
     }
+    this.magic.sync(this, this.getSpellPose());
     this.syncHpBar();
+  }
+
+  public getSpellPose(): EnemySpellPose | undefined {
+    if (!this.alive || this.stunTimer > 0 || this.knockdownTimer > 0 || this.hurtTimer > 0) return;
+    const frame = spellFrame((this.aiTime * 1.55) % 1);
+    if (this.enemyType === 'mirror_knight') return { kind: 'shield', frame };
+    if (this.state === 'special_move' && (this.specialKind === 'wraith_phase' || this.specialKind === 'cultist_blink')) {
+      return {
+        kind: this.specialKind === 'wraith_phase' ? 'phase' : 'blink',
+        x: this.specialTargetX, y: this.specialTargetY, frame,
+      };
+    }
+    if (this.state === 'attack' && this.attackVariant === 'sonic') {
+      return { kind: 'screech', frame: spellFrame(1 - this.stateTimer / this.attackDurationMs()) };
+    }
+    if (this.state !== 'windup' && !(this.state === 'attack' && !this.attackFired)) return;
+    const charge = this.state === 'windup' ? spellFrame(this.getMotionProgress() * 0.82) : spellFrame(1);
+    if (this.enemyType === 'cultist') {
+      return { kind: this.attackVariant === 'curse' ? 'curse' : 'orb', frame: charge };
+    }
+    if (this.attackVariant === 'ranged') {
+      if (this.enemyType === 'hellhound') return { kind: 'fire', frame: charge };
+      if (this.enemyType === 'magma_spider') return { kind: 'web', frame: charge };
+    }
   }
 
   private attackDurationMs(): number {
@@ -1156,6 +1169,7 @@ export class Enemy extends Fighter {
     this.hpBarTrail.destroy();
     this.hpBarFill.destroy();
     this.stunGfx.destroy();
+    this.magic.destroy();
     this.telegraphGfx.destroy();
     super.destroy();
   }

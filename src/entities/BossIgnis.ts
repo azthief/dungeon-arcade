@@ -444,6 +444,7 @@ export class BossIgnis extends BossBase {
     return {
       kind: 'ignis', t: this.animTime, state: 'forge', phase: this.phase,
       flash: this.coreFlashMs > 0, open: this.coreExposedMs > 0,
+      windup: this.coreActionTimerMs < 600 ? 1 - this.coreActionTimerMs / 600 : undefined,
       hands: [this.leftHand, this.rightHand].map(h => ({
         x: h.x - this.x, y: h.groundY - this.groundY, height: h.z,
         state: h.state, hp: h.hp / h.maxHp, flash: h.flashMs > 0,

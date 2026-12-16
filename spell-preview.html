@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>붉은 일식의 성채 · 마법 도감</title>
+    <link rel="icon" href="data:," />
+    <style>
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        background: radial-gradient(ellipse at 50% 12%, #291624, transparent 72%), #0c0a11;
+        color: #ffefda;
+        font: 14px 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        place-items: center;
+      }
+      main {
+        --accent: #ffd98e;
+        width: min(96%, 1240px, calc((100svh - 276px) * 2));
+        min-width: min(96%, 660px);
+        margin: 10px auto;
+      }
+      header, footer, nav, .actions {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      header, footer { justify-content: space-between; }
+      header { margin-bottom: 12px; }
+      header span, #name small {
+        color: #dba46c;
+        font: 700 10px Georgia, serif;
+        letter-spacing: .22em;
+      }
+      h1 {
+        font-size: clamp(20px, 2.2vw, 28px);
+        margin: 2px 0 0;
+        letter-spacing: -.05em;
+      }
+      a, button {
+        border: 1px solid #503748;
+        border-radius: 5px;
+        background: #1f1924;
+        color: #f1e5d8;
+        font: inherit;
+        font-weight: bold;
+        padding: 8px 14px;
+        text-decoration: none;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      a:hover, button:hover {
+        color: #ffdfae;
+        border-color: #d6a468;
+      }
+      a:focus-visible, button:focus-visible {
+        outline: 2px solid #fff4ba;
+        outline-offset: 2px;
+      }
+      a:last-child, #replay {
+        background: #f2cf91;
+        color: #2a1021;
+        border-color: #ffe2a2;
+      }
+      a:last-child:hover, #replay:hover { background: #ffdfa2; }
+      button[aria-pressed="true"] {
+        background: linear-gradient(#632439, #391324);
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      #cast, #spells {
+        display: grid;
+        gap: 7px;
+        margin-bottom: 10px;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+      }
+      #spells.enemy { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+      #cast button {
+        padding: 0;
+        display: flex;
+        align-items: center;
+        text-align: left;
+        gap: clamp(6px, 1vw, 13px);
+        overflow: hidden;
+      }
+      #cast img, #cast i {
+        display: block;
+        height: 56px;
+        width: 61px;
+        object-fit: cover;
+        object-position: 50% 26%;
+        mask-image: linear-gradient(90deg, black 75%, transparent);
+      }
+      #cast i {
+        background: url('/assets/monsters/archdemon.webp') 10.5% 5% / 648% 402% no-repeat;
+      }
+      #cast small, #spells small {
+        display: block;
+        margin-top: 2px;
+        color: #ccabb2;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      #cast [aria-pressed=true] small { color: #ffe4cf; }
+      #spells button { padding: 7px 0; }
+      #spells small { font: 600 11px Georgia, serif; }
+      #spells.enemy small { font-family: inherit; }
+      figure {
+        aspect-ratio: 2;
+        position: relative;
+        margin: 0;
+        border-radius: 5px;
+        outline: 1px solid #966449;
+        overflow: hidden;
+        background: #120a17;
+        box-shadow: 0 12px 30px #06020a66;
+      }
+      iframe {
+        position: absolute;
+        border: 0;
+        top: -6.25%;
+        left: 0;
+        width: 100%;
+        height: 112.5%;
+        pointer-events: none;
+      }
+      figcaption {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: linear-gradient(#0e08179e, transparent 24%, transparent 89%, #0e0817be);
+        box-shadow: inset 0 0 50px #10091788;
+        text-shadow: 0 1px 5px #070209, 0 0 10px black;
+      }
+      #name { position: absolute; top: 5%; left: 3%; }
+      #name b {
+        display: block;
+        font-size: clamp(18px, 2.3vw, 28px);
+        letter-spacing: -.04em;
+        color: var(--accent);
+        margin-top: 3px;
+      }
+      #name small { color: #ffdfba; letter-spacing: .14em; }
+      #location {
+        position: absolute;
+        right: 3%;
+        top: 5%;
+        font-size: 13px;
+        color: #f4e0dd;
+      }
+      #progress {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        width: 100%;
+        height: 3px;
+        background-color: var(--accent);
+        transform-origin: left;
+        transform: scaleX(0);
+      }
+      #status {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        color: #f8d2a1;
+        background-color: #160e1b;
+        text-align: center;
+        padding: 18px;
+        word-break: keep-all;
+      }
+      footer { margin-top: 12px; }
+      #hint { font-size: 13px; color: #dfcccf; word-break: keep-all; }
+      #hint strong {
+        display: inline-block;
+        padding: 2px 6px;
+        background-color: #261921;
+        border: 1px solid #754947;
+        border-radius: 3px;
+        color: #ffd991;
+        margin-right: 8px;
+        white-space: nowrap;
+      }
+      .actions button { min-height: 38px; }
+      #prev, #next { padding: 0; width: 40px; font-size: 20px; }
+      @media (max-width: 890px) {
+        #cast button { font-size: 13px; gap: 4px; }
+        #cast img, #cast i { width: 47px; height: 52px; }
+        #spells button { font-size: 13px; }
+        #spells.enemy { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        #spells.enemy small { display: inline; margin-left: 5px; }
+      }
+      @media (max-width: 710px) {
+        footer { flex-direction: column; gap: 10px; }
+        .actions { width: 100%; }
+        #auto, #replay { flex: 1; }
+        #cast button { flex-direction: column; justify-content: center; gap: 0; padding: 4px 0; }
+        #cast img, #cast i { mask-image: none; border-radius: 4px; width: 51px; height: 46px; }
+        #cast button span { font-size: 12px; margin-top: 4px; }
+        #cast small { display: none; }
+        #spells.enemy small { display: block; margin-left: 0; }
+        #hint { line-height: 1.5; text-align: center; }
+      }
+      @media (max-width: 540px) {
+        nav { gap: 4px; }
+        nav a { padding: 7px; font-size: 12px; }
+        header span { font-size: 8px; letter-spacing: .08em; }
+        #cast, #spells { gap: 4px; margin-bottom: 7px; }
+        #cast button span { font-size: clamp(10px, 2.9vw, 12px); }
+        #spells button { font-size: clamp(10px, 2.9vw, 13px); min-height: 36px; }
+        #spells small { font-size: 10px; }
+        #location { font-size: 10px; }
+        #name small { font-size: 9px; }
+        #name b { margin-top: 0; }
+        #hint { font-size: 12px; min-height: 36px; }
+        .actions { gap: 5px; }
+        .actions button { padding: 7px 5px; font-size: 13px; }
+      }
+      @media (max-width: 365px) {
+        header span { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <span>CITADEL OF THE BLOOD ECLIPSE</span>
+          <h1>마법 도감</h1>
+        </div>
+        <nav aria-label="바로가기">
+          <a href="./boss-preview.html">몬스터 도감</a>
+          <a href="./index.html?skipIntro=1" target="_blank" rel="noopener">게임 시작 ↗</a>
+        </nav>
+      </header>
+      <div id="cast" role="group" aria-label="시전자"></div>
+      <div id="spells" role="group" aria-label="기술"></div>
+      <figure>
+        <iframe src="./index.html?skipIntro=1" title="실제 전투 기술 재생" inert tabindex="-1" allow="autoplay 'none'"></iframe>
+        <figcaption>
+          <div id="name" aria-live="polite"><small></small><b></b></div>
+          <span id="location"></span>
+          <div id="progress"></div>
+        </figcaption>
+        <div id="status" role="status">성채의 문을 여는 중…</div>
+      </figure>
+      <footer>
+        <div id="hint"></div>
+        <div class="actions">
+          <button id="prev" title="이전 기술 (←)" aria-label="이전 기술">‹</button>
+          <button id="replay">다시 시전</button>
+          <button id="next" title="다음 기술 (→)" aria-label="다음 기술">›</button>
+          <button id="auto" aria-pressed="false">자동 재생</button>
+        </div>
+      </footer>
+    </main>
+    <script>
+      const $ = (selector) => document.querySelector(selector);
+      const heroes = [
+        ['paladin', '성기사', '세르 바렌', '#ffd887', 'Stage1Scene', '전방에 성화 기둥을 세 차례 일으킵니다.'],
+        ['mercenary', '용병', '카르그', '#ff9b78', 'Stage3Scene', '불타는 도끼를 휘둘러 주위의 적을 연속으로 공격합니다.'],
+        ['witchhunter', '이단 사냥꾼', '실비아 노크트', '#8ae5ff', 'Stage4Scene', '번개가 적을 타고 번지며 맞은 적을 기절시킵니다.'],
+        ['cleric', '수도사', '아즈라엘 수녀', '#e0afff', 'Stage2AScene', '성역 안의 적에게 피해를 주고 아군의 체력을 회복합니다.'],
+      ];
+      const skills = [
+        ['특수기', 'U', 'specialNameKo', { specialPressed: true }],
+        ['메가 크래시', 'J + K', 'megaCrashNameKo', { megaCrashPressed: true }, '체력을 소모해 주위의 적을 밀어내고 투사체를 없앱니다.'],
+        ['두루마리', '4', 'magicNameKo', { quickSlotPressed: 4 }, '마법 두루마리를 펼쳐 화면 안의 적에게 대마법을 시전합니다.'],
+        ['섬광 돌파', 'R', null, { eclipseAction: 'step' }, '일식 한 칸을 소모해 적을 관통하며 돌진합니다.'],
+        ['일식 해방', 'L + R', null, { eclipseAction: 'release' }, '일식 세 칸으로 특수기를 재충전하고 6초간 공격력을 30% 높입니다.'],
+      ];
+      const monsters = [
+        ['저주 낙뢰', '적월 광신도', 'Stage2BScene', '발밑의 표식이 사라지는 순간 저주가 내리칩니다.'],
+        ['용암 거미줄', '용암 거미', 'Stage3Scene', '두 갈래로 갈라지는 용암 거미줄을 발사합니다.'],
+        ['진홍 낙뢰', '말라코르', 'Stage1Scene', '기사의 검이 번쩍이면 전장 곳곳에 붉은 번개가 떨어집니다.'],
+        ['마안 광선', '오시안', 'Stage2AScene', '거대한 눈에서 뿜어져 나온 광선이 전장을 가로지릅니다.'],
+        ['생명 흡수', '카밀라', 'Stage2BScene', '핏빛 마법진으로 적의 생명력을 흡수합니다.'],
+        ['뇌전 숨결', '베스페르', 'Stage4Scene', '공중에서 번개를 머금은 숨결을 내뿜습니다.'],
+        ['일식 광선', '아슈바엘', 'Stage5Scene', '대악마가 전방을 향해 일직선으로 마력을 방출합니다.'],
+        ['일식 운석', '아슈바엘', 'Stage5Scene', '일식의 힘을 불러내 전장에 연달아 운석을 떨어뜨립니다.'],
+      ];
+      const enemies = heroes.length;
+      const roster = [...heroes, [null, '적의 마법', '몬스터 · 보스', '#ff9db2']];
+      const buttons = (id) => [...$(id).children];
+      const press = (el, on) => el.setAttribute('aria-pressed', String(on));
+      const count = (actor) => actor === enemies ? monsters.length : skills.length;
+      let actor = 0;
+      let spell = 0;
+      let auto = false;
+      let game;
+      let playing;
+      let switching = false;
+      let selection = 0;
+
+      function option(parent, label, note, choose) {
+        const button = document.createElement('button');
+        const span = document.createElement('span');
+        const small = document.createElement('small');
+        span.textContent = label;
+        small.textContent = note;
+        span.append(small);
+        button.append(span);
+        button.onclick = choose;
+        $(parent).append(button);
+        return button;
+      }
+
+      roster.forEach(([id, label, note, color], i) => {
+        const button = option('#cast', label, note, () => choose(i, i === enemies || actor === enemies ? 0 : spell));
+        button.style.setProperty('--accent', color);
+        const art = document.createElement(id ? 'img' : 'i');
+        if (id) {
+          art.alt = '';
+          art.src = './assets/portraits/' + id + '.png';
+        }
+        button.prepend(art);
+      });
+
+      function choose(i, j) {
+        const enemy = i === enemies;
+        if (enemy !== (actor === enemies) || !$('#spells').childElementCount) {
+          $('#spells').classList.toggle('enemy', enemy);
+          $('#spells').replaceChildren();
+          (enemy ? monsters : skills).forEach(([label, note], n) => {
+            option('#spells', label, note, () => choose(actor, n));
+          });
+        }
+        actor = i;
+        spell = j;
+        buttons('#cast').forEach((btn, n) => press(btn, n === actor));
+        buttons('#spells').forEach((btn, n) => press(btn, n === spell));
+        $('main').style.setProperty('--accent', roster[i][3]);
+        const hint = document.createElement('strong');
+        hint.textContent = enemy ? monsters[j][1] : skills[j][1];
+        $('#hint').replaceChildren(hint, enemy ? monsters[j][3] : skills[j][4] ?? heroes[i][5]);
+        $('#progress').style.transform = 'scaleX(0)';
+        selection++;
+        if (game && !switching) switchScene().catch(fail);
+      }
+
+      function advance(by) {
+        let i = actor;
+        let j = spell + by;
+        if (j < 0) {
+          i = (actor + roster.length - 1) % roster.length;
+          j = count(i) - 1;
+        } else if (j >= count(i)) {
+          i = (actor + 1) % roster.length;
+          j = 0;
+        }
+        choose(i, j);
+      }
+
+      $('#prev').onclick = () => advance(-1);
+      $('#next').onclick = () => advance(1);
+      $('#replay').onclick = () => choose(actor, spell);
+      $('#auto').onclick = () => {
+        auto = !auto;
+        press($('#auto'), auto);
+        $('#auto').textContent = auto ? '자동 재생 끄기' : '자동 재생';
+        if (auto && playing?.finished) advance(1);
+      };
+      const held = new Set();
+      window.addEventListener('blur', () => held.clear());
+      window.addEventListener('keyup', (event) => held.delete(event.code));
+      window.addEventListener('keydown', (event) => {
+        if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+        const key = event.code;
+        held.add(key);
+        if (key === 'ArrowLeft') advance(-1);
+        else if (key === 'ArrowRight') advance(1);
+        else if (actor === enemies) return;
+        else if (key === 'KeyU' || key === 'KeyV') choose(actor, 0);
+        else if ((key === 'KeyJ' || key === 'KeyK') && held.has('KeyJ') && held.has('KeyK')) choose(actor, 1);
+        else if (key === 'Digit4' || key === 'Numpad4') choose(actor, 2);
+        else if (key === 'KeyR') choose(actor, held.has('KeyL') || held.has('KeyC') ? 4 : 3);
+        else return;
+        event.preventDefault();
+      });
+
+      // Each cast starts a fresh, local-only stage. Keep the game's combat, particles,
+      // camera effects and timing, but don't enter campaign waves or award results.
+      function setup(scene) {
+        const player = scene.player;
+        const camera = scene.cameras.main;
+        const left = scene.stageDef.bossArenaMaxX - camera.width;
+        const enemy = actor === enemies;
+        const boss = enemy && spell >= 2;
+        const centered = [1, 2, 4].includes(spell) || (spell === 0 && [1, 3].includes(actor));
+        const startX = actor === 2 && spell === 0 ? 218 : 340;
+        player.x = left + (enemy ? 286 : centered ? 480 : startX);
+        player.groundY = 402;
+        player.facing = 1;
+        player.eclipse.restore(12);
+        if (!enemy && actor === 3) player.hp = Math.ceil(player.maxHp / 2);
+        player.syncVisuals();
+        scene.waveActive = true;
+        scene.arenaMinX = left;
+        scene.arenaMaxX = left + camera.width;
+        camera.scrollX = left;
+        scene.updateParallaxBackgrounds(left);
+        const hideText = (obj) => {
+          if (obj.type === 'Text' || obj.depth >= 6000) camera.ignore(obj);
+        };
+        scene.children.list.forEach(hideText);
+        scene.events.on('addedtoscene', hideText);
+        scene.events.once('shutdown', () => scene.events.off('addedtoscene', hideText));
+
+        function spawn(type, x, y) {
+          const monster = scene.spawnRegularEnemy(type, left + x, y);
+          monster.hp = monster.maxHp = monster.trailHp = 1000;
+          monster.facing = monster.x < player.x ? 1 : -1;
+          monster.state = 'recover';
+          camera.ignore(monster.getHpBarObjects());
+          return monster;
+        }
+        if (boss) {
+          scene.startWave(scene.stageDef.waves.find((wave) => wave.isBoss));
+          const foe = scene.boss;
+          foe.x = left + 710;
+          foe.groundY = 402;
+          foe.facing = -1;
+          if (spell >= 6) foe.completeTrueFinalTransform();
+          else if (spell !== 4) foe.phase = 2;
+          foe.state = 'recover';
+        } else if (enemy) {
+          spawn(spell === 0 ? 'cultist' : 'magma_spider', 657, 402);
+        } else if (spell === 4) {
+          // Leave the silhouette clear to show the full release aura.
+          return;
+        } else if (spell === 3) {
+          spawn('skeleton', 420, 392);
+        } else if (spell === 2) {
+          spawn('skeleton', 235, 413);
+          spawn('wraith', 356, 363);
+          spawn('ghoul', 610, 446);
+          spawn('crimson_knight', 728, 379);
+        } else if (centered) {
+          spawn('ghoul', 368, 428);
+          spawn('skeleton', 586, 380);
+        } else if (actor === 2) {
+          spawn('skeleton', 369, 373);
+          spawn('wraith', 482, 439);
+          spawn('ghoul', 581, 361);
+          spawn('cultist', 681, 425);
+          spawn('crimson_knight', 798, 381);
+        } else {
+          spawn('skeleton', 442, 386);
+          spawn('ghoul', 548, 443);
+          spawn('crimson_knight', 650, 357);
+        }
+      }
+
+      // Enter the normal windup and let each actor resolve the attack, including hits.
+      function monsterAttack(scene, n) {
+        const { player, boss, arenaMinX, arenaMaxX } = scene;
+        if (!boss) {
+          const foe = scene.enemies[0];
+          foe.attackVariant = n === 0 ? 'curse' : 'ranged';
+          foe.state = 'windup';
+          foe.stateTimer = 420;
+          foe.setMotionAction('windup', foe.stateTimer);
+          return;
+        }
+        const dx = Math.abs(player.x - boss.x);
+        const dy = Math.abs(player.groundY - boss.groundY);
+        if (n === 2) {
+          boss.patternIndex = 1;
+          boss.chooseNextPattern(dx, dy);
+        } else if (n === 3 || n === 5) {
+          boss.patternIndex = 0;
+          boss.chooseNextPattern(player, arenaMinX, arenaMaxX, 0);
+        } else if (n === 4) {
+          boss.patternIndex = 3;
+          boss.chooseNextPattern(player);
+        } else {
+          boss.patternIndex = n === 6 ? 2 : 3;
+          boss.chooseNextPattern(dx, dy, 0, player, arenaMinX, arenaMaxX);
+        }
+      }
+
+      function play(scene, revision) {
+        setup(scene);
+        // The regular title screen focuses its canvas when leaving. Restore
+        // focus so keyboard shortcuts work even before the first click.
+        $('iframe').contentDocument.body.inert = true;
+        if (document.activeElement === $('iframe')) $('#replay').focus({ preventScroll: true });
+        const enemy = actor === enemies;
+        const n = spell;
+        const hero = scene.player.classDef;
+        const action = enemy ? monsters[n] : skills[n];
+        const duration = enemy ? 3.7 : n === 4 ? 6.7 : actor === 3 && n === 0 ? 4.4 : 2.25;
+        $('#name small').textContent = enemy ? action[1] : hero.nameKo + '  ·  ' + action[0];
+        $('#name b').textContent = !enemy && action[2] ? hero[action[2]] : action[0];
+        $('#location').textContent = scene.stageDef.titleKo;
+        $('#status').hidden = true;
+        const run = { scene, fired: false, finished: false };
+        playing = run;
+        const neutral = scene.partyMembers[0].remoteInput;
+        scene.inputMgr.sample = () => {
+          // Prevent autonomous follow-up attacks without pausing hit reactions.
+          if (scene.boss?.state === 'recover') scene.boss.stateTimer = 10000;
+          for (const target of scene.enemies) {
+            if (!enemy || target.state === 'recover') {
+              target.state = 'recover';
+              target.stateTimer = 10000;
+              if (!target.hurtTimer && !target.knockdownTimer && !target.stunTimer) target.playAnim('idle');
+            }
+          }
+          if (revision !== selection || run.finished) return neutral;
+          const t = scene.stageElapsedSec;
+          $('#progress').style.transform = 'scaleX(' + Math.min(1, t / duration) + ')';
+          if (t >= duration) {
+            run.finished = true;
+            if (auto) advance(1);
+          } else if (!run.fired && t >= 0.48) {
+            run.fired = true;
+            if (enemy) monsterAttack(scene, n);
+            else return { ...neutral, ...action[3] };
+          }
+          return neutral;
+        };
+        scene.helpOpen = false;
+      }
+
+      async function switchScene() {
+        switching = true;
+        playing = null;
+        $('#status').hidden = false;
+        $('#status').textContent = '전장을 불러오는 중…';
+        // Coalesce quick choices while Phaser is loading the previous selection.
+        for (;;) {
+          const revision = selection;
+          const enemy = actor === enemies;
+          const key = enemy ? monsters[spell][2] : heroes[actor][4];
+          const scene = game.scene.getScene(key);
+          scene.buildStageEntities = scene.updateWaves = scene.onStageIntro = () => {};
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(Error('Stage timed out: ' + key)), 20000);
+            scene.events.once('create', () => {
+              clearTimeout(timer);
+              scene.helpOpen = true;
+              scene.inputMgr.sample = () => scene.partyMembers[0].remoteInput;
+              resolve();
+            });
+            const classId = enemy ? 'paladin' : heroes[actor][0];
+            game.scene.getScenes(true)[0].scene.start(key, { classId });
+          });
+          if (revision !== selection) continue;
+          play(scene, revision);
+          switching = false;
+          return;
+        }
+      }
+
+      async function boot() {
+        for (let i = 0; i < 400; i++) {
+          const instance = $('iframe').contentWindow.__DUNGEON_GAME__;
+          if (instance?.scene.isActive('TitleScene')) {
+            game = instance;
+            game.input.enabled = false;
+            game.sound.mute = true;
+            const title = game.scene.getScene('TitleScene');
+            // Mute the game audio engine before the first stage starts its music.
+            title.unlock = () => {};
+            title.command('mute');
+            return switchScene();
+          }
+          await new Promise((resolve) => setTimeout(resolve, 75));
+        }
+        throw Error('Game timed out');
+      }
+
+      function fail(error) {
+        console.error(error);
+        $('#status').hidden = false;
+        $('#status').textContent = '전투 장면을 열 수 없습니다. 페이지를 새로고침해 주세요.';
+      }
+      choose(0, 0);
+      boot().catch(fail);
+    </script>
+  </body>
+</html>

@@ -46,7 +46,7 @@ export class BossVesper extends BossBase {
   private animTime = 0;
   private flashMs = 0;
 
-  private breathGfx: Phaser.GameObjects.Graphics;
+  private ray?: BossPose['ray'];
   private callbacks: BossCallbacks;
 
   constructor(scene: Phaser.Scene, x: number, groundY: number, callbacks: BossCallbacks) {
@@ -59,7 +59,6 @@ export class BossVesper extends BossBase {
 
     // Render full giant animated skeletal dragon directly!
     this.sprite.setVisible(false);
-    this.breathGfx = scene.add.graphics().setDepth(4930);
     soundEngine.playBossRoar();
   }
 
@@ -88,7 +87,7 @@ export class BossVesper extends BossBase {
       this.phase = 2;
       this.state = 'phase2_roar';
       this.stateTimer = 1200;
-      this.breathGfx.clear();
+      this.ray = undefined;
       this.vx = 0;
       this.vy = 0;
       soundEngine.playLightning();
@@ -99,7 +98,7 @@ export class BossVesper extends BossBase {
 
     if (this.hp <= 0) {
       this.alive = false;
-      this.breathGfx.clear();
+      this.ray = undefined;
       this.stunGfx.clear();
       return true;
     }
@@ -118,7 +117,7 @@ export class BossVesper extends BossBase {
       this.vx *= Math.pow(0.06, dtSec);
       this.vy = 0;
       this.z = Math.max(0, this.z - 220 * dtSec);
-      this.breathGfx.clear();
+      this.ray = undefined;
       this.updateBasePhysics(dtSec, minX, maxX);
       this.renderBossStunVisuals(dtSec);
       return;
@@ -207,24 +206,7 @@ export class BossVesper extends BossBase {
         const endX = mouthX + this.facing * 420;
         const endY = this.groundY - 22;
 
-        // Blazing multi-strand dragon lightning breath!
-        this.breathGfx.clear();
-        this.breathGfx.lineStyle(32, 0x38b6ff, 0.34);
-        this.breathGfx.lineBetween(mouthX, mouthY, endX, endY);
-        this.breathGfx.lineStyle(14, 0x8cf4ff, 0.86);
-        this.breathGfx.lineBetween(mouthX, mouthY, endX, endY);
-        // Jagged crackling bolt core
-        let px = mouthX;
-        let py = mouthY;
-        for (let s = 1; s <= 7; s++) {
-          const t = s / 7;
-          const nx = Phaser.Math.Linear(mouthX, endX, t);
-          const ny = Phaser.Math.Linear(mouthY, endY, t) + (s < 7 ? Math.sin(this.animTime * 55 + s * 3.1) * 14 : 0);
-          this.breathGfx.lineStyle(4, 0xffffff, 0.98);
-          this.breathGfx.lineBetween(px, py, nx, ny);
-          px = nx;
-          py = ny;
-        }
+        this.ray = { x: mouthX, y: mouthY, tx: endX, ty: endY };
 
         if (this.breathHitCooldown <= 0 && player.alive) {
           const relX = (player.x - mouthX) * this.facing;
@@ -235,7 +217,7 @@ export class BossVesper extends BossBase {
         }
 
         if (this.stateTimer <= 0) {
-          this.breathGfx.clear();
+          this.ray = undefined;
           this.state = 'landed_recover';
           this.stateTimer = this.phase === 2 ? 750 : 980;
         }
@@ -391,7 +373,7 @@ export class BossVesper extends BossBase {
   private chooseNextPattern(player: Player, minX: number, maxX: number): void {
     this.facing = player.x >= this.x ? 1 : -1;
     this.hitTriggered = false;
-    this.breathGfx.clear();
+    this.ray = undefined;
 
     const pat = this.patternIndex % 5;
     this.patternIndex++;
@@ -425,12 +407,9 @@ export class BossVesper extends BossBase {
 
   public override getArtPose(): BossPose {
     return {
+      ray: this.ray,
+      windup: this.state === 'breath_windup' ? Phaser.Math.Clamp(1 - this.stateTimer / 760, 0, 1) : undefined,
       kind: 'vesper', t: this.animTime, state: this.state, phase: this.phase, flash: this.flashMs > 0,
     };
-  }
-
-  public override destroy(): void {
-    this.breathGfx.destroy();
-    super.destroy();
   }
 }

@@ -1,13 +1,18 @@
+import { showCast } from '../graphics/fx/SpellEffects';
+import { showLightning } from '../graphics/fx/Lightning';
+import { drawStrikeWarning } from '../graphics/fx/Strike';
 import { showAward } from '../graphics/ArcadeHud';
 import { spinBody } from '../systems/ArcadeCombat';
 import { usesBossSprite } from '../graphics/boss/Pose';
 import { BossArtwork } from '../graphics/boss/BossArtwork';
+import { EnemyMagic, type EnemySpellPose } from '../graphics/fx/EnemyMagic';
 import { drawStrikeCue } from '../graphics/StrikeCue';
 import { showImpact } from '../graphics/Impact';
 import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
 import { FieldPickup } from '../entities/PropAndPickup';
-import { ProjectileKind } from '../entities/Projectile';
+import { ProjectileArt } from '../graphics/fx/ProjectileArt';
+import { ProjectileZone } from '../graphics/fx/ProjectileZone';
 import { TelegraphStrikeStyle } from '../entities/BossBase';
 import {
   computeKnockdownPose,
@@ -71,6 +76,8 @@ interface GuestPlayerPuppet {
 }
 
 interface GuestEnemyPuppet {
+  magic: EnemyMagic;
+  spell?: EnemySpellPose;
   spin?: number;
   strikeMs?: number;
   id: number;
@@ -134,12 +141,8 @@ interface GuestBossPuppet {
 }
 
 interface GuestProjPuppet {
-  id: number;
-  sprite: Phaser.GameObjects.Sprite;
-  shadow: Phaser.GameObjects.Image;
-  targetX: number;
-  targetGroundY: number;
-  targetZ: number;
+  art: ProjectileArt;
+  target: NetProjectileState;
   x: number;
   groundY: number;
   z: number;
@@ -152,29 +155,13 @@ interface GuestPickupPuppet {
   targetZ: number;
 }
 
-const PROJ_TEX_MAP: Record<ProjectileKind, string> = {
-  dagger: 'proj_dagger',
-  silver_bolt: 'proj_silver_bolt',
-  holy_orb: 'proj_holy_orb',
-  holy_flask: 'proj_holy_flask',
-  cultist_orb: 'proj_cultist_orb',
-  boss_shockwave: 'proj_shockwave',
-  soul_orb: 'proj_soul_orb',
-  blood_wave: 'proj_blood_wave',
-  magma_web: 'proj_magma_web',
-  lava_wave: 'proj_lava_wave',
-  magma_orb: 'proj_magma_orb',
-  storm_bolt: 'proj_storm_bolt',
-  eclipse_slash: 'proj_eclipse_slash',
-};
-
 export interface GuestEventReplayHooks {
   onEclipse: (event: Extract<NetVfxEvent, { t: 'eclipse' }>) => void;
   onVoice: (event: Extract<NetVfxEvent, { t: 'voice' }>) => void;
   onFloatingText: (x: number, y: number, text: string, color: string, size?: string) => void;
   onHitSparks: (x: number, y: number, color: number, count: number) => void;
   onRingBurst: (x: number, y: number, radius: number, color: number, dur: number) => void;
-  onPillar: (x: number, gy: number, w: number, inner: number, outer: number, dur: number) => void;
+  onPillar: (x: number, gy: number, w: number, inner: number, outer: number, dur: number, style?: TelegraphStrikeStyle) => void;
   onShockwave: (x: number, gy: number, rx: number, ry: number, color: number, dur: number) => void;
   onSlashVfx: (
     x: number,
@@ -213,8 +200,8 @@ export class GuestWorldRenderer {
   private secondBoss: GuestBossPuppet | null = null;
   private projectiles = new Map<number, GuestProjPuppet>();
   private pickups = new Map<number, GuestPickupPuppet>();
-  private firePools = new Map<number, Phaser.GameObjects.Graphics>();
-  private sanctuaryZones = new Map<number, Phaser.GameObjects.Graphics>();
+  private firePools = new Map<number, ProjectileZone>();
+  private sanctuaryZones = new Map<number, ProjectileZone>();
   private strikes = new Map<number, Phaser.GameObjects.Graphics>();
   private animTime = 0;
 
@@ -478,7 +465,8 @@ export class GuestWorldRenderer {
       if (!p.alive) {
         p.sprite.setAlpha(0.55);
       } else if (p.invuln && effectiveKdPhase === 'none') {
-        p.sprite.setAlpha(Math.floor(this.animTime * 18) % 2 === 0 ? 0.45 : 1);
+        const dim = p.animSuffix === 'magic' ? 0.84 : 0.45;
+        p.sprite.setAlpha(Math.floor(this.animTime * 18) % 2 === 0 ? dim : 1);
       } else {
         p.sprite.setAlpha(1);
       }
@@ -605,6 +593,7 @@ export class GuestWorldRenderer {
           e.sprite.setAngle(0);
         }
       }
+      e.magic.sync(e, e.spell);
       if (e.spin !== undefined) spinBody(e.sprite, e.spin);
       e.sprite.setDepth(e.groundY + (e.spin !== undefined ? 20 : 10));
 
@@ -688,12 +677,15 @@ export class GuestWorldRenderer {
     }
 
     for (const pr of this.projectiles.values()) {
-      pr.x += (pr.targetX - pr.x) * Math.min(1, dtSec * 28);
-      pr.groundY += (pr.targetGroundY - pr.groundY) * Math.min(1, dtSec * 28);
-      pr.z += (pr.targetZ - pr.z) * Math.min(1, dtSec * 28);
-      pr.sprite.setPosition(Math.round(pr.x), Math.round(pr.groundY - pr.z)).setDepth(pr.groundY + 12);
-      pr.shadow.setPosition(Math.round(pr.x), Math.round(pr.groundY)).setDepth(pr.groundY - 1);
+      const { target } = pr;
+      const follow = Math.min(1, dtSec * 28);
+      pr.x += (target.x - pr.x) * follow;
+      pr.groundY += (target.groundY - pr.groundY) * follow;
+      pr.z += (target.z - pr.z) * follow;
+      pr.art.sync(dtSec, pr.x, pr.groundY, pr.z, target.vx, target.fromPlayer, target.inflictsPoison);
     }
+    for (const pool of this.firePools.values()) pool.advance(dtMs);
+    for (const zone of this.sanctuaryZones.values()) zone.advance(dtMs);
 
     for (const pk of this.pickups.values()) {
       const { item } = pk;
@@ -909,6 +901,7 @@ export class GuestWorldRenderer {
                     : 0xff4c5e;
         puppet = {
           id: es.id,
+          magic: new EnemyMagic(this.scene),
           sprite,
           shadow,
           hpBg,
@@ -949,6 +942,7 @@ export class GuestWorldRenderer {
       puppet.facing = es.facing;
       puppet.spin = es.spin;
       puppet.strikeMs = es.strikeMs;
+      puppet.spell = es.spell;
       puppet.knockdown = es.knockdown;
       puppet.animSuffix = es.animState ?? this.extractAnimSuffix(es.animKey);
       const nextEnemyMotion = this.resolveMotionAction(puppet.animSuffix, es.motion);
@@ -984,6 +978,7 @@ export class GuestWorldRenderer {
       if (!seen.has(id)) {
         puppet.sprite.destroy();
         puppet.shadow.destroy();
+        puppet.magic.destroy();
         puppet.hpBg.destroy();
         puppet.hpTrail.destroy();
         puppet.hpFill.destroy();
@@ -1077,39 +1072,21 @@ export class GuestWorldRenderer {
     const seen = new Set<number>();
     for (const pr of list) {
       seen.add(pr.id);
-      let puppet = this.projectiles.get(pr.id);
-      if (!puppet) {
-        const tex = PROJ_TEX_MAP[pr.kind] ?? 'proj_dagger';
-        const shadow = this.scene.add.image(pr.x, pr.groundY, 'fx_shadow').setScale(0.45).setAlpha(0.5);
-        const sprite = this.scene.add.sprite(pr.x, pr.groundY - pr.z, tex);
-        sprite.setFlipX(pr.vx < 0);
-        if (pr.kind === 'boss_shockwave' || pr.kind === 'lava_wave') sprite.setScale(1.48);
-        else if (pr.kind === 'eclipse_slash') sprite.setScale(1.52);
-        else if (pr.kind === 'blood_wave') sprite.setScale(1.35);
-        else if (pr.kind === 'soul_orb' || pr.kind === 'magma_orb' || pr.kind === 'holy_orb') sprite.setScale(1.24);
-        puppet = {
-          id: pr.id,
-          sprite,
-          shadow,
-          targetX: pr.x,
-          targetGroundY: pr.groundY,
-          targetZ: pr.z,
-          x: pr.x,
-          groundY: pr.groundY,
-          z: pr.z,
-        };
-        this.projectiles.set(pr.id, puppet);
+      const puppet = this.projectiles.get(pr.id);
+      if (puppet) {
+        puppet.target = pr;
+        puppet.art.sprite.setAngle(pr.angle);
+      } else {
+        const art = new ProjectileArt(this.scene, pr.kind, pr.x, pr.groundY, pr.z);
+        art.sprite.setAngle(pr.angle);
+        art.sync(0, pr.x, pr.groundY, pr.z, pr.vx, pr.fromPlayer, pr.inflictsPoison);
+        this.projectiles.set(pr.id, { art, target: pr, x: pr.x, groundY: pr.groundY, z: pr.z });
       }
-      puppet.targetX = pr.x;
-      puppet.targetGroundY = pr.groundY;
-      puppet.targetZ = pr.z;
-      puppet.sprite.setAngle(pr.angle);
     }
 
-    for (const [id, puppet] of Array.from(this.projectiles.entries())) {
+    for (const [id, puppet] of this.projectiles) {
       if (!seen.has(id)) {
-        puppet.sprite.destroy();
-        puppet.shadow.destroy();
+        puppet.art.destroy();
         this.projectiles.delete(id);
       }
     }
@@ -1139,32 +1116,20 @@ export class GuestWorldRenderer {
     }
   }
 
-  private syncZones(list: NetZoneState[], map: Map<number, Phaser.GameObjects.Graphics>, isSanctuary: boolean): void {
+  private syncZones(list: NetZoneState[], map: Map<number, ProjectileZone>, isSanctuary: boolean): void {
     const seen = new Set<number>();
     for (const z of list) {
       seen.add(z.id);
-      let gfx = map.get(z.id);
-      if (!gfx) {
-        gfx = this.scene.add.graphics().setDepth(z.groundY - 2);
-        map.set(z.id, gfx);
+      let art = map.get(z.id);
+      if (!art) {
+        art = new ProjectileZone(this.scene, z.x, z.groundY, isSanctuary);
+        map.set(z.id, art);
       }
-      gfx.clear();
-      const alpha = Math.min(1, z.lifeMs / 700);
-      if (isSanctuary) {
-        gfx.fillStyle(0x9b52ff, 0.22 * alpha);
-        gfx.fillEllipse(z.x, z.groundY, 252, 116);
-        gfx.lineStyle(2.5, 0xffe066, 0.88 * alpha);
-        gfx.strokeEllipse(z.x, z.groundY, 252, 116);
-      } else {
-        gfx.fillStyle(0x1f7ae0, 0.36 * alpha);
-        gfx.fillEllipse(z.x, z.groundY, 136, 60);
-        gfx.lineStyle(2, 0x62d9ff, 0.8 * alpha);
-        gfx.strokeEllipse(z.x, z.groundY, 118, 48);
-      }
+      art.sync(z.lifeMs);
     }
-    for (const [id, gfx] of Array.from(map.entries())) {
+    for (const [id, art] of map) {
       if (!seen.has(id)) {
-        gfx.destroy();
+        art.destroy();
         map.delete(id);
       }
     }
@@ -1179,17 +1144,7 @@ export class GuestWorldRenderer {
         gfx = this.scene.add.graphics().setDepth(st.groundY - 2);
         this.strikes.set(st.id, gfx);
       }
-      const color = this.getStrikeColor(st.style);
-      gfx.clear();
-      gfx.fillStyle(color.fill, 0.18 + 0.28 * st.progress);
-      gfx.fillEllipse(st.x, st.groundY, st.radiusX * 2, st.radiusY * 1.35);
-      gfx.lineStyle(2.5, color.line, 0.92);
-      gfx.strokeEllipse(
-        st.x,
-        st.groundY,
-        st.radiusX * 2 * (1.15 - st.progress * 0.2),
-        st.radiusY * 1.35 * (1.15 - st.progress * 0.2)
-      );
+      drawStrikeWarning(gfx, st, st.progress);
     }
     for (const [id, gfx] of Array.from(this.strikes.entries())) {
       if (!seen.has(id)) {
@@ -1199,14 +1154,6 @@ export class GuestWorldRenderer {
     }
   }
 
-  private getStrikeColor(style: TelegraphStrikeStyle): { fill: number; line: number } {
-    if (style === 'cursed_bolt') return { fill: 0x26e0ff, line: 0x9b6bff };
-    if (style === 'blood_drain') return { fill: 0xc90e3a, line: 0xffd066 };
-    if (style === 'molten_drop') return { fill: 0xff4a14, line: 0xffd052 };
-    if (style === 'eclipse_meteor') return { fill: 0x8c14c8, line: 0xffd466 };
-    return { fill: 0xff1e42, line: 0xff5e78 };
-  }
-
   private replayEvent(ev: NetVfxEvent): void {
     switch (ev.t) {
       case 'float':
@@ -1214,6 +1161,12 @@ export class GuestWorldRenderer {
         break;
       case 'voice':
         this.hooks.onVoice(ev);
+        break;
+      case 'cast':
+        showCast(this.scene, ev);
+        break;
+      case 'lightning':
+        showLightning(this.scene, ev);
         break;
       case 'eclipse':
         this.hooks.onEclipse(ev);
@@ -1232,7 +1185,7 @@ export class GuestWorldRenderer {
         this.hooks.onRingBurst(ev.x, ev.y, ev.radius, ev.color, ev.dur);
         break;
       case 'pillar':
-        this.hooks.onPillar(ev.x, ev.gy, ev.w, ev.inner, ev.outer, ev.dur);
+        this.hooks.onPillar(ev.x, ev.gy, ev.w, ev.inner, ev.outer, ev.dur, ev.style);
         break;
       case 'shock':
         this.hooks.onShockwave(ev.x, ev.gy, ev.rx, ev.ry, ev.color, ev.dur);
@@ -1323,6 +1276,7 @@ export class GuestWorldRenderer {
     for (const e of this.enemies.values()) {
       e.sprite.destroy();
       e.shadow.destroy();
+      e.magic.destroy();
       e.hpBg.destroy();
       e.hpTrail.destroy();
       e.hpFill.destroy();
@@ -1331,8 +1285,7 @@ export class GuestWorldRenderer {
     this.destroyBoss(this.secondBoss);
     this.boss = this.secondBoss = null;
     for (const pr of this.projectiles.values()) {
-      pr.sprite.destroy();
-      pr.shadow.destroy();
+      pr.art.destroy();
     }
     for (const pk of this.pickups.values()) {
       pk.item.destroy();

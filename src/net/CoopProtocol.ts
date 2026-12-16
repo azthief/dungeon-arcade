@@ -125,6 +125,7 @@ export interface NetPlayerState {
 }
 
 export interface NetEnemyState {
+  spell?: import('../graphics/fx/EnemyMagic').EnemySpellPose;
   spin?: number;
   strikeMs?: number;
   id: number;
@@ -172,6 +173,7 @@ export interface NetProjectileState {
   id: number;
   kind: ProjectileKind;
   fromPlayer: boolean;
+  inflictsPoison?: boolean;
   x: number;
   groundY: number;
   z: number;
@@ -229,6 +231,8 @@ export interface NetStrikeState {
 }
 
 export type NetVfxEvent =
+  | import('../graphics/fx/SpellEffects').Cast
+  | import('../graphics/fx/Lightning').Lightning
   | { t: 'award'; result: import('../systems/ArcadeCombat').Award }
   | { t: 'voice'; slot: number; classId: ClassId; cue: import('../audio/HeroVoices').VoiceCue }
   | import('../graphics/EclipseFx').EclipseEffect
@@ -236,7 +240,7 @@ export type NetVfxEvent =
   | { t: 'float'; x: number; y: number; text: string; color: string; size?: string }
   | { t: 'sparks'; x: number; y: number; color: number; count: number }
   | { t: 'ring'; x: number; y: number; radius: number; color: number; dur: number }
-  | { t: 'pillar'; x: number; gy: number; w: number; inner: number; outer: number; dur: number }
+  | { t: 'pillar'; x: number; gy: number; w: number; inner: number; outer: number; dur: number; style?: TelegraphStrikeStyle }
   | { t: 'shock'; x: number; gy: number; rx: number; ry: number; color: number; dur: number }
   | {
       t: 'slash';

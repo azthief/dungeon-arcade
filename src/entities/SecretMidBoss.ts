@@ -187,7 +187,7 @@ export class SecretMidBoss extends BossBase {
   private flashMs = 0;
   private tongueExtend = 0;
 
-  private telegraphGfx: Phaser.GameObjects.Graphics;
+  private mark?: BossPose['mark'];
   private callbacks: BossCallbacks;
 
   constructor(scene: Phaser.Scene, stageId: StageId, x: number, groundY: number, callbacks: BossCallbacks,
@@ -209,7 +209,6 @@ export class SecretMidBoss extends BossBase {
     this.callbacks = callbacks;
 
     this.sprite.setVisible(false);
-    this.telegraphGfx = scene.add.graphics().setDepth(310);
     if (this.archetype === 'gargoyle') {
       this.state = 'stone_guard';
       // Let the first statue finish its opening attack before the second breaks free.
@@ -263,7 +262,7 @@ export class SecretMidBoss extends BossBase {
 
     if (this.hp <= 0) {
       this.alive = false;
-      this.telegraphGfx.clear();
+      this.mark = undefined;
       this.stunGfx.clear();
       return true;
     }
@@ -275,7 +274,7 @@ export class SecretMidBoss extends BossBase {
     const dtMs = dtSec * 1000;
     this.animTime += dtSec;
     if (this.flashMs > 0) this.flashMs = Math.max(0, this.flashMs - dtMs);
-    this.telegraphGfx.clear();
+    this.mark = undefined;
 
     if (this.stunTimer > 0) {
       this.stunTimer = Math.max(0, this.stunTimer - dtMs);
@@ -298,7 +297,6 @@ export class SecretMidBoss extends BossBase {
     this.stateTimer -= dtMs;
     const dx = player.x - this.x;
     const dy = player.groundY - this.groundY;
-    const pulse = 0.55 + 0.45 * Math.sin(this.animTime * 26);
 
     if (this.profile.flying && this.state === 'stalk') {
       const targetZ = 28 + Math.sin(this.animTime * 4.8) * 9;
@@ -729,8 +727,10 @@ export class SecretMidBoss extends BossBase {
       case 'abyss_blink_fade': {
         this.vx = 0;
         this.vy = 0;
-        this.telegraphGfx.lineStyle(3, 0xff4275, 0.9 * pulse);
-        this.telegraphGfx.strokeEllipse(this.targetX, this.targetY, 108, 44);
+        this.mark = {
+          shape: 'warp', x: this.targetX, y: this.targetY,
+          progress: Phaser.Math.Clamp(1 - this.stateTimer / 460, 0, 1),
+        };
         if (this.stateTimer <= 0) {
           this.x = this.targetX;
           this.groundY = this.targetY;
@@ -896,14 +896,10 @@ export class SecretMidBoss extends BossBase {
 
   public override getArtPose(): BossPose {
     return {
+      mark: this.mark,
       kind: this.archetype, t: this.animTime, state: this.state, phase: this.phase,
       flash: this.flashMs > 0, tongue: this.tongueExtend, azure: this.azure || undefined,
       moving: Math.abs(this.vx) + Math.abs(this.vy) > 5,
     };
-  }
-
-  public override destroy(): void {
-    this.telegraphGfx.destroy();
-    super.destroy();
   }
 }
