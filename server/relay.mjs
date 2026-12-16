@@ -1,184 +1,77 @@
 #!/usr/bin/env node
 /**
- * Lightweight zero-dependency RFC 6455 WebSocket Relay Server
+ * WebSocket relay and optional production game server
  * for Citadel of the Blood Eclipse (Host-Authoritative Online Co-op, up to 4 players).
  *
  * Environment variables:
  *   PORT / RELAY_PORT  (default: 8787)
  *   HOST               (default: 0.0.0.0)
+ *   SERVE_GAME=1       (serve the built game from dist and accept sockets at /relay)
  */
 import http from 'node:http';
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { WebSocketServer, WebSocket } from 'ws';
 
 const PORT = Number(process.env.PORT || process.env.RELAY_PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
 const MAX_PLAYERS = 4;
-const WS_MAGIC = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const serveGame = process.env.SERVE_GAME === '1' || process.argv.includes('--serve-game');
+const maxMessageBytes = 1024 * 1024;
+const maxClients = 128;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 let nextClientSeq = 1;
 const rooms = new Map(); // code -> Room
 const clients = new Set(); // WsClient
 
-/**
- * Minimal RFC 6455 WebSocket wrapper over raw TCP socket.
- */
 class WsClient {
   constructor(socket) {
     this.id = `c_${nextClientSeq++}`;
     this.socket = socket;
-    this.buffer = Buffer.alloc(0);
-    this.closed = false;
     this.roomCode = null;
     this.slot = -1;
-    this.fragmentChunks = [];
-    this.fragmentOpcode = 0;
+    this.alive = true;
+    this.windowStart = Date.now();
+    this.messages = 0;
 
-    socket.setNoDelay(true);
-    socket.on('data', (chunk) => this.onData(chunk));
-    socket.on('close', () => this.handleClose());
-    socket.on('error', () => this.handleClose());
-  }
-
-  onData(chunk) {
-    if (this.closed) return;
-    this.buffer = Buffer.concat([this.buffer, chunk]);
-    while (this.buffer.length >= 2) {
-      const b0 = this.buffer[0];
-      const b1 = this.buffer[1];
-      const fin = (b0 & 0x80) !== 0;
-      const opcode = b0 & 0x0f;
-      const masked = (b1 & 0x80) !== 0;
-      let payloadLen = b1 & 0x7f;
-      let offset = 2;
-
-      if (payloadLen === 126) {
-        if (this.buffer.length < 4) return;
-        payloadLen = this.buffer.readUInt16BE(2);
-        offset = 4;
-      } else if (payloadLen === 127) {
-        if (this.buffer.length < 10) return;
-        const bigLen = this.buffer.readBigUInt64BE(2);
-        if (bigLen > BigInt(4 * 1024 * 1024)) {
-          this.close(1009, 'Message too large');
-          return;
-        }
-        payloadLen = Number(bigLen);
-        offset = 10;
+    socket.on('pong', () => {
+      this.alive = true;
+    });
+    socket.on('close', () => {
+      clients.delete(this);
+      detachClientFromRoom(this);
+    });
+    socket.on('error', () => socket.terminate());
+    socket.on('message', (data, binary) => {
+      const now = Date.now();
+      if (now - this.windowStart >= 1000) {
+        this.windowStart = now;
+        this.messages = 0;
       }
-
-      const maskLen = masked ? 4 : 0;
-      const frameTotal = offset + maskLen + payloadLen;
-      if (this.buffer.length < frameTotal) return;
-
-      let payload = this.buffer.subarray(offset + maskLen, frameTotal);
-      if (masked) {
-        const mask = this.buffer.subarray(offset, offset + 4);
-        const unmasked = Buffer.allocUnsafe(payloadLen);
-        for (let i = 0; i < payloadLen; i++) {
-          unmasked[i] = payload[i] ^ mask[i & 3];
-        }
-        payload = unmasked;
-      } else {
-        payload = Buffer.from(payload);
-      }
-
-      this.buffer = this.buffer.subarray(frameTotal);
-
-      if (opcode === 0x08) {
-        // Close
-        this.sendFrame(0x08, Buffer.alloc(0));
-        this.socket.end();
-        this.handleClose();
+      if (++this.messages > 120 || binary) {
+        socket.terminate();
         return;
       }
-      if (opcode === 0x09) {
-        // Ping -> Pong
-        this.sendFrame(0x0a, payload);
-        continue;
+      let msg;
+      try {
+        msg = JSON.parse(data.toString('utf8'));
+      } catch {
+        return;
       }
-      if (opcode === 0x0a) {
-        // Pong
-        continue;
-      }
-
-      if (opcode === 0x01 || opcode === 0x02) {
-        if (fin) {
-          this.onMessage(payload.toString('utf8'));
-        } else {
-          this.fragmentOpcode = opcode;
-          this.fragmentChunks = [payload];
-        }
-      } else if (opcode === 0x00 && this.fragmentOpcode !== 0) {
-        this.fragmentChunks.push(payload);
-        if (fin) {
-          const full = Buffer.concat(this.fragmentChunks);
-          this.fragmentChunks = [];
-          this.fragmentOpcode = 0;
-          this.onMessage(full.toString('utf8'));
-        }
-      }
-    }
-  }
-
-  sendFrame(opcode, payloadBuf) {
-    if (this.closed || this.socket.destroyed || !this.socket.writable) return;
-    const len = payloadBuf.length;
-    let header;
-    if (len < 126) {
-      header = Buffer.allocUnsafe(2);
-      header[0] = 0x80 | opcode;
-      header[1] = len;
-    } else if (len < 65536) {
-      header = Buffer.allocUnsafe(4);
-      header[0] = 0x80 | opcode;
-      header[1] = 126;
-      header.writeUInt16BE(len, 2);
-    } else {
-      header = Buffer.allocUnsafe(10);
-      header[0] = 0x80 | opcode;
-      header[1] = 127;
-      header.writeBigUInt64BE(BigInt(len), 2);
-    }
-    try {
-      this.socket.write(Buffer.concat([header, payloadBuf]));
-    } catch {
-      this.handleClose();
-    }
+      if (msg && typeof msg.type === 'string') handleClientMessage(this, msg);
+    });
   }
 
   sendJson(obj) {
-    const data = Buffer.from(JSON.stringify(obj), 'utf8');
-    this.sendFrame(0x01, data);
-  }
-
-  close(code = 1000, reason = '') {
-    if (this.closed) return;
-    const reasonBuf = Buffer.from(reason, 'utf8');
-    const buf = Buffer.allocUnsafe(2 + reasonBuf.length);
-    buf.writeUInt16BE(code, 0);
-    reasonBuf.copy(buf, 2);
-    this.sendFrame(0x08, buf);
-    this.socket.end();
-    this.handleClose();
-  }
-
-  handleClose() {
-    if (this.closed) return;
-    this.closed = true;
-    clients.delete(this);
-    handleClientDisconnect(this);
-  }
-
-  onMessage(rawText) {
-    let msg;
-    try {
-      msg = JSON.parse(rawText);
-    } catch {
+    if (this.socket.readyState !== WebSocket.OPEN) return;
+    if (this.socket.bufferedAmount > 2 * maxMessageBytes) {
+      this.socket.terminate();
       return;
     }
-    if (!msg || typeof msg.type !== 'string') return;
-    handleClientMessage(this, msg);
+    this.socket.send(JSON.stringify(obj));
   }
 }
 
@@ -277,10 +170,6 @@ function detachClientFromRoom(client) {
     type: 'room_state',
     room: serializeRoom(room),
   });
-}
-
-function handleClientDisconnect(client) {
-  detachClientFromRoom(client);
 }
 
 function handleClientMessage(client, msg) {
@@ -476,57 +365,60 @@ function handleClientMessage(client, msg) {
   }
 }
 
-const server = http.createServer((req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  if (req.url === '/health' || req.url === '/') {
-    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(
-      JSON.stringify({
-        ok: true,
-        service: 'dungeon-arcade-coop-relay',
-        rooms: rooms.size,
-        clients: clients.size,
-        port: server.address()?.port ?? PORT,
-      })
-    );
-    return;
-  }
-  res.writeHead(404, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ ok: false, error: 'Not Found' }));
+const app = express();
+app.disable('x-powered-by');
+app.get(serveGame ? '/health' : ['/health', '/'], (_req, res) => {
+  res.json({
+    ok: true,
+    service: 'dungeon-arcade-coop-relay',
+    rooms: rooms.size,
+    clients: clients.size,
+    port: server.address()?.port ?? PORT,
+  });
 });
 
-server.on('upgrade', (req, socket) => {
-  const key = req.headers['sec-websocket-key'];
-  if (!key || typeof key !== 'string') {
-    socket.write('HTTP/1.1 400 Bad Request\r\n\r\n');
+if (serveGame) {
+  const root = fileURLToPath(new URL('../dist/', import.meta.url));
+  if (!existsSync(fileURLToPath(new URL('../dist/index.html', import.meta.url)))) {
+    throw new Error('Build the game with npm run build before starting the production server.');
+  }
+  app.use(express.static(root, { dotfiles: 'deny', setHeaders: (res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+  } }));
+}
+
+const server = http.createServer(app);
+const sockets = new WebSocketServer({ noServer: true, maxPayload: maxMessageBytes });
+server.on('upgrade', (req, socket, head) => {
+  const path = req.url?.split('?')[0];
+  const allowed = serveGame ? path === '/relay' : path === '/' || path === '/relay';
+  let sameHost = true;
+  if (serveGame && req.headers.origin) {
+    try {
+      sameHost = new URL(req.headers.origin).host === req.headers.host;
+    } catch {
+      sameHost = false;
+    }
+  }
+  if (!allowed || !sameHost || clients.size >= maxClients) {
     socket.destroy();
     return;
   }
-  const accept = crypto.createHash('sha1').update(key + WS_MAGIC).digest('base64');
-  const headers = [
-    'HTTP/1.1 101 Switching Protocols',
-    'Upgrade: websocket',
-    'Connection: Upgrade',
-    `Sec-WebSocket-Accept: ${accept}`,
-    '\r\n',
-  ].join('\r\n');
-  socket.write(headers);
-  const client = new WsClient(socket);
-  clients.add(client);
+  sockets.handleUpgrade(req, socket, head, (ws) => clients.add(new WsClient(ws)));
 });
+
+const heartbeat = setInterval(() => {
+  for (const client of clients) {
+    if (!client.alive) client.socket.terminate();
+    else if (client.socket.readyState === WebSocket.OPEN) {
+      client.alive = false;
+      client.socket.ping();
+    }
+  }
+}, 30000);
+heartbeat.unref();
 
 server.listen(PORT, HOST, () => {
   const { port } = server.address();
-  console.log(`[coop-relay] WebSocket relay listening on ws://${HOST}:${port} (health: http://localhost:${port}/health)`);
+  console.log(`[coop-relay] WebSocket relay listening on ws://${HOST}:${port}${serveGame ? '/relay' : ''} (health: http://localhost:${port}/health)`);
 });
-
-function shutdown() {
-  for (const c of Array.from(clients)) {
-    c.close(1001, 'Server shutting down');
-  }
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 500).unref();
-}
-
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);

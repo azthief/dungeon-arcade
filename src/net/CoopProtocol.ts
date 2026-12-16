@@ -445,7 +445,7 @@ export function resolveDefaultRelayUrl(): string {
     if (host === 'localhost' || host === '127.0.0.1') {
       return `ws://${host}:8787`;
     }
-    return `${proto}//${host}:8787`;
+    return `${proto}//${window.location.host}/relay`;
   }
   return 'ws://localhost:8787';
 }
