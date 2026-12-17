@@ -23,6 +23,8 @@ npm run build
 
 ## 온라인 4인 협동 배포
 
+Render에서 게임과 협동 릴레이를 함께 운영하도록 [배포 설정](render.yaml)을 제공합니다. [Render 배포 열기](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fazthief%2Fdungeon-arcade%2Ftree%2Ffeat%2Farcade-legends)에서 로그인하고 서비스를 생성하면 대시보드에 공유할 `onrender.com` 주소가 나옵니다. Render 무료 플랜은 15분간 요청이 없으면 절전 상태에 들어가며, 다시 접속할 때 처음 한 번 약 1분이 걸릴 수 있습니다. 진행 중인 방을 고려해 새 버전은 Render 대시보드에서 원하는 시점에 배포합니다.
+
 Node.js 웹 서비스에서 `npm ci --include=dev && npm run build`로 빌드한 뒤 `npm start`를 실행합니다. 서버는 호스팅 서비스의 `PORT`에서 게임 파일과 협동 릴레이를 제공합니다. 웹 호스팅에서 HTTPS와 WebSocket 업그레이드를 지원해야 합니다. 게임이 공개 주소로 열리면 기본으로 같은 호스트의 `/relay`에 연결합니다. `/health`에서 서버 상태를 확인할 수 있습니다.
 
 방은 릴레이 프로세스의 메모리에 저장됩니다. 파티가 플레이하는 동안 한 인스턴스로 운영하세요. 서버가 재시작되거나 방장이 연결을 끊으면 진행 중인 방은 종료됩니다.

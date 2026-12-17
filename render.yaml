@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: blood-eclipse-citadel
+    runtime: node
+    region: singapore
+    plan: free
+    branch: feat/arcade-legends
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeployTrigger: 'off'
