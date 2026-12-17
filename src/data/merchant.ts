@@ -1,4 +1,4 @@
-import { CHARMS, charmBonuses } from './charms';
+import { CHARMS, charmBonuses, charmDescription } from './charms';
 import { CLASS_LIST, CLASS_MAP } from './classes';
 import { createInitialRingSlots } from './items';
 import { getClassSkill } from './skills';
@@ -227,7 +227,7 @@ export function shopCatalog(stage: MerchantStage, classId: ClassId): Record<Shop
   const slots = createInitialRingSlots(CLASS_MAP[classId]);
   const icon = (id: RingItemId) => slots.find((slot) => slot.id === id)!.iconKey;
   const { bundle, special, meal } = merchant;
-  const combat: ShopOffer[] = [
+  const combat: ShopOffer[] = classId === 'mage' ? [] : [
     {
       kind: 'goods',
       id: 'bundle_' + stage,
@@ -247,7 +247,7 @@ export function shopCatalog(stage: MerchantStage, classId: ClassId): Record<Shop
     titleKo: charm.nameKo,
     price: charm.price,
     iconKey: charm.iconKey,
-    descKo: charm.descKo,
+    descKo: charmDescription(stage, classId),
     badge: '여정 부적',
   });
   const deal = (id: SkillId | WeaponId, price: number) =>
@@ -284,7 +284,7 @@ export function shopCatalog(stage: MerchantStage, classId: ClassId): Record<Shop
       ...deal(id, weapon.price),
     });
   }
-  const supply: ShopOffer[] = merchant.provisions.map(([id, count]) => ({
+  const supply: ShopOffer[] = classId === 'mage' ? [] : merchant.provisions.map(([id, count]) => ({
     kind: 'goods',
     id,
     titleKo: stockText([[id, count]]),
@@ -349,6 +349,7 @@ export function quoteOffer(state: CarryoverState, offer: ShopOffer): Quote {
         return { price: 0, label: '강화 완료', blocked: '체력 보강을 두 번 모두 받았습니다.' };
       break;
     case 'goods': {
+      if (state.classId === 'mage') return { price: 0, blocked: '마법사는 소모품 대신 주문을 사용합니다.' };
       const received: Stock = [];
       for (const [id, n] of offer.contents) {
         const owned = state.ringSlots.find((slot) => slot.id === id)?.count ?? 0;

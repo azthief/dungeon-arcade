@@ -1,15 +1,15 @@
 # 영웅 선택 화면과 전투 스프라이트
 
 - [성채와 영웅 전신 원화](selection.md)
-- 전투 동작 제작 기록 — [바렌](paladin.md) · [카르그](mercenary.md) · [실비아](witchhunter.md) · [아즈라엘](cleric.md)
+- 전투 동작 제작 기록 — [바렌](paladin.md) · [카르그](mercenary.md) · [실비아](witchhunter.md) · [아즈라엘](cleric.md) · [레오니스 원화](art/mage/) / [동작 배치](mage.json)
 
 제작 기록에서 PNG로 표시한 원화는 같은 이름의 무손실 WebP로 보관합니다. 카르그의 이동 동작은 처음 그린 a 대신 수정본 d를 씁니다.
 
-게임은 `public/assets/sprites/<id>_battle.png`를 직접 읽습니다. 원본 그림이나 패킹 도구 없이도 플레이할 수 있습니다. 그림을 교체할 때만 아래 절차를 따르세요. 직업 ID는 `paladin`, `mercenary`, `witchhunter`, `cleric`입니다.
+게임은 `public/assets/sprites/<id>_battle.png`를 직접 읽습니다. 원본 그림이나 패킹 도구 없이도 플레이할 수 있습니다. 그림을 교체할 때만 아래 절차를 따르세요. 직업 ID는 `paladin`, `mercenary`, `witchhunter`, `cleric`, `mage`입니다.
 
 ## 한 직업의 그림 교체
 
-1. 투명 배경의 포즈 시트를 `scripts/heroes/art/<id>/`에 저장합니다. 파일 이름과 배열은 `scripts/heroes/<id>.json`에 기록합니다. 현재 네 영웅의 원화 12장은 무손실 WebP로 저장했습니다. 작업용 미리보기와 검사 결과만 `.cache/heroine/`에 생성됩니다.
+1. 투명 배경의 포즈 시트를 `scripts/heroes/art/<id>/`에 저장합니다. 파일 이름과 배열은 `scripts/heroes/<id>.json`에 기록합니다. 다섯 영웅의 원화는 무손실 WebP로 저장했습니다. 작업용 미리보기와 검사 결과만 `.cache/heroine/`에 생성됩니다.
 2. 프로젝트 루트에서 아래 명령으로 게임 크기의 미리보기를 만듭니다. Node.js와 Chrome 또는 Chromium이 필요합니다. 브라우저를 자동으로 찾지 못하면 `CHROME_PATH`에 실행 파일의 절대 경로를 설정하세요.
 
    ```sh

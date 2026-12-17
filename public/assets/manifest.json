@@ -15,6 +15,10 @@
       "enabled": true,
       "path": "assets/portraits/witchhunter.png"
     },
+    "mage": {
+      "enabled": true,
+      "path": "assets/portraits/mage.png"
+    },
     "cleric": {
       "enabled": true,
       "path": "assets/portraits/cleric.png"
@@ -202,6 +206,34 @@
         "attack1": { "frames": [14, 15, 16], "frameRate": 16, "repeat": 0 },
         "attack2": { "frames": [17, 18, 19], "frameRate": 16, "repeat": 0 },
         "attack3": { "frames": [28, 29, 30], "frameRate": 15, "repeat": 0 },
+        "jump": { "frames": [20, 21], "frameRate": 5, "repeat": 0 },
+        "guard": { "frames": [22], "frameRate": 1, "repeat": 0 },
+        "hurt": { "frames": [23], "frameRate": 1, "repeat": 0 },
+        "down": { "frames": [24], "frameRate": 1, "repeat": 0 },
+        "magic": { "frames": [25], "frameRate": 1, "repeat": 0 },
+        "slide": { "frames": [26], "frameRate": 1, "repeat": 0 },
+        "backhop": { "frames": [27], "frameRate": 1, "repeat": 0 }
+      }
+    },
+    "hero_mage": {
+      "enabled": true,
+      "mode": "spritesheet",
+      "path": "assets/sprites/mage_battle.png",
+      "frameWidth": 448,
+      "frameHeight": 336,
+      "targetHeight": 168,
+      "visualHeight": 112,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 0.916666666667,
+      "filter": "LINEAR",
+      "animations": {
+        "idle": { "frames": [0, 1, 2, 3], "frameRate": 6, "repeat": -1 },
+        "walk": { "frames": [4, 5, 6, 7, 8, 9], "frameRate": 10, "repeat": -1 },
+        "run": { "frames": [10, 11, 12, 13], "frameRate": 13, "repeat": -1 },
+        "attack1": { "frames": [14, 15, 16], "frameRate": 14, "repeat": 0 },
+        "attack2": { "frames": [17, 18, 19], "frameRate": 14, "repeat": 0 },
+        "attack3": { "frames": [28, 29, 30], "frameRate": 13, "repeat": 0 },
         "jump": { "frames": [20, 21], "frameRate": 5, "repeat": 0 },
         "guard": { "frames": [22], "frameRate": 1, "repeat": 0 },
         "hurt": { "frames": [23], "frameRate": 1, "repeat": 0 },
@@ -734,6 +766,7 @@
       "paladin": { "enabled": true, "path": "assets/videos/endings/paladin.mp4", "volume": 0.85 },
       "mercenary": { "enabled": true, "path": "assets/videos/endings/mercenary.mp4", "volume": 0.85 },
       "witchhunter": { "enabled": true, "path": "assets/videos/endings/witchhunter.mp4", "volume": 0.85 },
+      "mage": { "enabled": true, "path": "assets/videos/endings/mage.mp4", "volume": 0.85 },
       "cleric": { "enabled": true, "path": "assets/videos/endings/cleric.mp4", "volume": 0.85 }
     }
   }

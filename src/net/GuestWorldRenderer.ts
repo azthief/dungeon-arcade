@@ -12,7 +12,7 @@ import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
 import { FieldPickup } from '../entities/PropAndPickup';
 import { ProjectileArt } from '../graphics/fx/ProjectileArt';
-import { ProjectileZone } from '../graphics/fx/ProjectileZone';
+import { ProjectileZone, syncBurnArt } from '../graphics/fx/ProjectileZone';
 import { TelegraphStrikeStyle } from '../entities/BossBase';
 import {
   computeKnockdownPose,
@@ -37,6 +37,7 @@ import { soundEngine } from '../audio/SoundEngine';
 import { resolveFighterSprite } from '../assets/AssetManifest';
 
 interface GuestPlayerPuppet {
+  burning?: boolean;
   slot: number;
   classId: string;
   sprite: Phaser.GameObjects.Sprite;
@@ -76,6 +77,7 @@ interface GuestPlayerPuppet {
 }
 
 interface GuestEnemyPuppet {
+  burning?: boolean;
   magic: EnemyMagic;
   spell?: EnemySpellPose;
   spin?: number;
@@ -114,6 +116,7 @@ interface GuestEnemyPuppet {
 }
 
 interface GuestBossPuppet {
+  burning?: boolean;
   artwork: BossArtwork;
   art?: NetBossState['art'];
   type: string;
@@ -381,6 +384,7 @@ export class GuestWorldRenderer {
         p.z += (p.targetZ - p.z) * lerp;
       }
       p.estVz = (p.z - prevZ) / Math.max(0.008, dtSec);
+      syncBurnArt(p, p.burning);
       const speedPx = Math.hypot(p.x - prevX, p.groundY - prevY) / Math.max(0.008, dtSec);
       if (p.wasAirborne && p.z <= 1.5) {
         if (p.kdPhase === 'launch') {
@@ -552,6 +556,7 @@ export class GuestWorldRenderer {
         e.z += (e.targetZ - e.z) * lerp;
       }
       e.estVz = (e.z - prevZ) / Math.max(0.008, dtSec);
+      syncBurnArt(e, e.burning);
       const speedPx = Math.hypot(e.x - prevX, e.groundY - prevY) / Math.max(0.008, dtSec);
       if (e.wasAirborne && e.z <= 1.5 && !e.isFloating && !e.knockdown) {
         e.landingSquashTimer = 155;
@@ -643,6 +648,7 @@ export class GuestWorldRenderer {
         b.z += (b.targetZ - b.z) * lerp;
       }
       b.estVz = (b.z - prevZ) / Math.max(0.008, dtSec);
+      syncBurnArt(b, b.burning, true);
       if (b.wasAirborne && b.z <= 1.5) {
         b.landingSquashTimer = 155;
         this.spawnPuppetLandingDust(b.x, b.groundY);
@@ -811,6 +817,7 @@ export class GuestWorldRenderer {
       puppet.targetZ = ps.z;
       puppet.facing = ps.facing;
       puppet.alive = ps.alive;
+      puppet.burning = ps.burning;
       puppet.guarding = ps.guarding;
       puppet.invuln = ps.invuln;
       puppet.knockdown = ps.knockdown;
@@ -944,6 +951,7 @@ export class GuestWorldRenderer {
       puppet.spin = es.spin;
       puppet.strikeMs = es.strikeMs;
       puppet.spell = es.spell;
+      puppet.burning = es.burning;
       puppet.knockdown = es.knockdown;
       puppet.animSuffix = es.animState ?? this.extractAnimSuffix(es.animKey);
       const nextEnemyMotion = this.resolveMotionAction(puppet.animSuffix, es.motion);
@@ -1037,6 +1045,7 @@ export class GuestWorldRenderer {
     }
 
     puppet.art = bs.art;
+    puppet.burning = bs.burning;
     puppet.sprite.setVisible(usesBossSprite(bs.art));
     puppet.shadow.setVisible(bs.art?.kind !== 'ignis');
     puppet.targetX = bs.x;

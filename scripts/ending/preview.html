@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>네 영웅의 후일담 · 붉은 일식의 성채</title>
+    <title>다섯 영웅의 후일담 · 붉은 일식의 성채</title>
     <link rel="stylesheet" href="./preview.css" />
   </head>
   <body>
@@ -69,10 +69,10 @@
         const opening = id === 'opening';
         const story = stories[id];
         cover.style.backgroundImage =
-          'url(' + (opening ? '../opening/art/party.webp' : 'art/' + id + 'c.webp') + ')';
+          'url(' + (opening ? '../opening/art/party.webp' : id === 'mage' ? 'art/dawn.webp' : 'art/' + id + 'c.webp') + ')';
         $('.cover small').textContent = opening
           ? 'Prologue'
-          : 'Epilogue  ' + ['I', 'II', 'III', 'IV'][Object.keys(stories).indexOf(id)];
+          : 'Epilogue  ' + ['I', 'II', 'III', 'IV', 'V'][Object.keys(stories).indexOf(id)];
         $('.cover strong').textContent = opening ? '붉은 일식의 성채' : story.title;
         $('.detail').textContent = opening ? '오프닝   ·   00:32' : story.name + '   ·   00:24';
         for (const [key, b] of buttons) b.setAttribute('aria-current', String(key === id));
@@ -105,7 +105,7 @@
       for (const [id, story] of Object.entries(stories)) {
         const b = document.createElement('button');
         b.innerHTML = '<span class="still"></span><span><small></small><strong></strong></span><i></i>';
-        b.querySelector('.still').style.backgroundImage = 'url(art/' + id + 'a.webp)';
+        b.querySelector('.still').style.backgroundImage = id === 'mage' ? 'url(/assets/portraits/mage.png)' : 'url(art/' + id + 'a.webp)';
         b.querySelector('strong').textContent = story.title;
         b.querySelector('small').textContent = story.name;
         b.onclick = () => playFilm(id);

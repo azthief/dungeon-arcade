@@ -61,13 +61,17 @@ function keyboard() {
 function actor(hero = CLASS_LIST[0]) {
   const draw = new Proxy({ active: false, visible: false }, { get: (obj, key) => obj[key] ?? (() => draw) });
   const scene = { add: draw, anims: { exists: () => false }, time: { now: 0 } };
-  const p = new Player(scene, hero, 0, 400, { onSlideDust() {}, onClassSpecial() {}, onMeleeHitbox() {} });
+  const fates = [];
+  const p = new Player(scene, hero, 0, 400, {
+    onSlideDust() {}, onClassSpecial() {}, onMeleeHitbox() {}, onParryCounter() {},
+    onFate: (_, awakened) => fates.push(awakened),
+  });
   let starts = 0;
   p.spawnFootDustPuff = p.spawnLandingDustRing = () => {};
   p.spawnMotionAfterimage = () => starts++;
   const step = (input, dt = 1 / 60, locked = false) =>
     p.updatePlayer(dt, { ...createEmptyInputSnapshot(), ...input }, -5000, 5000, locked);
-  return { p, step, starts: () => starts };
+  return { p, step, starts: () => starts, fates };
 }
 
 test('double tap runs for as long as the direction is held, with one takeoff and a clean stop', () => {
@@ -174,4 +178,129 @@ test('skills, evasion, guard and locked controls interrupt a held dash without a
     for (let i = 0; i < 60; i++) step({ moveX: 1 });
     assert.equal(p.getAnimState(), 'walk');
   }
+});
+
+test('burn ticks four times over three seconds and refreshing it never stacks or defers damage', () => {
+  const { p, step } = actor();
+  p.applyBurn();
+  p.applyBurn();
+  for (let frame = 1; frame <= 180; frame++) {
+    step({});
+    assert.equal(p.hp, p.maxHp - 3 * Math.floor(frame / 45), 'frame ' + frame);
+  }
+  assert.equal(p.isBurning(), false);
+  p.applyBurn(5);
+  step({}, 0.6);
+  p.applyBurn();
+  step({}, 0.15);
+  assert.equal(p.hp, p.maxHp - 17);
+});
+
+test('a cleanse removes burn, poison, sleep and stun without healing or leaving a pending tick', () => {
+  const { p, step } = actor();
+  const hp = p.hp - 10;
+  p.hp = hp;
+  p.applyBurn();
+  p.applyPoison();
+  p.applySleep();
+  p.stunTimer = 1500;
+  step({}, 0.7);
+  assert.equal(p.cleanseStatus(), true);
+  assert.equal(p.cleanseStatus(), false);
+  assert.equal(p.isBurning() || p.isPoisoned() || p.isSleeping() || p.stunTimer > 0, false);
+  step({}, 1.5);
+  assert.equal(p.hp, hp);
+});
+
+test('lethal burn or poison can awaken, clears other ailments and never rolls twice', (t) => {
+  t.mock.method(Math, 'random', () => 0);
+  for (const status of ['applyBurn', 'applyPoison']) {
+    const { p, step, fates } = actor();
+    p.hp = 2;
+    p[status]();
+    p.applySleep();
+    step({}, 0.8);
+    assert.equal(p.awakened, true);
+    assert.equal(p.isSleeping() || p.isPoisoned() || p.isBurning(), false);
+    assert.equal(p.hp, 1);
+    step({}, 1.5);
+    assert.equal(p.alive, true);
+    p.takeDamage(1, 0);
+    assert.equal(p.alive, false);
+    assert.deepEqual(fates, [true]);
+  }
+});
+
+test('lethal strikes give Karg triple attack at one HP, no healing and no second chance', (t) => {
+  t.mock.method(Math, 'random', () => 0);
+  const { p, step, fates } = actor(CLASS_LIST.find((hero) => hero.id === 'mercenary'));
+  p.hp = 1;
+  const lowHpAttack = p.getEffectiveAtk();
+  p.takeDamage(2, 40);
+  assert.equal(p.berserk, true);
+  assert.equal(p.getEffectiveAtk(), lowHpAttack * 3);
+  assert.equal(p.heal(80), 0);
+  assert.equal(p.hp, 1);
+  step({}, 1.5);
+  p.takeDamage(1, 40);
+  assert.equal(p.alive, false);
+  assert.deepEqual(fates, [true]);
+});
+
+test('failed death checks from direct hits and burns leave the hero down', (t) => {
+  t.mock.method(Math, 'random', () => 0.99);
+  for (const burn of [false, true]) {
+    const { p, step, fates } = actor();
+    p.hp = 2;
+    if (burn) {
+      p.applyBurn();
+      p.applyPoison();
+      step({}, 0.8);
+      assert.equal(p.isPoisoned(), false);
+    } else {
+      p.takeDamage(2, 40);
+    }
+    assert.equal(p.alive, false);
+    assert.equal(p.hp, 0);
+    assert.deepEqual(fates, [false]);
+  }
+});
+
+test('each awakening grants the advertised power and restricts the correct action', (t) => {
+  t.mock.method(Math, 'random', () => 0.1);
+  const awaken = id => {
+    const controls = actor(CLASS_LIST.find(hero => hero.id === id));
+    const { p, step } = controls;
+    p.hp = 1;
+    p.specialCooldownTimer = 2400;
+    p.spellCooldownsMs.fill(2000);
+    p.takeDamage(8, 80);
+    assert.equal(p.awakened, true);
+    assert.equal(p.specialCooldownTimer, 0);
+    assert.ok(p.spellCooldownsMs.every(ms => ms === 0));
+    assert.equal(p.takeDamage(1, 80), 'ignored');
+    step({}, 1);
+    return controls;
+  };
+  const paladin = awaken('paladin');
+  paladin.step({ moveX: 1 });
+  assert.equal(paladin.p.vx, paladin.p.classDef.stats.spd * 0.7);
+  paladin.step({ guardPressed: true, guardHeld: true, nowMs: 0 });
+  paladin.p.scene.time.now = 450;
+  assert.equal(paladin.p.takeDamage(10, 60), 'parried');
+  const hunter = awaken('witchhunter');
+  hunter.step({ guardPressed: true, guardHeld: true, moveX: 1 });
+  assert.equal(hunter.p.guarding, false);
+  assert.equal(hunter.p.vx, hunter.p.classDef.stats.spd * 1.5);
+  const cleric = awaken('cleric');
+  cleric.p.specialCooldownTimer = 2000;
+  cleric.step({ moveX: 1, dashTriggerDir: 1 }, 0.2);
+  assert.equal(cleric.p.getAnimState(), 'walk');
+  assert.equal(cleric.p.specialCooldownTimer, 1400);
+  const mage = awaken('mage');
+  mage.p.spellCooldownsMs.fill(2000);
+  mage.step({ jumpPressed: true }, 0.2);
+  assert.equal(mage.p.z, 0);
+  assert.deepEqual(mage.p.spellCooldownsMs, Array(5).fill(1600));
+  assert.deepEqual(mage.p.spellTimersForHud, Array(5).fill(800));
 });

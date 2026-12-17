@@ -78,7 +78,8 @@
         margin-bottom: 10px;
         grid-template-columns: repeat(5, minmax(0, 1fr));
       }
-      #spells.enemy { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+      #cast { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+      #spells.enemy { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(0, 1fr); }
       #cast button {
         padding: 0;
         display: flex;
@@ -191,7 +192,8 @@
         #cast button { font-size: 13px; gap: 4px; }
         #cast img, #cast i { width: 47px; height: 52px; }
         #spells button { font-size: 13px; }
-        #spells.enemy { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        #spells.enemy { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        #spells.enemy:has(:nth-child(9)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
         #spells.enemy small { display: inline; margin-left: 5px; }
       }
       @media (max-width: 710px) {
@@ -258,13 +260,15 @@
         </div>
       </footer>
     </main>
-    <script>
+    <script type="module">
+      import { MAGE_SPELLS } from "./src/data/mageSpells.ts";
       const $ = (selector) => document.querySelector(selector);
       const heroes = [
         ['paladin', '성기사', '세르 바렌', '#ffd887', 'Stage1Scene', '전방에 성화 기둥을 세 차례 일으킵니다.'],
         ['mercenary', '용병', '카르그', '#ff9b78', 'Stage3Scene', '불타는 도끼를 휘둘러 주위의 적을 연속으로 공격합니다.'],
         ['witchhunter', '이단 사냥꾼', '실비아 노크트', '#8ae5ff', 'Stage4Scene', '번개가 적을 타고 번지며 맞은 적을 기절시킵니다.'],
         ['cleric', '수도사', '아즈라엘 수녀', '#e0afff', 'Stage2AScene', '성역 안의 적에게 피해를 주고 아군의 체력을 회복합니다.'],
+        ['mage', '대마법사', '레오니스', '#67eadf', 'Stage5Scene', '전방에 별빛 세례를 세 차례 퍼붓습니다.'],
       ];
       const skills = [
         ['특수기', 'U', 'specialNameKo', { specialPressed: true }],
@@ -283,11 +287,17 @@
         ['일식 광선', '아슈바엘', 'Stage5Scene', '대악마가 전방을 향해 일직선으로 마력을 방출합니다.'],
         ['일식 운석', '아슈바엘', 'Stage5Scene', '일식의 힘을 불러내 전장에 연달아 운석을 떨어뜨립니다.'],
       ];
+      const mageSkills = [
+        ...skills.slice(0, 2),
+        ...MAGE_SPELLS.map((s) => [s.nameKo, String(s.slot), null, { quickSlotPressed: s.slot }, s.shortDescKo]),
+        ...skills.slice(3),
+      ];
       const enemies = heroes.length;
+      const moves = (i) => i === enemies ? monsters : heroes[i][0] === 'mage' ? mageSkills : skills;
       const roster = [...heroes, [null, '적의 마법', '몬스터 · 보스', '#ff9db2']];
       const buttons = (id) => [...$(id).children];
       const press = (el, on) => el.setAttribute('aria-pressed', String(on));
-      const count = (actor) => actor === enemies ? monsters.length : skills.length;
+      const count = (actor) => moves(actor).length;
       let actor = 0;
       let spell = 0;
       let auto = false;
@@ -310,7 +320,7 @@
       }
 
       roster.forEach(([id, label, note, color], i) => {
-        const button = option('#cast', label, note, () => choose(i, i === enemies || actor === enemies ? 0 : spell));
+        const button = option('#cast', label, note, () => choose(i, moves(i) === moves(actor) ? spell : 0));
         button.style.setProperty('--accent', color);
         const art = document.createElement(id ? 'img' : 'i');
         if (id) {
@@ -322,10 +332,10 @@
 
       function choose(i, j) {
         const enemy = i === enemies;
-        if (enemy !== (actor === enemies) || !$('#spells').childElementCount) {
-          $('#spells').classList.toggle('enemy', enemy);
+        if (moves(i) !== moves(actor) || !$('#spells').childElementCount) {
+          $('#spells').classList.toggle('enemy', enemy || moves(i) === mageSkills);
           $('#spells').replaceChildren();
-          (enemy ? monsters : skills).forEach(([label, note], n) => {
+          moves(i).forEach(([label, note], n) => {
             option('#spells', label, note, () => choose(actor, n));
           });
         }
@@ -335,8 +345,8 @@
         buttons('#spells').forEach((btn, n) => press(btn, n === spell));
         $('main').style.setProperty('--accent', roster[i][3]);
         const hint = document.createElement('strong');
-        hint.textContent = enemy ? monsters[j][1] : skills[j][1];
-        $('#hint').replaceChildren(hint, enemy ? monsters[j][3] : skills[j][4] ?? heroes[i][5]);
+        hint.textContent = moves(i)[j][1];
+        $('#hint').replaceChildren(hint, enemy ? monsters[j][3] : moves(i)[j][4] ?? heroes[i][5]);
         $('#progress').style.transform = 'scaleX(0)';
         selection++;
         if (game && !switching) switchScene().catch(fail);
@@ -376,8 +386,9 @@
         else if (actor === enemies) return;
         else if (key === 'KeyU' || key === 'KeyV') choose(actor, 0);
         else if ((key === 'KeyJ' || key === 'KeyK') && held.has('KeyJ') && held.has('KeyK')) choose(actor, 1);
+        else if (moves(actor) === mageSkills && /^(Digit|Numpad)[1-5]$/.test(key)) choose(actor, Number(key.at(-1)) + 1);
         else if (key === 'Digit4' || key === 'Numpad4') choose(actor, 2);
-        else if (key === 'KeyR') choose(actor, held.has('KeyL') || held.has('KeyC') ? 4 : 3);
+        else if (key === 'KeyR') choose(actor, count(actor) - (held.has('KeyL') || held.has('KeyC') ? 1 : 2));
         else return;
         event.preventDefault();
       });
@@ -390,7 +401,9 @@
         const left = scene.stageDef.bossArenaMaxX - camera.width;
         const enemy = actor === enemies;
         const boss = enemy && spell >= 2;
-        const centered = [1, 2, 4].includes(spell) || (spell === 0 && [1, 3].includes(actor));
+        const action = enemy ? {} : moves(actor)[spell][3];
+        const centered = action.megaCrashPressed || action.quickSlotPressed > 1 ||
+          action.eclipseAction === 'release' || (spell === 0 && [1, 3].includes(actor));
         const startX = actor === 2 && spell === 0 ? 218 : 340;
         player.x = left + (enemy ? 286 : centered ? 480 : startX);
         player.groundY = 402;
@@ -429,12 +442,12 @@
           foe.state = 'recover';
         } else if (enemy) {
           spawn(spell === 0 ? 'cultist' : 'magma_spider', 657, 402);
-        } else if (spell === 4) {
+        } else if (action.eclipseAction === 'release') {
           // Leave the silhouette clear to show the full release aura.
           return;
-        } else if (spell === 3) {
+        } else if (action.eclipseAction === 'step') {
           spawn('skeleton', 420, 392);
-        } else if (spell === 2) {
+        } else if (action.quickSlotPressed >= 4) {
           spawn('skeleton', 235, 413);
           spawn('wraith', 356, 363);
           spawn('ghoul', 610, 446);
@@ -492,8 +505,8 @@
         const enemy = actor === enemies;
         const n = spell;
         const hero = scene.player.classDef;
-        const action = enemy ? monsters[n] : skills[n];
-        const duration = enemy ? 3.7 : n === 4 ? 6.7 : actor === 3 && n === 0 ? 4.4 : 2.25;
+        const action = moves(actor)[n];
+        const duration = enemy ? 3.7 : action[3].eclipseAction === 'release' ? 6.7 : actor === 3 && n === 0 ? 4.4 : 2.25;
         $('#name small').textContent = enemy ? action[1] : hero.nameKo + '  ·  ' + action[0];
         $('#name b').textContent = !enemy && action[2] ? hero[action[2]] : action[0];
         $('#location').textContent = scene.stageDef.titleKo;

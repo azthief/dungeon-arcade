@@ -375,14 +375,14 @@ export class LobbyScene extends Phaser.Scene {
 
     const classButtonsHtml = CLASS_LIST.map((cls) => {
       const active = cls.id === this.selectedClass;
-      const thumbHtml = this.renderHeroThumbHtml(cls.id, 44, cls.nameKo);
+      const thumbHtml = this.renderHeroThumbHtml(cls.id, 38, cls.nameKo);
       return `
-        <button class="coop-class-btn ${active ? 'active' : ''}" data-testid="class-btn-${cls.id}" data-class-id="${cls.id}" style="display:flex; align-items:center; gap:8px; text-align:left;">
+        <button class="coop-class-btn ${active ? 'active' : ''}" data-testid="class-btn-${cls.id}" data-class-id="${cls.id}" title="${cls.weaponKo} · 이동 속도 ${cls.stats.spd}" style="display:flex; align-items:center; gap:6px; text-align:left;">
           ${thumbHtml}
           <div>
             <div style="font-size:13px; font-weight:800; color:${cls.accentHex};">${cls.nameKo}</div>
-            <div style="font-size:10.5px; color:#f4e3cc; margin:2px 0;">${cls.heroNameKo} (${cls.weaponKo})</div>
-            <div style="font-size:10px; color:#c8b6c4;">HP ${cls.stats.hp} · ATK ${cls.stats.atk} · SPD ${cls.stats.spd}</div>
+            <div style="font-size:11px; color:#f4e3cc; margin:2px 0;">${cls.heroNameKo}</div>
+            <div style="font-size:10px; color:#c8b6c4;">HP ${cls.stats.hp} · ATK ${cls.stats.atk}</div>
           </div>
         </button>
       `;
@@ -422,7 +422,7 @@ export class LobbyScene extends Phaser.Scene {
           ${rosterHtml}
         </div>
 
-        <div style="font-size:11.5px; font-weight:700; color:#e5c8b0; margin-bottom:6px;">내 직업 선택 (4직업)</div>
+        <div style="font-size:11.5px; font-weight:700; color:#e5c8b0; margin-bottom:6px;">내 직업 선택 (${CLASS_LIST.length}직업)</div>
         <div class="coop-classes">
           ${classButtonsHtml}
         </div>

@@ -65,7 +65,8 @@ export interface GuestInputPacket {
 
 export interface GuestActionPacket {
   kind: 'action';
-  action: 'use_item' | 'equip_weapon' | 'cycle_weapon';
+  action: 'use_item' | 'equip_weapon' | 'cycle_weapon' | 'cast_spell';
+  spellSlot?: import('../data/mageSpells').SpellSlot;
   itemId?: RingItemId;
   weaponId?: WeaponId;
 }
@@ -80,6 +81,8 @@ export interface GuestTransitionStatePacket {
 export type GuestToHostPayload = GuestInputPacket | GuestActionPacket | GuestTransitionStatePacket;
 
 export interface NetPlayerState {
+  burning?: boolean;
+  awakened?: boolean;
   slot: number;
   name: string;
   classId: ClassId;
@@ -109,6 +112,7 @@ export interface NetPlayerState {
   canFinish: boolean;
   canThrow: boolean;
   daggerCooldownMs: number;
+  spellCooldownsMs?: number[];
   holyEmpowered: boolean;
   bloodRageRatio: number;
   whirlwinding: boolean;
@@ -125,6 +129,7 @@ export interface NetPlayerState {
 }
 
 export interface NetEnemyState {
+  burning?: boolean;
   spell?: import('../graphics/fx/EnemyMagic').EnemySpellPose;
   spin?: number;
   strikeMs?: number;
@@ -148,6 +153,7 @@ export interface NetEnemyState {
 }
 
 export interface NetBossState {
+  burning?: boolean;
   caption?: import('../graphics/BossMeter').BossCaption;
   art?: import('../graphics/boss/Pose').BossPose;
   type: BossType;
@@ -380,6 +386,7 @@ export interface ReturnTitleSyncPayload {
 }
 
 export type HostToGuestPayload =
+  | import('../systems/Awakening').FateEvent
   | WorldSnapshot
   | TransitionSyncPayload
   | TransitionLaunchPayload
@@ -432,7 +439,8 @@ export function decideStage2Branch(
 }
 
 export function resolveDefaultRelayUrl(): string {
-  const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_RELAY_URL;
+  const env = (import.meta as { env?: { VITE_RELAY_URL?: string; PROD?: boolean } }).env;
+  const envUrl = env?.VITE_RELAY_URL;
   if (typeof window !== 'undefined') {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -450,7 +458,7 @@ export function resolveDefaultRelayUrl(): string {
   if (typeof window !== 'undefined') {
     const host = window.location.hostname || 'localhost';
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    if (host === 'localhost' || host === '127.0.0.1') {
+    if (!env?.PROD && (host === 'localhost' || host === '127.0.0.1')) {
       return `ws://${host}:8787`;
     }
     return `${proto}//${window.location.host}/relay`;

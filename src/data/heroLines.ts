@@ -35,4 +35,12 @@ export const heroLines: Record<ClassId, Record<VoiceCue, string>> = {
     stun: '잠드소서!',
     launch: '빛의 품으로!',
   },
+  mage: {
+    special: '별들이여, 심판하라!',
+    specialAlt: '하늘의 뜻을 받들라!',
+    mega: '봉인을 풀겠다!',
+    magic: '별이여, 떨어져라!',
+    stun: '멈추어라!',
+    launch: '솟아라!',
+  },
 };

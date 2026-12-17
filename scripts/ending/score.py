@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Four epilogues for Citadel of the Blood Eclipse.
+"""Five epilogues for Citadel of the Blood Eclipse.
 
-Run python3 scripts/ending/score.py [paladin mercenary witchhunter cleric].
+Run python3 scripts/ending/score.py [paladin mercenary witchhunter cleric mage].
 Requires NumPy and ffmpeg. The cleric mix uses art/prayer.wav.
 Everything else is played or synthesized here. Cue positions are in seconds.
 """
@@ -358,6 +358,31 @@ def cleric():
     birds(18.59, -.76, -46)
 
 
+def mage():
+    # Four glass notes leave one beat open. A fifth note answers as the
+    # missing star returns, then the horn takes the melody at sunrise.
+    dawn('A2', 'A2 E3 C4', 'A2 E3 B3 C4')
+    motif = [('A4', 1), ('E5', 1), ('D5', 1), ('B4', 1)]
+    phrase('glass', 4.35, .56, motif, -27, .14)
+    phrase('glass', 10.35, .56, motif + [('C5', 2)], -26.3, .14)
+    chords = [(4, 3, 'A2 E3 C4 E4'), (7, 3, 'F2 C3 A3 E4'),
+              (10, 3, 'D3 A3 F4 C5'), (13, 3, 'G2 D3 B3 D4'),
+              (16, 2.5, 'C3 G3 E4 G4'), (18.5, 1.25, 'F2 C3 A3 E4'),
+              (19.75, 1.25, 'G2 D3 B3 D4'), (21, 1.8, 'C3 G3 E4 C5')]
+    sustain('strings', chords, -33.4, 3.2)
+    sustain('choir', chords[3:], -36, 4)
+    for at, length, harmony in chords:
+        picking('harp', at, length, harmony, '0123-21-' if length > 2 else '0123', -29.3, -.21)
+    phrase('horn', 16, .625, [('C4', 1), ('G4', 1), ('F4', 1), ('D4', 1),
+                             ('E4', 1.5), ('D4', .5), ('B3', 2), ('C4', 2.2)], -26.4, -.12)
+    air(3.88, 11.9, -39, 102, 1360)
+    o.sparks(6.6, 1.1, 15, -41)
+    o.toll(12.6, note('C5'), -33, .3, 2.8, little=True)
+    o.gust(15.8, 1.25, -30, -.4, 2800)
+    birds(17.9, .48, -43)
+    o.toll(21, note('C4'), -30, -.1, 2.8)
+
+
 def prayer():
     """Place the original voice at 6.00 s, without a pitch or tempo change."""
     raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(PRAYER),
@@ -386,7 +411,7 @@ def prayer():
 
 def master(hero):
     spoken = prayer() if hero == 'cleric' else None
-    sends = {'paladin': .166, 'mercenary': .124, 'witchhunter': .154, 'cleric': .184}
+    sends = {'paladin': .166, 'mercenary': .124, 'witchhunter': .154, 'cleric': .184, 'mage': .179}
     t = clock(24)
     room = o.hall(sends[hero]*o.music + .115*o.rhythm + .132*o.effects + .066*o.dialogue)
     bed = o.music + o.rhythm + o.effects + room
@@ -420,7 +445,7 @@ def master(hero):
     print(f'  {dest.name}    {level:.1f} LUFS    {peak:.1f} dBTP    L/R correlation {correlation:.3f}')
 
 
-ARRANGEMENTS = {'paladin': paladin, 'mercenary': mercenary, 'witchhunter': witchhunter, 'cleric': cleric}
+ARRANGEMENTS = {'paladin': paladin, 'mercenary': mercenary, 'witchhunter': witchhunter, 'cleric': cleric, 'mage': mage}
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)

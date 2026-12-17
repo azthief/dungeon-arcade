@@ -111,15 +111,18 @@ test('the fox charm grants exactly 100 extra milliseconds, including when restor
 test('route charms stack with later areas and reset on a new run', () => {
   const crypt = charmBonuses(['stage2a', 'stage3', 'stage4']);
   assert.equal(crypt.potionRatio, 0.65);
+  assert.equal(crypt.spellSupplySeconds, 2);
   assert.equal(crypt.specialCooldown, 1);
   assert.equal(crypt.throwDamage, 1.35);
   assert.equal(crypt.lightCharge, 'heavy');
   const abbey = charmBonuses(['stage2b']);
   assert.equal(abbey.potionRatio, 0.45);
+  assert.equal(abbey.spellSupplySeconds, 0);
   assert.equal(abbey.specialCooldown, 0.8);
   assert.deepEqual(charmBonuses([]), {
     finishBonusMs: 0,
     potionRatio: 0.45,
+    spellSupplySeconds: 0,
     specialCooldown: 1,
     throwDamage: 1,
     lightCharge: 'light',

@@ -3,7 +3,7 @@ import type { ClassId, RingItemId, WeaponId } from '../../types/game';
 
 // Both 4 × 4 sheets are read in row-major order. The first five packs and
 // the next five charms on the wares sheet follow the merchant route order.
-const column: Record<ClassId, number> = { paladin: 0, mercenary: 1, witchhunter: 2, cleric: 3 };
+const column: Record<ClassId, number> = { paladin: 0, mercenary: 1, witchhunter: 2, cleric: 3, mage: 3 };
 const row: Record<Exclude<WeaponId, 'iron_default'>, number> = { crimson_flame: 0, silver_storm: 1, eclipse_relic: 2 };
 export const supplyFrame: Record<RingItemId, number> = { dagger: 12, holy_water: 13, potion: 14, magic_scroll: 15 };
 

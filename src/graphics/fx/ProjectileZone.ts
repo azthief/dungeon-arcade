@@ -54,6 +54,37 @@ function firelight(scene: Phaser.Scene): string {
   });
 }
 
+type BurningBody = { sprite: Phaser.GameObjects.Sprite; x: number; groundY: number; z: number };
+const burnArt = new WeakMap<Phaser.GameObjects.Sprite, {
+  container: Phaser.GameObjects.Container;
+  edge: Phaser.GameObjects.Image;
+}>();
+
+// Both the local fighter and the interpolated guest puppet carry their own flames.
+export function syncBurnArt(body: BurningBody, burning = false, large = false): void {
+  const { x, groundY, z, sprite } = body;
+  let art = burnArt.get(sprite);
+  if (!burning) {
+    if (art?.container.visible) art.container.setVisible(false);
+    return;
+  }
+  const scene = sprite.scene;
+  if (!art) {
+    const glow = spellImage(scene, 'light', 0, -12, 74, 70).setTint(0xff5617).setAlpha(0.82);
+    const blaze = spellImage(scene, 'flames', 0, 3, 53, 51).setOrigin(0.5, 0.95).setAlpha(0.84);
+    const edge = scene.add.image(0, 0, firelight(scene), 0).setDisplaySize(67, 44).setOrigin(0.5, 0.84);
+    const container = scene.add.container(x, groundY - z, [glow, blaze, edge]).setName('status:burn');
+    art = { container, edge };
+    burnArt.set(sprite, art);
+    sprite.once('destroy', () => container.destroy());
+  }
+  const t = scene.time.now * 0.001;
+  const scale = large ? 1.65 : 1;
+  art.container.setPosition(x, groundY - z - 4).setDepth(groundY + 23).setVisible(true);
+  art.container.setScale(scale, scale * (1 + 0.12 * Math.sin(t * 19)));
+  art.edge.setFrame(Math.floor(t * 20) % 9);
+}
+
 // Shared by local and network players. Both advance from the authoritative
 // remaining life, including when an effect first arrives midway through its cast.
 export class ProjectileZone {

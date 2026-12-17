@@ -66,7 +66,7 @@ try {
         ? path.join(base, url)
         : url === '/opening/art/castle.webp'
           ? path.join(root, 'scripts', url)
-          : /^\/portraits\/[a-z]+\.png$/.test(url) || url === '/backgrounds/stillcut_ashvael_demon.png'
+          : /^\/portraits\/[a-z]+\.png$/.test(url) || url === '/backgrounds/stillcut_ashvael_demon.png' || url === '/procession/mage.webp'
             ? path.join(root, 'public/assets', url)
             : /^\/nave\/\d{3}\.jpg$/.test(url)
               ? path.join(root, '.cache/opening', url)

@@ -1,4 +1,4 @@
-import type { StageId } from '../types/game';
+import type { ClassId, StageId } from '../types/game';
 
 export type CharmId = Exclude<StageId, 'stage5'>;
 export interface Charm {
@@ -54,10 +54,16 @@ export const CHARMS: Record<CharmId, Charm> = {
   },
 };
 
+export function charmDescription(id: CharmId, hero: ClassId): string {
+  if (hero === 'mage' && id === 'stage2a') return '보급품을 주우면 주문 대기 시간이 2초 더 줄어듭니다.';
+  return CHARMS[id].descKo;
+}
+
 export function charmBonuses(ids: readonly CharmId[]) {
   return {
     finishBonusMs: ids.includes('stage1') ? 100 : 0,
     potionRatio: ids.includes('stage2a') ? 0.65 : 0.45,
+    spellSupplySeconds: ids.includes('stage2a') ? 2 : 0,
     specialCooldown: ids.includes('stage2b') ? 0.8 : 1,
     throwDamage: ids.includes('stage3') ? 1.35 : 1,
     lightCharge: ids.includes('stage4') ? ('heavy' as const) : ('light' as const),

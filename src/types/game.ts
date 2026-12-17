@@ -1,4 +1,4 @@
-export type ClassId = 'paladin' | 'mercenary' | 'witchhunter' | 'cleric';
+export type ClassId = 'paladin' | 'mercenary' | 'witchhunter' | 'cleric' | 'mage';
 
 export type StageId = 'stage1' | 'stage2a' | 'stage2b' | 'stage3' | 'stage4' | 'stage5';
 
@@ -24,7 +24,7 @@ export type WeaponId = 'iron_default' | 'crimson_flame' | 'silver_storm' | 'ecli
 
 export type SkillId = 'stun_strike' | 'rising_launcher';
 
-export type RingSlotId = RingItemId | WeaponId;
+export type RingSlotId = RingItemId | WeaponId | import('../data/mageSpells').MageSpell['id'];
 
 export type PickupType = 'gold' | 'meat' | 'scroll' | 'dagger_pack' | 'holy_water_pack' | 'weapon';
 
@@ -115,7 +115,8 @@ export interface ClassDefinition {
 
 export interface RingSlotState {
   id: RingSlotId;
-  kind?: 'item' | 'weapon';
+  kind?: 'item' | 'weapon' | 'spell';
+  spellSlot?: import('../data/mageSpells').SpellSlot;
   weaponId?: WeaponId;
   equipped?: boolean;
   rarityHex?: string;
@@ -129,6 +130,8 @@ export interface RingSlotState {
 }
 
 export interface CarryoverState {
+  lastStand?: import('../systems/Awakening').LastStand;
+  spellCooldownsMs?: number[];
   charms?: import('../data/charms').CharmId[];
   eclipsePoints?: number;
   classId: ClassId;

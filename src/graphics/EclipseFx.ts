@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { CLASS_MAP } from '../data/classes';
 import { soundEngine } from '../audio/SoundEngine';
 import type { EclipseAction } from '../systems/EclipseGauge';
 import type { ClassId } from '../types/game';
@@ -79,8 +80,8 @@ export class HeroAuras {
       fx.orbit.setVisible(false);
     }
   }
-  draw(slot: number, pos: Position, releaseMs: number, spinning: boolean) {
-    if (!spinning && !releaseMs) return;
+  draw(slot: number, pos: Position, releaseMs: number, spinning: boolean, awakened?: ClassId) {
+    if (!spinning && !releaseMs && !awakened) return;
     let fx = this.layers.get(slot);
     if (!fx) {
       fx = {
@@ -97,6 +98,19 @@ export class HeroAuras {
       .setPosition(x, y)
       .setDepth(y + 19)
       .clear();
+    if (awakened) {
+      const accent = CLASS_MAP[awakened].accentColor;
+      // A wreath of rising fragments keeps the last hit readable during movement.
+      for (let i = 0; i < 14; i++) {
+        const age = (t * 0.92 + i / 14) % 1;
+        const side = i % 2 ? 1 : -1;
+        const dx = side * (23 + Math.cos(3 * t + i * 7) * 14 + age * 14);
+        const dy = -z - age * 114;
+        const fade = Math.sin(age * Math.PI);
+        g.lineStyle(2, accent, fade * 0.6).lineBetween(dx, dy, dx - side * 4, dy + 16 * fade);
+        g.fillStyle(accent, fade).fillTriangle(dx, dy - 7, dx - 2, dy + 2, dx + 2, dy + 2);
+      }
+    }
     if (releaseMs > 0) {
       const fade = Math.min(1, releaseMs / 450);
       fx.mark

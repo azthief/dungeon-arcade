@@ -1,4 +1,4 @@
-// Four films, a single clock. The camera cuts match the four original scores.
+// All five films share a clock with their scores.
 import {
   W,
   H,
@@ -42,7 +42,12 @@ export async function init(id) {
   hero = id;
   story = stories[id];
   const urls = { castle: '/opening/art/castle.webp', dawn: '/art/dawn.webp' };
-  for (const shot of ['a', 'b', 'c']) urls[shot] = '/art/' + id + shot + '.webp';
+  if (id === 'mage') {
+    urls.portrait = '/portraits/mage.png';
+    urls.archmage = '/procession/mage.webp';
+  } else {
+    for (const shot of ['a', 'b', 'c']) urls[shot] = '/art/' + id + shot + '.webp';
+  }
   await Promise.all(
     Object.entries(urls).map(async ([k, url]) => {
       art[k] = await load(url);
@@ -311,6 +316,85 @@ function lightPath(t, start, x, y, X, Y, col) {
   glow(xx, yy, 55, col, k);
   glint(xx, yy, 133, col, k, -0.24);
 }
+// The last point on Leonis's star chart is absent until the answering note.
+const stars = [[-242, 18], [-115, -152], [3, -26], [186, -97], [122, 154]];
+function chart(t, complete) {
+  const gold = '#ffd284';
+  for (const r of [278, 303, 315]) ring(0, 0, r, r === 303 ? 3 : 1, gold);
+  layer(0.72, () => {
+    c.rotate(t * 0.037);
+    for (let i = 0; i < 120; i++) {
+      c.rotate(tau / 120);
+      poly([0, 302, 0, i % 10 ? 291 : 279], gold, i % 10 ? 1 : 3);
+      if (!(i % 10)) diamond(0, 315, 7, gold);
+    }
+    for (const tilt of [-0.48, 0.48]) {
+      layer(0.43, () => {
+        c.rotate(tilt);
+        c.scale(1, 0.51);
+        ring(0, 0, 278, 2, story.color);
+      });
+    }
+  });
+  for (const [i, [x, y]] of stars.entries()) {
+    const age = t - 0.35 - 0.56 * i;
+    const a = smooth(-0.28, 0, age);
+    const last = i === stars.length - 1;
+    if (last) ring(x, y, 22, 1.7, gold);
+    if (last && !complete) break;
+    if (i) {
+      const [u, v] = stars[i - 1];
+      poly([u, v, mix(u, x, a), mix(v, y, a)], story.color, 2.4);
+    }
+    const size = last ? 148 : 72;
+    glow(x, y, size, story.color, 0.6 * a);
+    glint(x, y, size * (1 + peak(age, 0.21)), gold, a, t * 0.13);
+    if (last) rayFan(x, y, t, 2.9, peak(age, 0.64) * 0.7);
+  }
+}
+function constellation(t, shot) {
+  const p = smooth(-0.7, 6.6, t);
+  camera('dawn', 1.35 - 0.25 * p, 0.64, 0.42);
+  wash('#051a2b', shot === 2 ? 0.26 : 0.87);
+  if (shot === 2) {
+    rayFan(960, 366, t, 1.35, 0.42);
+    birds(t, '#341f32');
+    const h = 1150 - p * 329;
+    const w = h * art.archmage.width / art.archmage.height;
+    const x = 1335 - w / 2;
+    const y = 1010 - h * (0.80 + 0.2 * p);
+    ellipse(1335, 1001, 317, 30, '#160c16ad');
+    c.drawImage(art.archmage, x, y, w, h);
+    const originX = x + w * 0.81;
+    const originY = y + h * 0.12;
+    const release = out(t / 4.2);
+    const sx = originX - release * 1090;
+    const sy = originY - release * 68 - 130 * Math.sin(Math.PI * release);
+    glint(sx, sy, 177, '#ffce65', 0.99, -0.35);
+    glow(sx, sy, 265, story.color, 0.39);
+    windVeil(t, sx, sy, 588, 86, story.color, 0.48);
+    meadow(t, -1);
+    return;
+  }
+  for (let i = 0; i < 300; i++) {
+    const x = noise(i + 3) * W, y = noise(i + 718) * H;
+    const radius = 1.5 + 1.2 * Math.sin(i + t * 1.8);
+    ellipse(x, y, radius, radius, i % 3 ? '#cfedffba' : '#ffc870bd');
+  }
+  if (shot === 1) {
+    const size = 1224 + p * 100;
+    c.drawImage(art.portrait, -110 - 55 * p, -18 - 42 * p, size, size);
+    fill(gradient(680, 0, 1550, 0, [[0, '#051a2b00'], [0.48, '#051a2b'], [0.65, '#051a2b'], [1, '#051a2b00']]));
+  }
+  layer(1, () => {
+    c.translate(shot === 1 ? 1400 : 960, 444);
+    const scale = shot === 1 ? 1 + p * 0.12 : 1.56 - p * 0.43;
+    c.scale(scale, scale);
+    c.rotate((0.5 - p) * 0.32);
+    chart(t, shot === 1);
+  });
+}
+
 function first(t) {
   const p = smooth(-1.75, 7, t);
   switch (hero) {
@@ -650,7 +734,19 @@ function seal(t) {
       if (i % 10 === 0) diamond(0, -118, 6.4, metal);
     });
   }
-  if (hero === 'paladin') {
+  if (hero === 'mage') {
+    for (const tilt of [-0.64, 0.64]) {
+      layer(1, () => {
+        c.rotate(tilt + t * 0.14);
+        c.scale(1, 0.41);
+        ring(0, 0, 82, 4, metal);
+        ellipse(82, 0, 5, 12, ink);
+      });
+    }
+    diamond(0, 0, 32, metal);
+    poly([-44, 0, 0, -12, 44, 0, 0, 12], metal);
+    diamond(0, 0, 11, '#075965');
+  } else if (hero === 'paladin') {
     for (let i = 0; i < 12; i++) {
       layer(1, () => {
         c.rotate((i * tau) / 12);
@@ -783,7 +879,8 @@ export async function render(frame) {
   else {
     const i = Math.min(2, Math.floor((t - 4) / 6)),
       u = t - (4 + i * 6);
-    [first, second, third][i](u);
+    if (hero === 'mage') constellation(u, i);
+    else [first, second, third][i](u);
     vignette(0.54);
     if (t >= 20.12) finale(t - 20.63);
     embers(t, story.color, 101, hero === 'witchhunter' ? -2.41 : 0.96, 0.9);

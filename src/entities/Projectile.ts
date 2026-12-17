@@ -36,9 +36,16 @@ export class Projectile {
   public piercing: boolean;
   public undeadBonus: number;
   public inflictsPoison = false;
+  public weaponBurnDamage = 0;
   public reflected = false;
   public ownerPlayer?: import('./Player').Player;
   public hitSet = new Set<object>();
+
+  public get inflictsBurn(): boolean {
+    // Venom uses the same projectile shape as a magma web.
+    return !this.inflictsPoison && (this.weaponBurnDamage > 0 || this.kind === 'magma_web' || this.kind === 'magma_orb' ||
+      this.kind === 'lava_wave' || this.kind === 'boss_shockwave');
+  }
 
   constructor(
     scene: Phaser.Scene,
@@ -136,10 +143,17 @@ export class HolyFirePool {
   public active = true;
   private readonly art: ProjectileZone;
 
-  constructor(scene: Phaser.Scene, x: number, groundY: number) {
+  constructor(scene: Phaser.Scene, x: number, groundY: number, public readonly owner?: import('./Player').Player) {
     this.x = x;
     this.groundY = groundY;
     this.art = new ProjectileZone(scene, x, groundY, false);
+  }
+
+  public touchesGround(actor: { x: number; groundY: number; z: number }): boolean {
+    if (!this.active || actor.z > 2) return false;
+    const dx = (actor.x - this.x) / this.radiusX;
+    const dy = (actor.groundY - this.groundY) / this.radiusY;
+    return dx * dx + dy * dy <= 1;
   }
 
   public update(dtSec: number, onTick: (x: number, groundY: number, rx: number, ry: number) => void): void {

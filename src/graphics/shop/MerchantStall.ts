@@ -1,5 +1,6 @@
 import { getAssetManifest, resolvePublicAssetUrl } from '../../assets/AssetManifest';
 import { CLASS_MAP } from '../../data/classes';
+import { MAGE_SPELLS } from '../../data/mageSpells';
 import {
   MERCHANTS,
   MERCHANT_STAGES,
@@ -104,7 +105,9 @@ export class MerchantStall {
           <div class="vitality"><i><b></b></i><span></span></div>
         </div>
         <div class="gear"><div>무기 <strong></strong></div><div>비급 <span></span></div></div>
-        <div class="pack">${Object.entries(provisions)
+        <div class="pack">${cls === 'mage' ? MAGE_SPELLS.map(spell =>
+          `<span class="incantation" title="${spell.nameKo}" style="color:#${spell.tint.toString(16)}">${spell.shortKo}</span>`
+        ).join('') : Object.entries(provisions)
           .map(
             ([id, name]) =>
               `<span title="${name}" aria-label="${name}">${ware('relics', supplyFrame[id as keyof typeof provisions])}<b data-slot="${id}"></b></span>`
@@ -115,8 +118,8 @@ export class MerchantStall {
       <div class="market">
         ${booth(stage, browsing)}
         <section class="ledger" aria-label="판매 물품">
-          <nav><button data-tab="combat"><kbd>1 / Q</kbd><strong>특산품 · 비급 · 무기</strong></button>
-          <button data-tab="supply"><kbd>2 / E</kbd><strong>보급품 · 체력 강화</strong></button></nav>
+          <nav><button data-tab="combat"><kbd>1 / Q</kbd><strong>${cls === 'mage' ? '부적' : '특산품'} · 비급 · 무기</strong></button>
+          <button data-tab="supply"><kbd>2 / E</kbd><strong>${cls === 'mage' ? '식사' : '보급품'} · 체력 강화</strong></button></nav>
           <div class="stock"></div>
           <div class="actions"><div class="balance"></div>
             <button class="depart seal"><span>${destinationTitle(destination, coop)}</span><b>›</b></button>${ready}

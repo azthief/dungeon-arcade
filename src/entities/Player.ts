@@ -1,4 +1,6 @@
+import { AWAKENING_CHANCE, awakenings, type LastStand } from '../systems/Awakening';
 import { charmBonuses, type CharmId } from '../data/charms';
+import { MAGE_SPELLS, type MageSpell } from '../data/mageSpells';
 import { FinishWindow } from '../systems/ArcadeCombat';
 import Phaser from 'phaser';
 import { ClassDefinition, SkillId, WeaponId } from '../types/game';
@@ -37,6 +39,7 @@ export interface PlayerHitboxEvent {
 }
 
 export interface PlayerCallbacks {
+  onFate?: (player: Player, awakened: boolean) => void;
   onThrow: (player: Player, dir: 1 | -1) => boolean;
   onMeleeHitbox: (evt: PlayerHitboxEvent) => void;
   onFireSilverBolt: (
@@ -58,7 +61,7 @@ export interface PlayerCallbacks {
   onMercenaryWhirlwindTick?: (player: Player) => void;
   onWitchHunterAirStep?: (player: Player) => void;
   onClericJumpLand?: (player: Player) => void;
-  onPoisonTick?: (player: Player, damage: number, died: boolean) => void;
+  onStatusDamage?: (player: Player, damage: number, status: 'burn' | 'poison') => void;
   onStatusChanged?: (player: Player, status: 'sleep' | 'wake_timeout' | 'wake_hit' | 'wake_ally' | 'poison') => void;
   onSlideDust: (x: number, groundY: number, dir: 1 | -1) => void;
   onBackhopBurst: (x: number, groundY: number, z: number, facing: 1 | -1) => void;
@@ -98,6 +101,7 @@ export class Player extends Fighter {
   public readonly eclipse = new EclipseGauge();
   public readonly finishWindow = new FinishWindow();
   public daggerCooldownMs = 0;
+  public readonly spellCooldownsMs: number[];
   public charms: CharmId[] = [];
   public bonuses = charmBonuses([]);
 
@@ -147,7 +151,7 @@ export class Player extends Fighter {
   private statusFxGfx: Phaser.GameObjects.Graphics;
   private sleepZzzTexts: Phaser.GameObjects.Text[] = [];
 
-  // Status Effects: Sleep (Beholder eye-beam: 10s, wakes on hit or ally touch) & Poison (Arachne: 5s, green tint + DoT)
+  // Sleep and poison only affect heroes. Burn is shared by all fighters.
   public sleepTimerMs = 0;
   public poisonTimerMs = 0;
   private poisonTickTimerMs = 0;
@@ -198,6 +202,7 @@ export class Player extends Fighter {
   ) {
     super(scene, `hero_${classDef.id}`, x, groundY, classDef.stats.hp, 1.05);
     this.classDef = classDef;
+    this.spellCooldownsMs = classDef.id === 'mage' ? MAGE_SPELLS.map(() => 0) : [];
     this.gravity = classDef.stats.gravity;
     this.motionTrailTint = classDef.accentColor;
     this.useCustomKnockdownPhysics = true;
@@ -257,7 +262,7 @@ export class Player extends Fighter {
     return true;
   }
 
-  public wakeFromSleep(reason: 'timeout' | 'hit' | 'ally'): void {
+  public wakeFromSleep(reason: 'timeout' | 'hit' | 'ally' | 'cleanse'): void {
     if (this.sleepTimerMs <= 0) return;
     this.sleepTimerMs = 0;
     this.sleepZzzTexts.forEach((t) => t.setVisible(false));
@@ -267,6 +272,7 @@ export class Player extends Fighter {
     if (this.alive && this.knockdownPhase === 'none') {
       this.playAnim('idle', false);
     }
+    if (reason === 'cleanse') return;
     const key = reason === 'hit' ? 'wake_hit' : reason === 'ally' ? 'wake_ally' : 'wake_timeout';
     this.callbacks.onStatusChanged?.(this, key);
   }
@@ -283,6 +289,30 @@ export class Player extends Fighter {
 
   public isLowProfile(): boolean {
     return this.slideTimer > 0;
+  }
+
+  public cleanseStatus(): boolean {
+    if (!this.isBurning() && !this.isPoisoned() && !this.isSleeping() && this.stunTimer <= 0) return false;
+    this.clearBurn();
+    this.poisonTimerMs = 0;
+    this.poisonTickTimerMs = 0;
+    this.stunTimer = 0;
+    this.wakeFromSleep('cleanse');
+    this.statusFxGfx.clear();
+    if (this.hitFlashTimer <= 0) this.sprite.clearTint();
+    return true;
+  }
+
+  private takeStatusDamage(amount: number, status: 'poison' | 'burn'): void {
+    const prev = this.hp;
+    this.hp = Math.max(0, prev - amount);
+    this.recordDamageTrailHit(prev);
+    if (this.hp <= 0 && !this.tryAwakening()) {
+      this.cleanseStatus();
+      this.alive = false;
+      this.playAnim('down', false);
+    }
+    this.callbacks.onStatusDamage?.(this, Math.min(amount, prev), status);
   }
 
   public isEvadeInvuln(): boolean {
@@ -416,15 +446,64 @@ export class Player extends Fighter {
     return WEAPON_MAP[this.equippedWeaponId] ?? WEAPON_MAP.iron_default;
   }
 
+  public lastStand: LastStand = 'ready';
+
+  public get awakened(): boolean {
+    return this.lastStand === 'active';
+  }
+
+  public get berserk(): boolean {
+    return this.awakened && this.classDef.id === 'mercenary';
+  }
+
+  private get moveSpeed(): number {
+    const speed = this.classDef.stats.spd;
+    return this.awakened ? speed * awakenings[this.classDef.id].speed : speed;
+  }
+
+  private get parryWindowMs(): number {
+    if (this.classDef.id !== 'paladin') return 175;
+    return this.awakened ? 520 : 260;
+  }
+
+  private tryAwakening(): boolean {
+    if (this.lastStand !== 'ready') {
+      this.lastStand = 'spent';
+      return false;
+    }
+    if (Math.random() >= AWAKENING_CHANCE) {
+      this.lastStand = 'spent';
+      this.callbacks.onFate?.(this, false);
+      return false;
+    }
+
+    this.lastStand = 'active';
+    this.hp = 1;
+    this.cleanseStatus();
+    this.clearKnockdownState();
+    this.attackTimer = this.whirlwindTimer = this.magicCastTimer = this.throwingMs = this.megaCrashTimer = 0;
+    this.dashDir = this.comboStep = this.slideTimer = this.backhopTimer = 0;
+    this.isBackhopping = this.paladinDiveArmed = this.clericJumpSlamArmed = false;
+    this.guarding = this.comboQueued = false;
+    this.finishWindow.reset();
+    this.vx = this.vy = 0;
+    this.specialCooldownTimer = 0;
+    this.spellCooldownsMs.fill(0);
+    // Allow a reaction after the portrait, even inside a multi-hit attack.
+    this.invulnTimer = 900;
+    this.playAnim('idle', false);
+    this.callbacks.onFate?.(this, true);
+    return true;
+  }
+
   public getEffectiveAtk(): number {
     const raw = (this.classDef.stats.atk + this.getEquippedWeapon().atkBonus) * this.eclipse.attackMultiplier;
-    if (this.classDef.id === 'paladin' && this.holyEmpowerTimer > 0) {
-      return Math.round(raw * 1.25);
-    }
-    if (this.classDef.id === 'mercenary') {
-      return Math.round(raw * (1 + this.getBloodRageBonusRatio()));
-    }
-    return Math.round(raw);
+    const passive = this.isHolyEmpowered() ? 1.25 : 1 + this.getBloodRageBonusRatio();
+    return this.scaleAwakenedAttack(Math.round(raw * passive));
+  }
+
+  public scaleAwakenedAttack(baseDamage: number): number {
+    return this.awakened ? Math.round(baseDamage * awakenings[this.classDef.id].attack) : baseDamage;
   }
 
   public getSpecialReadyRatio(): number {
@@ -437,6 +516,7 @@ export class Player extends Fighter {
   }
 
   public heal(amount: number): number {
+    if (!this.alive || this.awakened) return 0;
     const before = this.hp;
     this.hp = Math.min(this.maxHp, this.hp + Math.round(amount));
     return this.hp - before;
@@ -482,9 +562,39 @@ export class Player extends Fighter {
     return true;
   }
 
-  public startMagicPose(durationMs = 620): void {
+  public restoreSpellCooldowns(saved?: readonly number[]): void {
+    for (let i = 0; i < this.spellCooldownsMs.length; i++) {
+      const remaining = saved?.[i] ?? 0;
+      this.spellCooldownsMs[i] = Number.isFinite(remaining)
+        ? Phaser.Math.Clamp(remaining, 0, MAGE_SPELLS[i].cooldownMs)
+        : 0;
+    }
+  }
+
+  public get spellTimersForHud(): readonly number[] {
+    return this.awakened ? this.spellCooldownsMs.map(ms => ms / 2) : this.spellCooldownsMs;
+  }
+
+  public rechargeSpells(ms: number): void {
+    const advance = this.awakened ? ms * 2 : ms;
+    for (let i = 0; i < this.spellCooldownsMs.length; i++) {
+      this.spellCooldownsMs[i] = Math.max(0, this.spellCooldownsMs[i] - advance);
+    }
+  }
+
+  public beginSpell(spell: MageSpell): boolean {
+    if (this.classDef.id !== 'mage' || !this.alive || this.isSleeping() || this.isKnockedDown() ||
+      this.z > 2 || this.knockdownTimer > 0 || this.hurtTimer > 0 || this.magicCastTimer > 0 ||
+      this.megaCrashTimer > 0 || this.spellCooldownsMs[spell.slot - 1] > 0) return false;
+    this.spellCooldownsMs[spell.slot - 1] = spell.cooldownMs;
+    // Ordinary spell casts leave the caster vulnerable. Only the ward grants protection.
+    this.startMagicPose(spell.id === 'meteor' ? 470 : 270, 0);
+    return true;
+  }
+
+  public startMagicPose(durationMs = 620, protectionMs = durationMs + 250): void {
     this.magicCastTimer = durationMs;
-    this.invulnTimer = Math.max(this.invulnTimer, durationMs + 250);
+    this.invulnTimer = Math.max(this.invulnTimer, protectionMs);
     this.attackTimer = 0;
     this.whirlwindTimer = 0;
     this.dashDir = 0;
@@ -533,7 +643,7 @@ export class Player extends Fighter {
     if (this.guarding && incomingFromFront) {
       const guardElapsed = now - this.guardStartTime;
       // Just Guard / Parry window (260ms for Paladin, 175ms for others)
-      const parryWindow = this.classDef.id === 'paladin' ? 260 : 175;
+      const parryWindow = this.parryWindowMs;
       if (guardElapsed <= parryWindow) {
         soundEngine.playGuard(true);
         this.invulnTimer = 380;
@@ -553,6 +663,7 @@ export class Player extends Fighter {
       this.vx = dir * (this.classDef.id === 'paladin' ? 55 : 90);
       this.invulnTimer = 280;
       if (this.hp <= 0) {
+        if (this.tryAwakening()) return 'guarded';
         this.alive = false;
         this.startKnockdown(dir, Math.max(180, knockbackX), Math.max(230, launchZ));
       } else if (this.classDef.id === 'paladin') {
@@ -572,6 +683,7 @@ export class Player extends Fighter {
       this.triggerHitFlash(90);
       soundEngine.playGuard(false);
       if (this.hp <= 0) {
+        if (this.tryAwakening()) return 'armor';
         this.alive = false;
         this.startKnockdown(dir, Math.max(190, knockbackX), Math.max(240, launchZ));
       }
@@ -609,6 +721,7 @@ export class Player extends Fighter {
     this.recentHitWindowTimer = Player.RECENT_HIT_WINDOW_MS;
 
     const fatal = this.hp <= 0;
+    if (fatal && this.tryAwakening()) return 'hit';
     const heavyDamage = finalDmg >= 18 || finalDmg >= Math.ceil(this.maxHp * 0.15);
     const heavyImpact = launchZ >= 120 || knockbackX >= 220;
     const rapidComboAccum =
@@ -645,6 +758,7 @@ export class Player extends Fighter {
     this.passiveAuraTime += dtSec;
     this.eclipse.tick(dtMs);
     this.daggerCooldownMs = Math.max(0, this.daggerCooldownMs - dtMs);
+    this.rechargeSpells(dtMs);
     this.throwCooldown = Math.max(0, this.throwCooldown - dtMs);
     this.finishWindow.tick(dtMs);
 
@@ -652,7 +766,8 @@ export class Player extends Fighter {
       this.holyEmpowerTimer = Math.max(0, this.holyEmpowerTimer - dtMs);
     }
     if (this.specialCooldownTimer > 0) {
-      this.specialCooldownTimer = Math.max(0, this.specialCooldownTimer - dtMs);
+      const rate = this.awakened ? awakenings[this.classDef.id].specialRate : 1;
+      this.specialCooldownTimer = Math.max(0, this.specialCooldownTimer - dtMs * rate);
     }
     if (this.stunStrikeCooldownTimer > 0) {
       this.stunStrikeCooldownTimer = Math.max(0, this.stunStrikeCooldownTimer - dtMs);
@@ -715,24 +830,16 @@ export class Player extends Fighter {
       this.renderStatusEffects();
     };
 
+    const fireDamage = this.advanceBurn(dtMs);
+    if (fireDamage > 0) this.takeStatusDamage(fireDamage, 'burn');
+
     // Update Poison DoT status (5s toxic green tint + periodic damage ticks)
     if (this.poisonTimerMs > 0 && this.alive) {
       this.poisonTimerMs = Math.max(0, this.poisonTimerMs - dtMs);
       this.poisonTickTimerMs -= dtMs;
       if (this.poisonTickTimerMs <= 0) {
         this.poisonTickTimerMs = 800;
-        const dotDmg = 6;
-        const prev = this.hp;
-        this.hp = Math.max(0, this.hp - dotDmg);
-        this.recordDamageTrailHit(prev);
-        const died = this.hp <= 0;
-        if (died) {
-          this.alive = false;
-          this.poisonTimerMs = 0;
-          this.sleepTimerMs = 0;
-          this.playAnim('down', false);
-        }
-        this.callbacks.onPoisonTick?.(this, dotDmg, died);
+        this.takeStatusDamage(6, 'poison');
       }
       if (this.poisonTimerMs <= 0 && this.sleepTimerMs <= 0 && this.hitFlashTimer <= 0) {
         this.sprite.clearTint();
@@ -1179,9 +1286,10 @@ export class Player extends Fighter {
       return;
     }
 
+    const noJump = this.awakened && this.classDef.id === 'mage';
     // Priority 3A: Double-tap Jump -> Backhop (within 225ms of initial jump, once per jump)
     if (
-      input.jumpPressed &&
+      !noJump && input.jumpPressed &&
       !this.backhopUsedThisAir &&
       input.nowMs - this.lastJumpPressTime <= Player.BACKHOP_DOUBLE_TAP_MS &&
       (this.z > 0 || this.vz > 0)
@@ -1205,7 +1313,8 @@ export class Player extends Fighter {
     }
 
     // Guarding (only on ground)
-    if ((input.guardHeld || input.guardPressed || input.throwPressed) && this.z === 0) {
+    const noGuard = this.awakened && this.classDef.id === 'witchhunter';
+    if (!noGuard && (input.guardHeld || input.guardPressed || input.throwPressed) && this.z === 0) {
       this.dashDir = 0;
       if (!this.guarding) {
         this.guarding = true;
@@ -1224,7 +1333,8 @@ export class Player extends Fighter {
     // Only the starting press is buffered. The latest horizontal input keeps
     // the run alive, even between guest packets, and wins over a stale press.
     if (this.dashDir !== input.moveX || this.z > 0) this.dashDir = 0;
-    if (this.dashDir === 0 && input.dashTriggerDir !== 0 && input.dashTriggerDir === input.moveX && this.z === 0) {
+    const noDash = this.awakened && this.classDef.id === 'cleric';
+    if (!noDash && this.dashDir === 0 && input.dashTriggerDir !== 0 && input.dashTriggerDir === input.moveX && this.z === 0) {
       this.dashDir = input.dashTriggerDir;
       this.facing = input.dashTriggerDir;
       this.playAnim('run', false);
@@ -1234,7 +1344,7 @@ export class Player extends Fighter {
     }
 
     // Normal Jump trigger (uses per-class jumpVelocity & gravity)
-    if (input.jumpPressed && this.z === 0) {
+    if (!noJump && input.jumpPressed && this.z === 0) {
       this.vz = this.classDef.stats.jumpVelocity;
       this.dashDir = 0;
       this.lastJumpPressTime = input.nowMs;
@@ -1261,13 +1371,13 @@ export class Player extends Fighter {
 
     // Movement (Dash or Walk)
     if (this.dashDir !== 0) {
-      const dashSpd = this.classDef.stats.spd * 2.15;
+      const dashSpd = this.moveSpeed * 2.15;
       this.vx = this.dashDir * dashSpd;
-      this.vy = input.moveY * this.classDef.stats.spd * 0.45;
+      this.vy = input.moveY * this.moveSpeed * 0.45;
       this.playAnim('run');
       this.motionAction = 'dash';
     } else {
-      const spd = this.classDef.stats.spd;
+      const spd = this.moveSpeed;
       this.vx = input.moveX * spd;
       this.vy = input.moveY * spd * 0.68;
       if (input.moveX !== 0) {
@@ -1299,7 +1409,7 @@ export class Player extends Fighter {
     // Defensive Shield / Holy Guard Barrier Aura right in front of the player when guarding
     if (this.guarding) {
       const guardElapsed = this.scene.time.now - this.guardStartTime;
-      const parryWindow = this.classDef.id === 'paladin' ? 260 : 175;
+      const parryWindow = this.parryWindowMs;
       const isParryHot = guardElapsed <= parryWindow;
       const shieldColor = isParryHot
         ? 0xfff08a

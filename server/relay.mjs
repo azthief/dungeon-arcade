@@ -120,7 +120,7 @@ function sanitizeName(name, slot) {
   return cleaned || `P${slot + 1}`;
 }
 
-const VALID_CLASSES = new Set(['paladin', 'mercenary', 'witchhunter', 'cleric']);
+const VALID_CLASSES = new Set(['paladin', 'mercenary', 'witchhunter', 'cleric', 'mage']);
 const VALID_STAGES = new Set(['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4', 'stage5']);
 
 function sanitizeClass(classId) {

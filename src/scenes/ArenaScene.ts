@@ -106,8 +106,7 @@ export class ArenaScene extends BaseStageScene {
       this.showGoBanner(false);
       this.lastSecond = -1;
       this.player.eclipse.earn('parry');
-      const heal = Math.min(15, this.player.maxHp - this.player.hp);
-      this.player.hp += heal;
+      const heal = this.player.heal(15);
       if (heal > 0)
         this.spawnFloatingText(this.player.x, this.player.groundY - 92, '+' + heal + ' HP', '#92ffae', '16px');
     }

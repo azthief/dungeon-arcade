@@ -3,6 +3,8 @@ import { ClassId, RingItemId, RingSlotState, WeaponId } from '../types/game';
 import { getWeaponDisplayName, WEAPON_MAP } from '../data/weapons';
 import { soundEngine } from '../audio/SoundEngine';
 import { getIconRenderScale } from '../assets/AssetManifest';
+import { MAGE_SPELLS, spellTime } from '../data/mageSpells';
+import { spellImage } from '../graphics/fx/SpellArt';
 
 export class RingMenuUI {
   private scene: Phaser.Scene;
@@ -12,6 +14,7 @@ export class RingMenuUI {
     bg: Phaser.GameObjects.Arc;
     icon: Phaser.GameObjects.Image;
     iconBaseScale: number;
+    iconBaseScaleY: number;
     countText: Phaser.GameObjects.Text;
   }> = [];
   private labelBg: Phaser.GameObjects.Rectangle;
@@ -26,6 +29,8 @@ export class RingMenuUI {
   private openedBy: 'tab' | 'q' | 'e' | null = null;
   private openGuardFrames = 0;
   private daggerTenths = 0;
+  private spellCooldowns: readonly number[] = [];
+  private spellTenths: number[] = [];
   private animAngle = 0;
   private targetAngle = 0;
   private expandProgress = 0;
@@ -45,23 +50,23 @@ export class RingMenuUI {
     this.container.add(this.ringGfx);
 
     this.labelBg = scene.add
-      .rectangle(0, 99, 332, 62, 0x120814, 0.95)
+      .rectangle(0, 118, 332, 62, 0x120814, 0.95)
       .setStrokeStyle(1.5, 0xd4a454);
     this.titleText = scene.add
-      .text(0, 80, '', {
+      .text(0, 99, '', {
         fontSize: '12.5px',
         fontStyle: 'bold',
         color: '#ffe39e',
       })
       .setOrigin(0.5);
     this.descText = scene.add
-      .text(0, 98, '', {
+      .text(0, 117, '', {
         fontSize: '10.5px',
         color: '#dfd0c4',
       })
       .setOrigin(0.5);
     this.hintText = scene.add
-      .text(0, 117, '[←/→] 회전 · [TAB/Q/ESC] 닫기 · [Z/ENTER] 사용/장착', {
+      .text(0, 136, '', {
         fontSize: '10px',
         fontStyle: 'bold',
         color: '#9ce6ff',
@@ -97,7 +102,22 @@ export class RingMenuUI {
       };
     });
 
-    this.slots = [...this.itemSlots, ...this.weaponSlots];
+    const spells: RingSlotState[] = classId === 'mage' ? MAGE_SPELLS.map(spell => ({
+      id: spell.id,
+      kind: 'spell',
+      spellSlot: spell.slot,
+      nameKo: spell.nameKo,
+      nameEn: spell.nameEn,
+      shortDescKo: spell.shortDescKo,
+      count: 1,
+      maxCount: 1,
+      iconKey: spell.icon,
+      tint: spell.tint,
+    })) : [];
+    this.hintText.setText(classId === 'mage'
+      ? '[←/→] 회전 · [Tab/Q/E] 닫기 · [J/Enter] 시전/장착'
+      : '[←/→] 회전 · [Tab/Q/E] 닫기 · [J/Enter] 사용/장착');
+    this.slots = [...spells, ...this.itemSlots, ...this.weaponSlots];
     const keptIdx = prevSelectedId ? this.slots.findIndex((s) => s.id === prevSelectedId) : 0;
     this.selectedIndex = keptIdx >= 0 ? keptIdx : 0;
     this.rebuildSlotNodes();
@@ -119,8 +139,15 @@ export class RingMenuUI {
       const bg = this.scene.add
         .circle(0, 0, 21, isWeapon ? 0x1e1329 : 0x1a0e1d, 0.93)
         .setStrokeStyle(2, isWeapon ? slot.tint : 0x7e5468);
-      const resolvedIcon = getIconRenderScale(this.scene, slot.iconKey, 29, 0.95);
-      const icon = this.scene.add.image(0, -2, resolvedIcon.key).setScale(resolvedIcon.scale);
+      let icon: Phaser.GameObjects.Image;
+      if (slot.spellSlot) {
+        const spell = MAGE_SPELLS[slot.spellSlot - 1];
+        icon = spellImage(this.scene, spell.icon, 0, -2, 34, 34);
+        if (spell.id === 'frost') icon.setTint(spell.tint);
+      } else {
+        const resolvedIcon = getIconRenderScale(this.scene, slot.iconKey, 29, 0.95);
+        icon = this.scene.add.image(0, -2, resolvedIcon.key).setScale(resolvedIcon.scale);
+      }
       const countText = this.scene.add
         .text(13, 12, '', {
           fontSize: '11px',
@@ -131,7 +158,7 @@ export class RingMenuUI {
         })
         .setOrigin(0.5);
       this.container.add([bg, icon, countText]);
-      this.slotNodes.push({ bg, icon, iconBaseScale: resolvedIcon.scale, countText });
+      this.slotNodes.push({ bg, icon, iconBaseScale: icon.scaleX, iconBaseScaleY: icon.scaleY, countText });
     });
 
     // Keep label box on top of slot nodes
@@ -224,6 +251,7 @@ export class RingMenuUI {
   }
 
   public setItemCounts(saved: Array<{ id: RingItemId; count: number }>): void {
+    if (!this.itemSlots.length) return;
     for (const s of saved) {
       const slot = this.itemSlots.find((it) => it.id === s.id);
       if (slot) {
@@ -237,7 +265,11 @@ export class RingMenuUI {
     this.slots.forEach((slot, i) => {
       const node = this.slotNodes[i];
       if (!node) return;
-      if (slot.kind === 'weapon') {
+      if (slot.spellSlot) {
+        const ms = this.spellCooldowns[slot.spellSlot - 1] ?? 0;
+        node.countText.setText(ms > 0 ? String(Math.ceil(ms / 1000)) : '◆').setColor(ms > 0 ? '#f7c1b7' : '#ffe8a8');
+        node.icon.setAlpha(ms > 0 ? 0.35 : 1);
+      } else if (slot.kind === 'weapon') {
         const wDef = slot.weaponId ? WEAPON_MAP[slot.weaponId] : WEAPON_MAP.iron_default;
         node.countText.setText(slot.equipped ? 'E' : wDef.atkBonus > 0 ? `+${wDef.atkBonus}` : 'W');
         node.countText.setColor(slot.equipped ? '#7effa8' : wDef.rarityHex);
@@ -250,7 +282,13 @@ export class RingMenuUI {
     });
     const cur = this.slots[this.selectedIndex];
     if (cur) {
-      if (cur.kind === 'weapon') {
+      if (cur.spellSlot) {
+        const ms = this.spellCooldowns[cur.spellSlot - 1] ?? 0;
+        const spell = MAGE_SPELLS[cur.spellSlot - 1];
+        const status = ms > 0 ? '남은 시간 ' + spellTime(ms) : '재사용 ' + spellTime(spell.cooldownMs);
+        this.titleText.setText(`[${cur.spellSlot}] ${cur.nameKo} · ${status}`).setColor(ms > 0 ? '#ffc78c' : '#ffe39e');
+        this.descText.setText(cur.shortDescKo);
+      } else if (cur.kind === 'weapon') {
         this.titleText
           .setText(`[무기] ${cur.nameKo}${cur.equipped ? ' (장착 중)' : ''}`)
           .setColor(cur.rarityHex ?? '#ffe39e');
@@ -267,10 +305,12 @@ export class RingMenuUI {
     }
   }
 
-  public update(anchorX: number, anchorY: number, realDeltaSec: number, daggerCooldownMs = 0): void {
+  public update(anchorX: number, anchorY: number, realDeltaSec: number, daggerCooldownMs = 0, spellCooldowns: readonly number[] = []): void {
     if (!this.open) return;
+    this.spellCooldowns = spellCooldowns;
     const tenths = Math.ceil(daggerCooldownMs / 100);
-    if (tenths !== this.daggerTenths) {
+    if (tenths !== this.daggerTenths || spellCooldowns.some((ms, i) => Math.ceil(ms / 100) !== this.spellTenths[i])) {
+      this.spellTenths = spellCooldowns.map(ms => Math.ceil(ms / 100));
       this.daggerTenths = tenths;
       this.refreshTexts();
     }
@@ -281,7 +321,7 @@ export class RingMenuUI {
 
     const cam = this.scene.cameras.main;
     const clampedX = Phaser.Math.Clamp(anchorX, cam.scrollX + 178, cam.scrollX + cam.width - 178);
-    const clampedY = Phaser.Math.Clamp(anchorY - 56, 110, cam.height - 150);
+    const clampedY = Phaser.Math.Clamp(anchorY - 56, 110, cam.height - 178);
     this.container.setPosition(clampedX, clampedY);
 
     this.expandProgress = Math.min(1, this.expandProgress + realDeltaSec * 7.5);
@@ -311,7 +351,8 @@ export class RingMenuUI {
       const fillColor = isSelected ? 0x3b182a : isWeapon ? 0x20122e : 0x190e1c;
       node.bg.setStrokeStyle(isSelected ? 3 : slot.equipped ? 2.2 : 1.5, borderColor);
       node.bg.setFillStyle(fillColor, 0.95);
-      node.icon.setPosition(sx, sy - 2).setScale(node.iconBaseScale * (isSelected ? 1.18 : 0.9));
+      const size = isSelected ? 1.18 : 0.9;
+      node.icon.setPosition(sx, sy - 2).setScale(node.iconBaseScale * size, node.iconBaseScaleY * size);
       node.countText.setPosition(sx + 14, sy + 13);
     }
   }

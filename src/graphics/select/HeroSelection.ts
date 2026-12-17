@@ -1,5 +1,7 @@
 import { getAssetManifest, resolvePublicAssetUrl } from '../../assets/AssetManifest';
 import { CLASS_LIST } from '../../data/classes';
+import { MAGE_SPELLS } from '../../data/mageSpells';
+import { awakenings, AWAKENING_CHANCE } from '../../systems/Awakening';
 import { STAGE_DEFS } from '../../data/stages';
 import type { ClassId, StageId } from '../../types/game';
 import { getPortraitAssetUrl } from '../PortraitUI';
@@ -25,15 +27,17 @@ const summaries: Record<ClassId, string> = {
   mercenary: '체력이 낮아질수록 강해집니다.',
   witchhunter: '두 번 뛰어올라 은화살을 쏩니다.',
   cleric: '적을 쓰러뜨려 체력을 회복합니다.',
+  mage: '숫자 키 1~5로 주문을 펼칩니다.',
 };
 
 // Coordinate the full-body illustrations, floor shadows and player cursor on a
 // common 960 x 540 stage. Each painting is anchored at the soles of the boots.
 const marks = [
-  { x: 136, h: 288, dx: -9, tip: [51, 25] },
-  { x: 352, h: 293, dx: -11, tip: [17, 7] },
-  { x: 610, h: 289, dx: 4, tip: [79, 11] },
-  { x: 826, h: 281, dx: 12, tip: [74, 14] },
+  { x: 107, h: 282, dx: -5, tip: [51, 25] },
+  { x: 293, h: 283, dx: -7, tip: [17, 7] },
+  { x: 480, h: 275, dx: 3, tip: [79, 11] },
+  { x: 667, h: 276, dx: 4, tip: [74, 14] },
+  { x: 853, h: 282, dx: 3, tip: [81, 12] },
 ];
 
 export type Command = 'play' | 'arena' | 'coop' | 'intro' | 'mute' | 'crt' | 'guide' | 'destinations' | 'close';
@@ -234,18 +238,24 @@ export class HeroSelection {
   private showGuide() {
     const hero = CLASS_LIST[this.index];
     this.find('h2').textContent = hero.heroNameKo + ' · ' + hero.nameKo;
+    const form = awakenings[hero.id];
     const moves = [
       ['무장', hero.weaponKo],
       ['특성', hero.passiveNameKo + '　' + hero.passiveSummaryKo],
       ['공중', hero.jumpTraitKo],
       ['연속기', hero.combatTraitKo],
-      [
-        '기술',
-        'U  ' + hero.specialNameKo + '　 /　 J + K  ' + hero.megaCrashNameKo + '　 /　 마법  ' + hero.magicNameKo,
-      ],
+      ['기술', 'U  ' + hero.specialNameKo + '　 /　 J + K  ' + hero.megaCrashNameKo +
+        (hero.id === 'mage' ? '' : '　 /　 마법  ' + hero.magicNameKo)],
       ['조작', 'J  공격　 K  점프　 L  방어　 Shift  대시　 L + J  던지기'],
       ['일식', 'R  섬광 돌파　　 L + R  일식 해방'],
     ];
+    if (hero.id === 'mage') {
+      moves.push(['주문', MAGE_SPELLS.map((s) => s.slot + '  ' + s.nameKo).join('　 /　 ')]);
+    }
+    moves.push(
+      ['각성', `스테이지 첫 치명상 때 ${Math.round(AWAKENING_CHANCE * 100)}% 확률로 HP 1로 버팁니다. 다음 피해에 쓰러집니다.`],
+      [form.name, form.boon + '　 /　 ' + form.burden]
+    );
     this.find('.codex').innerHTML =
       moves.map(([label, value]) => `<p><b>${label}</b><span>${value}</span></p>`).join('') +
       '<small>◀　▶　다른 영웅 보기　　　H / Esc　닫기</small>';

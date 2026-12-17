@@ -19,6 +19,7 @@ const theme = {
   mercenary: { seal: 'inferno', light: 0xff2a0b, tip: 0xffae3d },
   witchhunter: { seal: 'storm', light: 0x207bff, tip: 0x9effff },
   cleric: { seal: 'lily', light: 0xaf4fff, tip: 0xffdbff },
+  mage: { seal: 'storm', light: 0x14b5ec, tip: 0xffde8b },
 } as const;
 
 const add = Phaser.BlendModes.ADD;
@@ -125,6 +126,43 @@ function scatter(
   });
 }
 
+// The upper ring and the lower point share an axis, like the great astrolabe
+// on Leonis's staff. Both ends appear on impact, then the beam contracts.
+function astralPillar(scene: Phaser.Scene, x: number, y: number, width: number, color: number, ms: number) {
+  const top = y - Math.min(265, width * 3.18);
+  const height = y - top;
+  const shaft = spellImage(scene, 'light', x, (top + y) / 2, width, height * 1.8)
+    .setDepth(y - 1).setTint(color).setBlendMode(add);
+  const core = spellImage(scene, 'star', x, (top + y) / 2, 1, 1)
+    .setDepth(y + 18).setTint(0xaffffe).setBlendMode(add);
+  const crown = spellImage(scene, 'storm', x, top, width, width)
+    .setDepth(y + 19).setBlendMode(add);
+  const star = spellImage(scene, 'star', x, top, width, width)
+    .setTint(0xffd66b).setDepth(y + 20).setBlendMode(add);
+  const arcs = scene.add.graphics().setPosition(x, top).setDepth(y + 21).setBlendMode(add);
+  animateSpell(scene, ms, [shaft, core, crown, star, arcs], (p) => {
+    const fade = (1 - p) ** 1.35;
+    const span = width * (0.5 + out(Math.min(1, 4 * p)));
+    const breadth = (1 - p) * width;
+    shaft.setAlpha(fade).setDisplaySize(2.2 * breadth, height * 1.8);
+    core.setAlpha(fade).setDisplaySize(0.97 * breadth, 2.5 * height);
+    crown.setDisplaySize(span, span).setRotation(p * 1.7).setAlpha(fade * 0.79);
+    star.setDisplaySize(span * 1.3, span * 1.3).setAlpha(fade).setRotation(-p);
+    arcs.clear();
+    for (const side of [-1, 1]) {
+      arcs.lineStyle(1.6, color, fade).beginPath().moveTo(0, 0);
+      for (let i = 1; i <= 40; i++) {
+        const u = i / 40;
+        const radius = Math.sin(Math.PI * u) * breadth * 0.33;
+        arcs.lineTo(side * Math.sin((u + p) * Math.PI * 4) * radius, height * u);
+      }
+      arcs.strokePath();
+    }
+  });
+  flare(scene, x, y - 8, color, width * 2, ms * 0.8, y + 24);
+  scatter(scene, x, y, width, height * 0.67, 0xffe388, ms, 13, y + 25);
+}
+
 export function pillar(
   scene: Phaser.Scene,
   x: number,
@@ -136,6 +174,7 @@ export function pillar(
   style?: TelegraphStrikeStyle,
   vent?: number
 ) {
+  if (outer === 0x38d4fa || outer === 0x47cafa) return astralPillar(scene, x, y, width, outer, ms);
   const cleric = outer === 0xd89eff;
   const art = style ? strikes[style].art : outer === 0xe63529 ? 'magma' : 'judgement';
   const rising = art === 'blood' || art === 'magma';
@@ -201,7 +240,28 @@ export function showCast(scene: Phaser.Scene, event: Cast) {
     .setTint(light);
   const layers: Phaser.GameObjects.GameObject[] = [glow, disk];
   // A bright outline behind the caster leaves silhouettes and damage text clear.
-  const crest = special ? null : spellImage(scene, classId, x, sy, 1, 1).setDepth(y + 2);
+  const crest = special || classId === 'mage' ? null : spellImage(scene, classId, x, sy, 1, 1).setDepth(y + 2);
+  if (classId === 'mage') {
+    const orbits = [-1, 1].map((side) =>
+      spellImage(scene, 'wave', x, sy, 1, 1).setDepth(y - 1).setRotation(side * 0.61)
+        .setTint(side > 0 ? light : tip).setBlendMode(add)
+    );
+    const stars = Array.from({ length: 5 }, () =>
+      spellImage(scene, 'star', x, sy, 1, 1).setTint(tip).setBlendMode(add)
+    );
+    animateSpell(scene, duration, [...orbits, ...stars], (p) => {
+      const alpha = Math.sin(p * Math.PI);
+      const radius = (special ? 80 : 133) * out(p * 2.6);
+      orbits.forEach((arc) => arc.setDisplaySize(radius * 2.3, radius * 0.84).setAlpha(alpha * 0.8));
+      stars.forEach((star, i) => {
+        const a = Math.PI * (i * 0.4 + p * 1.37);
+        const size = 33 + 11 * Math.sin(a);
+        star.setPosition(x + radius * Math.cos(a), sy + radius * 0.58 * Math.sin(a))
+          .setDepth(y + (Math.sin(a) > 0 ? 2 : -2)).setAlpha(alpha)
+          .setDisplaySize(size, size).setRotation(a);
+      });
+    });
+  }
   if (crest) layers.push(crest);
   const width = scroll ? 352 : 314;
   const size = special ? 137 : scroll ? 225 : 186;

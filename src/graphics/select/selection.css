@@ -187,10 +187,10 @@
 }
 #hero-select .champion {
   position: absolute;
-  width: 21.4em;
+  width: 18.6em;
   height: 33.3em;
   top: 7.4em;
-  margin-left: -10.7em;
+  margin-left: -9.3em;
   z-index: 1;
 }
 #hero-select .champion[aria-pressed='true'] {
@@ -266,7 +266,7 @@
 #hero-select .summon {
   left: 50%;
   bottom: 4.05em;
-  width: 19.6em;
+  width: 17.8em;
   height: 3.2em;
   transform: translateX(-50%);
   background: radial-gradient(ellipse closest-side, #0f0415f7 20%, #0b0413b8 56%, transparent);
@@ -703,11 +703,11 @@
   white-space: normal;
   word-break: keep-all;
   line-height: 1.56;
-  padding: 0.75em 0;
+  padding: 0.49em 0;
   font-size: 1.4em;
 }
 #hero-select .codex p b {
-  width: 5em;
+  width: 7.4em;
   flex-shrink: 0;
   color: var(--accent);
 }

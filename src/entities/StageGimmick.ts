@@ -30,7 +30,8 @@ export interface StageGimmickCallbacks {
     launchZ: number,
     color: number,
     undeadMult?: number,
-    stunMs?: number
+    stunMs?: number,
+    inflictsBurn?: boolean
   ) => void;
   onHitPlayer: (player: Player, damage: number, sourceX: number, knockX: number, launchZ: number) => void;
   onSpawnReinforcement: (type: RegularEnemyType, x: number, groundY: number) => void;
@@ -187,7 +188,7 @@ export class StageGimmickObject {
       soundEngine.playHolyWater();
       cb.onRingBurst(this.x, this.groundY - 32, 180, 0x5cf2ff, 420);
       cb.onFloatingText(this.x, this.groundY - 95, '성화 점화! 어둠 약화!', '#7ef4ff', '16px');
-      cb.onHitEnemiesInRadius(this.x, this.groundY, 210, 110, 22, 160, 140, 0x5cf2ff, 1.5, 1100);
+      cb.onHitEnemiesInRadius(this.x, this.groundY, 210, 110, 22, 160, 140, 0x5cf2ff, 1.5, 1100, true);
       cb.onAddScore(250);
       this.labelTxt.setText('성화 점화됨').setColor('#7ef4ff');
       return true;
@@ -225,7 +226,7 @@ export class StageGimmickObject {
       cb.onCameraShake(300, 0.013);
       cb.onRingBurst(this.x + 110, this.groundY, 155, 0xffae42, 460);
       cb.onFloatingText(this.x + 110, this.groundY - 95, '샹들리에 낙하 강타!', '#ffd266', '17px');
-      cb.onHitEnemiesInRadius(this.x + 110, this.groundY, 165, 95, 68, 220, 240, 0xff9a36, 1.35, 1300);
+      cb.onHitEnemiesInRadius(this.x + 110, this.groundY, 165, 95, 68, 220, 240, 0xff9a36, 1.35, 1300, true);
       cb.onAddScore(300);
       this.labelTxt.setText('재장전 중...').setColor('#b89a8c');
       return true;

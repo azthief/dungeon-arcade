@@ -8,8 +8,12 @@ const {
   module: { STAGE_DEFS },
 } = await runnerImport('./src/data/stages.ts');
 
+const {
+  module: { CLASS_LIST },
+} = await runnerImport('./src/data/classes.ts');
+
 test(
-  'co-op accepts every campaign stage, including a direct final-stage start',
+  'co-op accepts every hero and campaign stage, including a direct final-stage start',
   {
     timeout: 5000,
     skip: typeof WebSocket === 'undefined' && 'Requires the native Node WebSocket client',
@@ -27,15 +31,19 @@ test(
     t.after(() => socket.close());
     await once(socket, 'open');
 
-    async function request(type, startStageId) {
+    async function request(type, startStageId, classId) {
       const reply = once(socket, 'message');
-      socket.send(JSON.stringify({ type, startStageId }));
+      socket.send(JSON.stringify({ type, startStageId, classId }));
       const [event] = await reply;
       return JSON.parse(event.data);
     }
 
     const created = await request('create_room', 'stage5');
     assert.equal(created.room.startStageId, 'stage5');
+    for (const { id } of CLASS_LIST) {
+      const changed = await request('update_member', undefined, id);
+      assert.equal(changed.room.members[0].classId, id);
+    }
     for (const id of Object.keys(STAGE_DEFS)) {
       const changed = await request('update_member', id);
       assert.equal(changed.room.startStageId, id);

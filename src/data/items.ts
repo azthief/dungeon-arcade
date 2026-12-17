@@ -3,6 +3,8 @@ import { ClassDefinition, RingSlotState } from '../types/game';
 export const DAGGER_COOLDOWN_MS = 1200;
 
 export function createInitialRingSlots(classDef: ClassDefinition, potionRatio = 0.45): RingSlotState[] {
+  // Spells live in the spellbook and never enter the consumable inventory.
+  if (classDef.id === 'mage') return [];
   return [
     {
       id: 'dagger',
@@ -18,7 +20,7 @@ export function createInitialRingSlots(classDef: ClassDefinition, potionRatio = 
       id: 'holy_water',
       nameKo: '성수병',
       nameEn: 'Holy Water Flask',
-      shortDescKo: '착탄 지점에 푸른 화염 장판 생성',
+      shortDescKo: '성수 위의 아군 정화 · 적 화상',
       count: 3,
       maxCount: 6,
       iconKey: 'icon_holy_water',

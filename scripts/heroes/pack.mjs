@@ -9,11 +9,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
 const [, , id, flag] = process.argv;
 if (
-  !['paladin', 'mercenary', 'witchhunter', 'cleric'].includes(id) ||
+  !['paladin', 'mercenary', 'witchhunter', 'cleric', 'mage'].includes(id) ||
   (flag && flag !== '--preview') ||
   process.argv.length > 4
 ) {
-  throw Error('Usage: node scripts/heroes/pack.mjs paladin|mercenary|witchhunter|cleric [--preview]');
+  throw Error('Usage: node scripts/heroes/pack.mjs paladin|mercenary|witchhunter|cleric|mage [--preview]');
 }
 const previewOnly = flag === '--preview';
 const cache = path.join(root, '.cache/heroine', id);

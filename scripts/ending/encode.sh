@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 scratch=.cache/ending
 target=public/assets/videos/endings
 mkdir -p "$target"
-if [ "$#" = 0 ]; then set -- paladin mercenary witchhunter cleric; fi
+if [ "$#" = 0 ]; then set -- paladin mercenary witchhunter cleric mage; fi
 probe() {
   ffprobe -v error -of default=noprint_wrappers=1:nokey=1 -select_streams "$1" -show_entries "stream=$2" "$movie"
 }
@@ -15,6 +15,7 @@ for id do
     mercenary) title='함께 가는 길' ;;
     witchhunter) title='남은 반쪽' ;;
     cleric) title='안식의 종소리' ;;
+    mage) title='다섯 번째 별' ;;
     *) echo "Unknown hero $id" >&2; exit 1 ;;
   esac
   movie="$scratch/$id.mp4"

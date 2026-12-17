@@ -70,6 +70,22 @@ const HERO_PALETTES: Record<ClassId, CharacterPalette> = {
     slashOuter: '#5cc8ff',
     eyeColor: '#8ae3ff',
   },
+  mage: {
+    outline: '#0a111a',
+    armorDark: '#12202b',
+    armorMid: '#325567',
+    armorLight: '#86b5b9',
+    cloakDark: '#042130',
+    cloakMid: '#0b5054',
+    cloakLight: '#168c8e',
+    skin: '#eec299',
+    accent: '#ffbe55',
+    weaponDark: '#926330',
+    weaponLight: '#ffdc80',
+    slashInner: '#defffe',
+    slashOuter: '#5bddff',
+    eyeColor: '#ffcf74',
+  },
   cleric: {
     outline: '#110814',
     armorDark: '#23182e',
@@ -1351,8 +1367,8 @@ export function generateAllSprites(scene: Phaser.Scene): void {
   const unitFramePx = 56;
   const totalFrames = 18;
 
-  // 1. Generate 4 playable hero spritesheets
-  (['paladin', 'mercenary', 'witchhunter', 'cleric'] as ClassId[]).forEach((classId) => {
+  // 1. Generate fallback spritesheets for playable heroes
+  (['paladin', 'mercenary', 'witchhunter', 'cleric', 'mage'] as ClassId[]).forEach((classId) => {
     const pc = new PixelCanvas(unitFramePx * totalFrames, unitFramePx, scale);
     const pal = HERO_PALETTES[classId];
     for (let f = 0; f < totalFrames; f++) {

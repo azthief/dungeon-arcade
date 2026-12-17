@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
-import { CHARMS } from '../data/charms';
+import { CHARMS, charmDescription } from '../data/charms';
 import { DAGGER_COOLDOWN_MS } from '../data/items';
+import { MAGE_SPELLS } from '../data/mageSpells';
 import { getClassSkill } from '../data/skills';
 import type { Player } from '../entities/Player';
 import { drawHudPlate, UI_FONT } from '../systems/BattleHud';
@@ -68,10 +69,17 @@ export function battleGuide(
   row(left, -14, 'L + J', '가까운 적을 방향키 쪽으로 던지기');
   row(left, 12, 'U  /  V  /  ↓→ J', cls.specialNameKo + '   ·   직업 특수기');
   row(left, 38, 'J + K', cls.megaCrashNameKo + '   ·   피격 중 탈출   HP −' + player.getMegaCrashHpCost());
-  category(left, 73, '장비와 탐색');
-  row(left, 105, '1 / 2 / 3 / 4', `단검 (${DAGGER_COOLDOWN_MS / 1000}초)  /  성수  /  물약  /  마법 두루마리`);
-  row(left, 131, '5', '주무기 교체');
-  row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   ← → 선택   J 사용   Esc 닫기');
+  const mage = cls.id === 'mage';
+  category(left, 73, mage ? '주문과 탐색' : '장비와 탐색');
+  if (mage) {
+    row(left, 105, '1 / 2 / 3', MAGE_SPELLS.slice(0, 3).map((s) => s.nameKo).join('  /  '));
+    row(left, 131, '4 / 5', MAGE_SPELLS.slice(3).map((s) => s.nameKo).join('  /  '));
+    row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   ← → 주문 / 무기 선택   J 사용');
+  } else {
+    row(left, 105, '1 / 2 / 3 / 4', `단검 (${DAGGER_COOLDOWN_MS / 1000}초)  /  성수 (정화)  /  물약  /  두루마리`);
+    row(left, 131, '5', '주무기 교체');
+    row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   ← → 선택   J 사용   Esc 닫기');
+  }
   if (arena) line(left, 183, '세 무리를 돌파하고 수문장을 쓰러뜨리세요.');
   else row(left, 183, '갈림길  ↑ ↓', '입구에서 길게 누르기   ·   비밀 문 ↑ 또는 E');
 
@@ -89,7 +97,7 @@ export function battleGuide(
     38,
     arena
       ? '한 무리마다 HP 15와 일식 1칸 회복   ·   남은 초당 100점'
-      : '방어에 성공하면 무피격 보상을 유지할 수 있습니다.'
+      : '성수 위에 서면 화상 등 해로운 상태가 사라집니다.'
   );
   category(right, 73, cls.nameKo + '   ◆   ' + cls.passiveNameKo);
   line(right, 104, cls.passiveSummaryKo, cls.accentHex);
@@ -118,7 +126,7 @@ export function battleGuide(
         .setInteractive({ useHandCursor: true });
       layout.add(icon);
       icon.on('pointerover', () => {
-        note.setText(charm.nameKo + '   ·   ' + charm.descKo);
+        note.setText(charm.nameKo + '   ·   ' + charmDescription(id, cls.id));
         note.setScale(Math.min(1, 394 / note.width)).setVisible(true);
       });
       icon.on('pointerout', () => note.setVisible(false));

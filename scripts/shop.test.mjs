@@ -125,6 +125,26 @@ test('all classes see their own skills and equipment, and unlocks survive subseq
   }
 });
 
+test('a mage carries spells between shops and cannot spend gold on consumables', () => {
+  const mage = CLASS_LIST.find(hero => hero.id === 'mage');
+  assert.deepEqual(createInitialRingSlots(mage), []);
+  const cooldowns = [1250, 1500, 0, 0, 3200];
+  const state = hero({ classId: 'mage', spellCooldownsMs: cooldowns });
+  for (const stage of MERCHANT_STAGES) {
+    const { combat, supply } = shopCatalog(stage, 'mage');
+    assert.ok([...combat, ...supply].every(offer => offer.kind !== 'goods'));
+    assert.deepEqual(supply.map(offer => offer.kind), ['meal', 'boost']);
+    const item = shopCatalog(stage, 'paladin').supply.find(offer => offer.kind === 'goods');
+    assert.equal(purchaseOffer(state, item).ok, false);
+    const charm = combat.find(offer => offer.kind === 'charm');
+    if (stage === 'stage2a') assert.match(charm.descKo, /주문/);
+    const purchased = purchaseOffer(state, charm);
+    assert.equal(purchased.ok, true);
+    assert.deepEqual(purchased.state.spellCooldownsMs, cooldowns);
+    assert.deepEqual(purchased.state.ringSlots, []);
+  }
+});
+
 test('charms stack once each, leaving previous party snapshots unchanged', () => {
   const initial = hero({ gold: 5000 });
   let state = initial;

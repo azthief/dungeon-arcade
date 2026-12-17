@@ -421,6 +421,9 @@ export class Fighter {
   public trailDelayTimer = 0;
   public alive = true;
   public isUndead = false;
+  private burnRemainingMs = 0;
+  private burnElapsedMs = 0;
+  private burnDamage = 0;
 
   public hitFlashTimer = 0;
   protected hitFlashTotalMs = 95;
@@ -500,6 +503,35 @@ export class Fighter {
 
   public getFlipX(): boolean {
     return this.facing !== this.defaultFacing;
+  }
+
+  public isBurning(): boolean {
+    return this.alive && this.burnRemainingMs > 0;
+  }
+
+  public applyBurn(damagePerTick = 3): void {
+    if (!this.alive || damagePerTick <= 0) return;
+    // Repeated flame contact refreshes duration without postponing the next tick.
+    this.burnRemainingMs = 3000;
+    this.burnDamage = Math.max(this.burnDamage, damagePerTick);
+  }
+
+  public clearBurn(): void {
+    this.burnRemainingMs = 0;
+    this.burnElapsedMs = 0;
+    this.burnDamage = 0;
+  }
+
+  public advanceBurn(dtMs: number): number {
+    if (!this.isBurning()) return 0;
+    const elapsed = Math.min(dtMs, this.burnRemainingMs);
+    this.burnRemainingMs -= elapsed;
+    this.burnElapsedMs += elapsed;
+    const ticks = Math.floor((this.burnElapsedMs + 1e-6) / 750);
+    const damage = ticks * this.burnDamage;
+    this.burnElapsedMs -= ticks * 750;
+    if (this.burnRemainingMs <= 1e-6) this.clearBurn();
+    return damage;
   }
 
   public getBaseScale(): number {

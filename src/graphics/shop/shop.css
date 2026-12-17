@@ -188,6 +188,11 @@
   align-items: center;
   gap: 0.22em;
 }
+#waystation .pack .incantation {
+  font-weight: bold;
+  font-size: 1.25em;
+  text-shadow: 0 0 1em currentColor;
+}
 #waystation .pack i {
   width: 2.9em;
   height: 2.9em;

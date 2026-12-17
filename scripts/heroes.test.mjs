@@ -4,10 +4,10 @@ import { readFile, stat } from 'node:fs/promises';
 
 const root = new URL('../', import.meta.url);
 const read = (name) => readFile(new URL(name, root));
-const heroes = ['paladin', 'mercenary', 'witchhunter', 'cleric'];
+const heroes = ['paladin', 'mercenary', 'witchhunter', 'cleric', 'mage'];
 const { sprites } = JSON.parse(await read('public/assets/manifest.json'));
 
-test('The selection scene ships the citadel and four transparent hero images', async () => {
+test('The selection scene ships the citadel and five transparent hero images', async () => {
   for (const id of ['bastion', ...heroes]) {
     const image = await read(`public/assets/procession/${id}.webp`);
     assert.equal(image.toString('ascii', 8, 12), 'WEBP', id);

@@ -327,6 +327,21 @@ export class Enemy extends Fighter {
     return false;
   }
 
+  // Fire already on a monster ignores facing and never interrupts its attacks.
+  public takeBurnDamage(amount: number): void {
+    if (!this.alive || amount <= 0) return;
+    if (this.hp <= amount) {
+      this.forceVanquish();
+      this.stunGfx.clear();
+      this.telegraphGfx.clear();
+      this.playAnim('down', false);
+      return;
+    }
+    const prevHp = this.hp;
+    this.hp -= amount;
+    this.recordDamageTrailHit(prevHp);
+  }
+
   public forceVanquish(): void {
     if (!this.alive) return;
     const prevHp = this.hp;

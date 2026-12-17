@@ -71,13 +71,27 @@ test('a reflected bolt keeps its flight path, reverses its art and releases all 
 test('poison changes both web layers together, then destruction clears the shadow and trail', () => {
   const { scene, live } = fixture();
   const web = new Projectile(scene, 'magma_web', false, 280, 408, 30, -260, 0, 14);
+  assert.equal(web.inflictsBurn, true);
   const count = () => [...live].filter((s) => s.key === 'fx_missile_venom_web').length;
   assert.equal(count(), 0);
   web.inflictsPoison = true;
+  assert.equal(web.inflictsBurn, false);
   web.update(1 / 60);
   assert.equal(count(), 2);
   web.destroy();
   assert.equal(live.size, 0);
+});
+
+test('holy water cleanses only grounded heroes touching the visible ellipse until expiry', () => {
+  const { scene } = fixture();
+  const pool = new HolyFirePool(scene, 210, 412);
+  const hero = { x: 210, groundY: 412, z: 0 };
+  assert.equal(pool.touchesGround(hero), true);
+  assert.equal(pool.touchesGround({ ...hero, z: 40 }), false);
+  assert.equal(pool.touchesGround({ ...hero, x: 278 }), true);
+  assert.equal(pool.touchesGround({ ...hero, x: 278, groundY: 440 }), false);
+  pool.update(3.5, () => assert.fail('expired pool dealt damage'));
+  assert.equal(pool.touchesGround(hero), false);
 });
 
 test('holy fire and sanctuary retain their footprints, tick intervals and 3.5-second expiry', () => {

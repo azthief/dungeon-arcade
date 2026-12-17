@@ -220,7 +220,7 @@ h2::after {
 }
 .library {
   display: grid;
-  grid-template-rows: auto repeat(4, 1fr);
+  grid-template-rows: auto repeat(5, 1fr);
   gap: clamp(8px, 0.97vw, 14px);
 }
 .library button {

@@ -46,4 +46,15 @@ export const stories = {
       ],
     ],
   },
+  mage: {
+    name: '레오니스',
+    en: 'LEONIS',
+    title: '다섯 번째 별',
+    color: '#89f6ea',
+    lines: [
+      ['“선생님, 여긴 비워 둘게요.”', '“Master, let’s leave this spot blank.”'],
+      ['제자가 남겨 둔 자리에 별이 하나 떠올랐다.', 'A star rose in the space his pupil had left.'],
+      ['“자, 이제 네가 길을 알려 다오.”', '“It’s your turn to show me the way.”'],
+    ],
+  },
 };
