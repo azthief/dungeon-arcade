@@ -1,6 +1,23 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+// The game and gallery both read frame dimensions from the manifest. Only
+// downsample the complete 2× grids with a 1:1 target and normalized pivots.
+// Illustrated bosses use a separate fixed grid (BossFrames), so they don't
+// enter this path. Keep logical height, pivot ratios and frame indices intact.
+async function fitCombatGrid(image, entry) {
+  if (!entry?.enabled || entry.mode !== 'spritesheet' || (entry.scale ?? 1) !== 1) return false;
+  const { frameWidth, frameHeight, targetHeight } = entry;
+  if (!(targetHeight > 0 && frameWidth > 0) || frameHeight !== 2 * targetHeight || frameWidth % 2) return false;
+  const { width, height } = await image.metadata();
+  if (width % frameWidth || height % frameHeight) return false;
+
+  image.resize(width / 2, height / 2);
+  entry.frameWidth = frameWidth / 2;
+  entry.frameHeight = targetHeight;
+  return true;
+}
+
 // Vite copies public/ before writeBundle runs. Only touch this build's copy,
 // including when preview builds specify a different --outDir.
 export function optimizeAssets(release = '') {
@@ -12,6 +29,7 @@ export function optimizeAssets(release = '') {
       const manifestPath = join(dir, 'assets', 'manifest.json');
       const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
       const webp = { quality: 84, alphaQuality: 100, smartSubsample: true };
+      const fighterWebp = { ...webp, quality: 89 };
       let bytesBefore = 0;
       let bytesAfter = 0;
 
@@ -22,7 +40,9 @@ export function optimizeAssets(release = '') {
           const original = await readFile(join(dir, entry.path));
           const image = sharp(original);
           const target = entry.path.replace(/\.[^.]+$/, '.webp');
-          const { size } = await image.clone().webp(webp).toFile(join(dir, target));
+          const encoded = image.clone();
+          const combat = group === 'sprites' && await fitCombatGrid(encoded, entry);
+          const { size } = await encoded.webp(combat ? fighterWebp : webp).toFile(join(dir, target));
           bytesBefore += original.length;
           bytesAfter += size;
           entry.path = target;
@@ -35,7 +55,7 @@ export function optimizeAssets(release = '') {
       }
 
       // These WebPs are also referenced directly by the game and art galleries.
-      // Keep their URLs and all sprite grid dimensions intact. SpellArt reads
+      // Keep their URLs and any fixed sprite grids intact. SpellArt reads
       // actual texture dimensions to support both sizes of the effects sheets.
       for (const group of ['procession', 'spells', 'monsters', 'fixtures']) {
         const folder = join(dir, 'assets', group);
@@ -44,7 +64,10 @@ export function optimizeAssets(release = '') {
           const path = join(folder, name);
           const original = await readFile(path);
           const image = sharp(original);
-          const options = { ...webp };
+          const sprite = group === 'monsters' &&
+            Object.values(manifest.sprites).find(entry => entry.path === 'assets/monsters/' + name);
+          const combat = sprite && await fitCombatGrid(image, sprite);
+          const options = combat ? fighterWebp : { ...webp };
           if (group === 'procession') {
             if (name === 'bastion.webp') {
               image.resize({ width: 1440, withoutEnlargement: true });
@@ -54,12 +77,15 @@ export function optimizeAssets(release = '') {
             }
           } else if (group === 'spells') {
             const { width } = await image.metadata();
-            image.resize({ width: Math.round(width * 0.64) });
+            image.resize({ width: Math.round(width / 2) });
+            options.alphaQuality = 80;
           }
           const optimized = await image.webp(options).toBuffer();
-          if (optimized.length < original.length) await writeFile(path, optimized);
+          // A resized atlas must be written whenever its grid was updated.
+          const useOptimized = combat || optimized.length < original.length;
+          if (useOptimized) await writeFile(path, optimized);
           bytesBefore += original.length;
-          bytesAfter += Math.min(original.length, optimized.length);
+          bytesAfter += useOptimized ? optimized.length : original.length;
         }
       }
       // Keep the standalone manifest for previews. The game can read its copy

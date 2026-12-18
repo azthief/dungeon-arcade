@@ -609,7 +609,7 @@ export function resolvePickupVisual(
  */
 export function queueManifestPhaserLoads(
   scene: Phaser.Scene, manifest: AssetManifestData, heroes: ReadonlySet<ClassId>, stageId: StageId,
-  enemies: ReadonlySet<string>
+  enemies: ReadonlySet<string>, laterEncounters = false
 ): void {
   // 1. Portraits (backward-compatible: defaults to assets/portraits/<id>.png unless explicitly enabled: false)
   for (const cls of CLASS_LIST) {
@@ -631,13 +631,13 @@ export function queueManifestPhaserLoads(
       if (!entry?.enabled || !entry.path?.trim()) continue;
       const key = getExternalBackgroundKey(slotId as BackgroundSlotId);
       const finale = stageId === 'stage5' && (slotId === 'ending_dawn' || slotId === 'stillcut_ashvael_demon');
-      if (scene.textures.exists(key) || (slotId !== stageId && !finale)) continue;
+      if (scene.textures.exists(key) || (laterEncounters ? !finale : slotId !== stageId)) continue;
       scene.load.image(key, resolvePublicAssetUrl(entry.path));
     }
   }
 
   // 3. Icons
-  if (manifest.icons) {
+  if (manifest.icons && !laterEncounters) {
     for (const [slotId, entry] of Object.entries(manifest.icons)) {
       if (!entry?.enabled || !entry.path?.trim()) continue;
       const key = getExternalIconKey(slotId as IconSlotId);
@@ -651,7 +651,7 @@ export function queueManifestPhaserLoads(
     for (const [entityKey, entry] of Object.entries(manifest.sprites)) {
       if (!entry?.enabled || !entry.path?.trim()) continue;
       const extKey = getExternalSpriteKey(entityKey);
-      if (scene.textures.exists(extKey)) continue;
+      if (scene.textures.exists(extKey) || (laterEncounters && !entityKey.startsWith('enemy_'))) continue;
       if (entityKey.startsWith('hero_') && !heroes.has(entityKey.slice(5) as ClassId)) continue;
       if (entityKey.startsWith('enemy_') && !enemies.has(entityKey.slice(6))) continue;
       const url = resolvePublicAssetUrl(entry.path);

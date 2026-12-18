@@ -1,8 +1,8 @@
-import { loadStageAssets, registerStageAssets, stageLoadingScreen } from '../assets/StageAssets';
+import { loadStageAssets, registerStageAssets, stageLoadingScreen, streamLaterEncounters } from '../assets/StageAssets';
 import { FateCutIn } from '../graphics/FateCutIn';
 import { awakenings, type FateEvent } from '../systems/Awakening';
 import { PassageArt } from '../graphics/PassageArt';
-import { preloadRoutes, RouteScenery } from '../graphics/RouteScenery';
+import { RouteScenery } from '../graphics/RouteScenery';
 import { crossesWave, GateHold, junctions, placeExits, routeOptions, routeWave, type Exit, type Passage, type RouteState } from '../systems/StageRoute';
 import { MAX_ECLIPSE } from '../systems/EclipseGauge';
 import { bladeLight, type Cast, electricBurst, pillar, shockwave, showCast, spinFire } from '../graphics/fx/SpellEffects';
@@ -312,17 +312,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
   private partyWaitLabel?: Phaser.GameObjects.Text;
 
   public preload(): void {
-    const { id, bossType } = this.stageDef;
     this.joinedAsGuest = coopManager.isGuest();
     const heroes = new Set([this.classId]);
     for (const member of coopManager.getMembers()) heroes.add(member.classId);
     loadStageAssets(this, this.stageDef, heroes);
-    preloadBossArt(this, MID_BOSS_BY_STAGE[id].archetype);
-    if (!this.isSecretRoomScene && this.scene.key !== 'ArenaScene') {
-      preloadRoutes(this, id);
-      const forms = { malakor: null, ossian: 'ossian', carmilla: 'arachne', ignis: 'ignis', vesper: 'vesper', ashvael: 'archdemon' } as const;
-      const form = forms[bossType];
-      if (form) preloadBossArt(this, form);
+    if (this.isSecretRoomScene || this.scene.key === 'ArenaScene') {
+      preloadBossArt(this, MID_BOSS_BY_STAGE[this.stageDef.id].archetype);
     }
     stageLoadingScreen(this, this.stageDef);
   }
@@ -598,6 +593,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.heroAuras = new HeroAuras(this);
     this.buildHud();
     this.onStageIntro();
+    if (!this.isSecretRoomScene && this.scene.key !== 'ArenaScene') {
+      streamLaterEncounters(this, def);
+    }
   }
 
   protected createPlayerOverheadTag(slot: number, isMe: boolean, accentHex: string): Phaser.GameObjects.Text {

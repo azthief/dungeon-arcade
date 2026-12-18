@@ -1,23 +1,12 @@
 import Phaser from 'phaser';
 import { getAssetManifest, finalizeManifestTextures, queueManifestPhaserLoads, resolvePublicAssetUrl } from './AssetManifest';
+import { preloadRoutes } from '../graphics/RouteScenery';
+import { preloadBossArt } from '../graphics/boss/BossArtwork';
+import { stageEnemies, laterEnemies } from './StageEnemies';
 import { registerSpellArt, loadSpellArt } from '../graphics/fx/SpellArt';
 import { registerFixtureArt, loadFixtureArt } from '../graphics/FixtureArt';
 import type { StageDefinition } from '../data/stages';
 import type { ClassId } from '../types/game';
-
-export function stageEnemies(stage: StageDefinition) {
-  const kinds = new Set<string>([stage.bossType, 'shadow_thief']);
-  for (const wave of stage.waves) for (const spawn of wave.spawns) kinds.add(spawn.type);
-  for (const door of stage.secretDoors) for (const enemy of door.enemies) kinds.add(enemy.type);
-  if (stage.gimmicks.some(g => g.type === 'blood_altar')) {
-    kinds.add('blood_bat');
-    kinds.add('cultist');
-  }
-  if (stage.bossType === 'ossian') ['ghoul', 'wraith', 'blood_bat'].forEach(k => kinds.add(k));
-  if (stage.bossType === 'carmilla') kinds.add('blood_bat');
-  if (stage.bossType === 'ashvael') kinds.add('wraith');
-  return kinds;
-}
 
 // The texture manager is shared by every scene. Only queue missing textures,
 // including when resuming the campaign after a secret room or a new run.
@@ -25,6 +14,23 @@ export function loadStageAssets(scene: Phaser.Scene, stage: StageDefinition, her
   queueManifestPhaserLoads(scene, getAssetManifest(), heroes, stage.id, stageEnemies(stage));
   loadSpellArt(scene);
   loadFixtureArt(scene);
+}
+
+// Begin the next downloads once the player has control. They are not needed
+// until after at least one wave. Arena and secret rooms have no passages.
+export function streamLaterEncounters(scene: Phaser.Scene, stage: StageDefinition) {
+  const manifest = getAssetManifest();
+  preloadRoutes(scene, stage.id);
+  queueManifestPhaserLoads(scene, manifest, new Set(), stage.id, laterEnemies(stage), true);
+  const forms = {
+    malakor: null, ossian: 'ossian', carmilla: 'arachne',
+    ignis: 'ignis', vesper: 'vesper', ashvael: 'archdemon',
+  } as const;
+  const form = forms[stage.bossType];
+  if (form) preloadBossArt(scene, form);
+  if (!scene.load.list.size) return;
+  scene.load.once('complete', () => finalizeManifestTextures(scene, manifest));
+  scene.load.start();
 }
 
 export function registerStageAssets(scene: Phaser.Scene) {

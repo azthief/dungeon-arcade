@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import sharp from 'sharp';
 import { optimizeAssets } from './optimize-assets.mjs';
 
-test('production embeds the WebP manifest safely and preserves sprite alpha and frame dimensions', async (t) => {
+test('production embeds WebP metadata, preserves combat poses and keeps fixed boss grids intact', async (t) => {
   await mkdir('.cache', { recursive: true });
   const dir = await mkdtemp('.cache/test-assets-');
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -14,19 +14,25 @@ test('production embeds the WebP manifest safely and preserves sprite alpha and 
   const fixture = {
     description: 'text </script> $&',
     portraits: { mage: manifest.portraits.mage },
-    sprites: { hero_mage: manifest.sprites.hero_mage },
+    sprites: {
+      hero_mage: manifest.sprites.hero_mage,
+      enemy_skeleton: manifest.sprites.enemy_skeleton,
+      enemy_malakor: manifest.sprites.enemy_malakor,
+    },
     backgrounds: { stage1: manifest.backgrounds.stage1 },
     icons: {},
   };
   for (const name of ['portraits', 'sprites', 'backgrounds', 'spells', 'monsters', 'procession', 'fixtures']) {
     await mkdir(out('assets/' + name), { recursive: true });
   }
-  for (const entry of [fixture.portraits.mage, fixture.sprites.hero_mage, fixture.backgrounds.stage1]) {
+  for (const entry of [fixture.portraits.mage, ...Object.values(fixture.sprites), fixture.backgrounds.stage1]) {
     await copyFile(join('public', entry.path), out(entry.path));
   }
   await writeFile(out('assets/manifest.json'), JSON.stringify(fixture));
   await writeFile(out('index.html'), '<html><head></head><body></body></html>');
-  await copyFile('public/assets/procession/mage.webp', out('assets/procession/mage.webp'));
+  for (const image of ['procession/mage.webp', 'monsters/ignis.webp', 'spells/crests.webp']) {
+    await copyFile('public/assets/' + image, out('assets/' + image));
+  }
   await optimizeAssets('0123456789ab').writeBundle({ dir });
   const html = await readFile(out('index.html'), 'utf8');
   assert.ok(html.includes('<link rel="preload" as="image" href="./assets/procession/mage.webp?v=0123456789ab">'));
@@ -41,11 +47,25 @@ test('production embeds the WebP manifest safely and preserves sprite alpha and 
   const thumb = await sharp(out(packed.backgrounds.stage1.thumbnail)).metadata();
   assert.deepEqual([thumb.width, thumb.height], [192, 112]);
 
-  const original = await readFile(out(fixture.sprites.hero_mage.path));
-  const atlas = await readFile(out(packed.sprites.hero_mage.path));
-  assert.ok(atlas.length < original.length / 2);
-  const meta = await sharp(atlas).metadata();
-  assert.deepEqual([meta.width, meta.height], [8 * fixture.sprites.hero_mage.frameWidth, 4 * fixture.sprites.hero_mage.frameHeight]);
-  const alpha = (bytes) => sharp(bytes).extractChannel('alpha').raw().toBuffer();
-  assert.ok((await alpha(atlas)).equals(await alpha(original)));
+  for (const [key, source] of Object.entries(fixture.sprites)) {
+    const entry = packed.sprites[key];
+    const original = await readFile(join('public', source.path));
+    const atlas = await readFile(out(entry.path));
+    assert.ok(atlas.length < original.length / 2, key);
+    assert.deepEqual(entry, {
+      ...source, path: source.path.replace(/\.png$/, '.webp'),
+      frameWidth: source.frameWidth / 2, frameHeight: source.targetHeight,
+    });
+    const full = await sharp(original).metadata();
+    const meta = await sharp(atlas).metadata();
+    assert.equal(meta.width / entry.frameWidth, full.width / source.frameWidth);
+    assert.equal(meta.height / entry.frameHeight, full.height / source.frameHeight);
+    const expected = await sharp(original).resize(meta.width, meta.height).extractChannel('alpha').raw().toBuffer();
+    const actual = await sharp(atlas).extractChannel('alpha').raw().toBuffer();
+    assert.ok(actual.equals(expected), key + ' lost transparency');
+  }
+  const fixed = await sharp(out('assets/monsters/ignis.webp')).metadata();
+  assert.deepEqual([fixed.width, fixed.height], [1280, 1600]);
+  const crest = await sharp(out('assets/spells/crests.webp')).metadata();
+  assert.deepEqual([crest.width, crest.height, crest.hasAlpha], [768, 512, true]);
 });
