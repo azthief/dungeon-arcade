@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile, stat } from 'node:fs/promises';
+import { open, readFile, stat } from 'node:fs/promises';
 import test from 'node:test';
 import { runnerImport } from 'vite';
 import { stories } from './ending/stories.js';
@@ -11,15 +11,39 @@ const {
   module: { heroLines },
 } = await runnerImport('./src/data/heroLines.ts');
 
-test('the opening stays under 3 MiB and has a progressive MP4 index before its media', async () => {
+test('the opening is full HD with a fast-start index and at most two seconds between keyframes', async () => {
   const { videos } = JSON.parse(await readFile('public/assets/manifest.json', 'utf8'));
-  const movie = await readFile('public/' + videos.opening.path);
-  assert.ok(movie.length <= 3 * 1024 * 1024, 'opening bytes: ' + movie.length);
-  const index = movie.indexOf('moov');
-  const media = movie.indexOf('mdat');
-  assert.ok(index > 0 && media > index && media < 65536, 'place playback metadata before the media frames');
-  const metadata = movie.subarray(index, media);
-  assert.ok(metadata.includes('avc1') && metadata.includes('mp4a'), 'H.264 with AAC');
+  const file = await open('public/' + videos.opening.path);
+  const prefix = Buffer.alloc(65536);
+  let size;
+  try {
+    await file.read(prefix);
+    size = (await file.stat()).size;
+  } finally {
+    await file.close();
+  }
+  const index = prefix.indexOf('moov');
+  const media = prefix.indexOf('mdat');
+  assert.ok(index > 0 && media > index, 'place playback metadata before the media frames');
+  assert.ok(media - 4 + prefix.readUInt32BE(media - 4) <= size, 'truncated MP4');
+  const metadata = prefix.subarray(index, media);
+  const avc = metadata.indexOf('avc1');
+  assert.ok(avc > 0 && metadata.includes('mp4a'), 'H.264 with AAC');
+  // MP4 VisualSampleEntry stores the width and height 28 bytes after its type.
+  assert.equal(metadata.readUInt16BE(avc + 28), 1920);
+  assert.equal(metadata.readUInt16BE(avc + 30), 1080);
+
+  // The sync sample table uses 1-based frame numbers. Include the final GOP.
+  const sync = metadata.indexOf('stss');
+  assert.ok(sync > 0, 'missing keyframe table');
+  const count = metadata.readUInt32BE(sync + 8);
+  assert.ok(count > 0 && count <= 32 * 24);
+  const keyframes = Array.from({ length: count }, (_, i) => metadata.readUInt32BE(sync + 12 + i * 4));
+  assert.equal(keyframes[0], 1);
+  keyframes.push(32 * 24 + 1);
+  for (let i = 1; i < keyframes.length; i++) {
+    assert.ok(keyframes[i] > keyframes[i - 1] && keyframes[i] - keyframes[i - 1] <= 48, 'GOP ' + i);
+  }
 });
 
 test('each playable hero has their own published ending matching the film credits', async () => {
