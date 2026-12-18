@@ -8,7 +8,7 @@
 
 - 게임 부팅 시(`BootScene` 및 오프닝 로더) `public/assets/manifest.json`을 자동으로 읽어 **`"enabled": true`** 이고 유효한 `path`가 지정된 에셋만 프리로드합니다.
 - `"enabled": false`인 슬롯은 네트워크 요청을 보내지 않아 불필요한 404 로그가 발생하지 않습니다.
-- `"enabled": true`로 지정했더라도 파일이 없거나 손상되었거나 브라우저가 재생할 수 없는 경우, **오류 없이 자동으로 기존 내장(프로시저럴) 그래픽·신스 사운드·Three.js 3D 오프닝으로 폴백**됩니다.
+- 파일이 없거나 손상된 경우 이미지와 음향에는 내장 그래픽과 합성음을 사용합니다. 영상의 재생과 오류 처리는 4-6, 4-7을 참조하세요.
 
 ---
 
@@ -321,7 +321,7 @@ public/assets/
 | 해상도 / 비율 | **1280×720** 또는 **1920×1080** (**16:9**) |
 | 포맷 / 코덱 | **MP4 (H.264 + AAC)** 기본 제공. 필요하면 `fallbackPath`에 별도 WebM 파일을 지정할 수 있습니다. |
 | 지원 조작 | 스킵: `Enter` / `Space` / `Esc` / `Z` / `J` / 화면 클릭 / 게임패드 버튼 · 음소거 토글: `M` 또는 왼쪽 아래 소리 버튼 |
-| 폴백 | `"enabled": false`이거나 파일 로드·재생 실패 시, 또는 탭이 보이는 동안 6.5초 이상 재생이 멈춘 경우 자동으로 **Three.js 3D 오프닝**이 재생됩니다. |
+| 폴백 | Render에서는 배포한 커밋의 공개 GitHub 영상 파일을 먼저 사용하고 실패하면 게임 서버로 전환합니다. 자동 재생 전 3.2초간 진행이 없으면 영웅 선택 화면을 엽니다. 영상을 비활성화하면 `O`로 3D 오프닝을 볼 수 있습니다. |
 
 ```json
 "videos": {
@@ -337,14 +337,15 @@ public/assets/
 
 ### 4-7. 직업별 엔딩 영상 (`videos.endings`)
 
-직업 ID별로 오프닝과 같은 형식의 설정을 사용합니다. 5스테이지를 클리어한 시점에 본인의 영상 한 편만 불러옵니다. 영상이 비활성 상태이거나 재생에 실패하면 후일담과 전투 기록으로 넘어갑니다. 영상을 끝까지 보거나 건너뛴 후 `O`를 누르면 다시 볼 수 있습니다.
+직업 ID별로 오프닝과 같은 형식의 설정을 사용합니다. 최종 보스전 중 본인의 영상 한 편만 미리 준비합니다. 재생 오류가 발생하면 다시 시도할 수 있습니다. 영상을 끝까지 보거나 건너뛴 후 `O`를 누르면 다시 볼 수 있습니다. 영웅 선택 화면에서는 `E`로 선택한 영웅의 엔딩을 재생합니다.
 
 ```json
 "endings": {
   "paladin": { "enabled": true, "path": "assets/videos/endings/paladin.mp4", "volume": 0.85 },
   "mercenary": { "enabled": true, "path": "assets/videos/endings/mercenary.mp4", "volume": 0.85 },
   "witchhunter": { "enabled": true, "path": "assets/videos/endings/witchhunter.mp4", "volume": 0.85 },
-  "cleric": { "enabled": true, "path": "assets/videos/endings/cleric.mp4", "volume": 0.85 }
+  "cleric": { "enabled": true, "path": "assets/videos/endings/cleric.mp4", "volume": 0.85 },
+  "mage": { "enabled": true, "path": "assets/videos/endings/mage.mp4", "volume": 0.85 }
 }
 ```
 

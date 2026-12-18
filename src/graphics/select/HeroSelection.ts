@@ -40,7 +40,7 @@ const marks = [
   { x: 853, h: 282, dx: 3, tip: [81, 12] },
 ];
 
-export type Command = 'play' | 'arena' | 'coop' | 'intro' | 'mute' | 'crt' | 'guide' | 'destinations' | 'close';
+export type Command = 'play' | 'arena' | 'coop' | 'intro' | 'ending' | 'mute' | 'crt' | 'guide' | 'destinations' | 'close';
 type Actions = {
   chooseHero(index: number): void;
   chooseStage(index: number): void;
@@ -83,6 +83,7 @@ export class HeroSelection {
       <div class="court"></div>
       <div class="selection-tools">
         <button data-cmd="intro"><kbd>O</kbd> 오프닝</button>
+        <button data-cmd="ending" title="선택한 영웅의 엔딩 감상"><kbd>E</kbd> 엔딩</button>
         <button data-cmd="guide"><kbd>H</kbd> 전투 안내</button>
         <span></span>
         <button data-cmd="crt" aria-label="CRT 화면 전환"><kbd>F2</kbd> CRT</button>

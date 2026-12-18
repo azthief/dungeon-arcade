@@ -67,6 +67,7 @@ export class TitleScene extends Phaser.Scene {
     if (this.leaving || e.repeat || e.altKey || e.metaKey || e.ctrlKey || this.inputGuardMs > 0 || isIntroPlaying())
       return;
     if (e.code === 'KeyO') this.command('intro');
+    else if (e.code === 'KeyE') this.command('ending');
     else if (e.code === 'KeyN') this.command('coop');
     else if (e.code === 'KeyT') this.command('arena');
     else if (e.code === 'KeyH') this.command('guide');
@@ -109,8 +110,8 @@ export class TitleScene extends Phaser.Scene {
 
   private command(key: Command): void {
     if (this.leaving || isIntroPlaying()) return;
-    if (key === 'intro') {
-      if (!this.view.activePanel) triggerIntroReplay();
+    if (key === 'intro' || key === 'ending') {
+      if (!this.view.activePanel) triggerIntroReplay(key === 'ending' ? CLASS_LIST[this.selectedIdx].id : undefined);
       return;
     }
     this.unlock();

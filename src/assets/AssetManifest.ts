@@ -110,6 +110,7 @@ export interface AudioManifestSection {
 }
 
 export interface VideoAssetEntry {
+  streamPath?: string;
   enabled: boolean;
   path: string;
   fallbackPath?: string;

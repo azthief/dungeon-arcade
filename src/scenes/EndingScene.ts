@@ -61,6 +61,7 @@ export class EndingScene extends Phaser.Scene {
   private transitioning = false;
   private actionButtons: EndingActionButton[] = [];
   private coopUnsubs: Array<() => void> = [];
+  private guestHint?: Phaser.GameObjects.Text;
 
   constructor() {
     super('EndingScene');
@@ -95,6 +96,7 @@ export class EndingScene extends Phaser.Scene {
     this.selectedAction = 0;
     this.transitioning = false;
     this.actionButtons = [];
+    this.guestHint = undefined;
 
     if (this.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
       this.cameras.main.setPostPipeline(ARCADE_PIPELINE_KEY);
@@ -153,7 +155,7 @@ export class EndingScene extends Phaser.Scene {
       this.coopUnsubs = [];
     });
 
-    this.playFilm();
+    this.playFilm(true);
   }
 
   private onMenuKey(event: KeyboardEvent): void {
@@ -165,9 +167,9 @@ export class EndingScene extends Phaser.Scene {
     else if (event.code === 'Enter') this.actionButtons[this.selectedAction]?.onExecute();
   }
 
-  private playFilm(): void {
+  private playFilm(afterVictory = false): void {
     if (this.film || this.transitioning) return;
-    this.film = createEndingCinematic(this.resultData.classId, () => this.showRecord());
+    this.film = createEndingCinematic(this.resultData.classId, () => this.showRecord(), afterVictory);
     if (!this.film) {
       this.showRecord();
       return;
@@ -220,20 +222,26 @@ export class EndingScene extends Phaser.Scene {
             carryover: payload.partyCarryovers[coopManager.mySlot],
           });
         } else if (payload.kind === 'return_title') {
-          this.transitioning = true;
-          this.dismissFilm();
           coopManager.disconnectToSolo(payload.reason);
-          this.scene.start('TitleScene');
+          this.hostDeparted();
         }
       }),
       coopManager.on('host_left', ({ reason }) => {
         if (!this.scene.isActive() || this.transitioning) return;
-        this.transitioning = true;
-        this.dismissFilm();
         coopManager.disconnectNotice = reason;
-        this.scene.start('TitleScene');
+        this.hostDeparted();
       })
     );
+  }
+
+  private hostDeparted(): void {
+    // A guest has earned the epilogue even if the host returned first.
+    if (this.film) {
+      this.guestHint?.setText('파티가 종료되었습니다. 엔딩을 다시 보거나 타이틀로 돌아갈 수 있습니다.');
+      return;
+    }
+    this.transitioning = true;
+    this.scene.start('TitleScene');
   }
 
   private text(x: number, y: number, value: string, size: number, color: string, bold = true) {
@@ -323,7 +331,7 @@ export class EndingScene extends Phaser.Scene {
     this.refreshButtonVisuals();
 
     if (guest) {
-      this.text(480, 487, '호스트가 새 여정을 시작하면 함께 출발합니다.', 14, '#aeecff').setStroke('#1a0c18', 3);
+      this.guestHint = this.text(480, 487, '호스트가 새 여정을 시작하면 함께 출발합니다.', 14, '#aeecff').setStroke('#1a0c18', 3);
     }
     this.text(480, guest ? 511 : 501, '←  →  선택      Enter / J / Space  결정      M  소리', 13, '#fae6d6')
       .setStroke('#1a0c18', 3);

@@ -5,7 +5,7 @@ const release = process.env.RENDER_GIT_COMMIT?.slice(0, 12) ?? '';
 
 export default defineConfig({
   base: './',
-  plugins: [optimizeAssets(release)],
+  plugins: [optimizeAssets(release, process.env.RENDER_GIT_COMMIT)],
   define: { 'import.meta.env.VITE_ASSET_VERSION': JSON.stringify(release) },
   server: {
     port: 5173,

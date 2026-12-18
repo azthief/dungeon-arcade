@@ -73,7 +73,7 @@ function bootPhaserGame(): void {
   window.setTimeout(focusPhaserCanvas, 60);
 }
 
-registerIntroReplayHandler(() => {
+registerIntroReplayHandler((ending) => {
   if (!phaserGame) return;
   const titleScene = phaserGame.scene.getScene('TitleScene') as TitleScene | null;
 
@@ -99,7 +99,7 @@ registerIntroReplayHandler(() => {
       titleScene.onReturnedFromIntro();
     }
     focusPhaserCanvas();
-  });
+  }, false, ending);
 });
 
 // The title scene and input are ready even if the film never arrives.

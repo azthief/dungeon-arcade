@@ -18,9 +18,20 @@ async function fitCombatGrid(image, entry) {
   return true;
 }
 
-// Vite copies public/ before writeBundle runs. Only touch this build's copy,
-// including when preview builds specify a different --outDir.
-export function optimizeAssets(release = '') {
+// The production game and its MP4s share the Render connection. A separate
+// request to the same public Git revision can start playing during game boot.
+// Preserve the local copy for dev, offline builds and media errors.
+export function addFilmMirrors(manifest, commit) {
+  if (!/^[a-f0-9]{40}$/.test(commit ?? '') || !manifest.videos) return;
+  const { opening, endings } = manifest.videos;
+  for (const movie of [opening, ...Object.values(endings ?? {})]) {
+    if (!movie?.enabled || !/^assets\/videos\/(endings\/)?[a-z_]+\.mp4$/.test(movie.path)) continue;
+    movie.streamPath = 'https://raw.githubusercontent.com/azthief/dungeon-arcade/' + commit + '/public/' + movie.path;
+  }
+}
+
+// Vite copies public/ before writeBundle runs. Only touch this build's copy.
+export function optimizeAssets(release = '', commit) {
   return {
     name: 'optimize-game-images',
     apply: 'build',
@@ -90,6 +101,7 @@ export function optimizeAssets(release = '') {
       }
       // Keep the standalone manifest for previews. The game can read its copy
       // immediately, without a blocking second request before title selection.
+      addFilmMirrors(manifest, commit);
       const json = JSON.stringify(manifest);
       await writeFile(manifestPath, json);
       const indexPath = join(dir, 'index.html');

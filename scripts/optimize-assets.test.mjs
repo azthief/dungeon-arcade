@@ -3,7 +3,25 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { optimizeAssets } from './optimize-assets.mjs';
+import { addFilmMirrors, optimizeAssets } from './optimize-assets.mjs';
+
+test('Render mirrors all six movies at the exact published revision and keeps local sources', async () => {
+  const { videos } = JSON.parse(await readFile('public/assets/manifest.json', 'utf8'));
+  const original = structuredClone(videos);
+  for (const rev of [undefined, '', 'main', 'a'.repeat(12)]) {
+    addFilmMirrors({ videos }, rev);
+    assert.deepEqual(videos, original);
+  }
+  const rev = 'a'.repeat(40);
+  addFilmMirrors({ videos }, rev);
+  const movies = [videos.opening, ...Object.values(videos.endings)];
+  assert.equal(movies.length, 6);
+  for (const movie of movies) {
+    assert.equal(movie.streamPath, 'https://raw.githubusercontent.com/azthief/dungeon-arcade/' + rev + '/public/' + movie.path);
+    delete movie.streamPath;
+  }
+  assert.deepEqual(videos, original);
+});
 
 test('production embeds WebP metadata, preserves combat poses and keeps fixed boss grids intact', async (t) => {
   await mkdir('.cache', { recursive: true });

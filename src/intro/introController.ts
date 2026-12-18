@@ -1,5 +1,6 @@
 import type { ClassId } from '../types/game';
 import { getAssetManifest, resolvePublicAssetUrl, type VideoAssetEntry } from '../assets/AssetManifest';
+import { movieSources, releaseMovie, takeMovie } from './filmSource';
 import { soundEngine } from '../audio/SoundEngine';
 
 export interface CinematicPlayer {
@@ -8,23 +9,23 @@ export interface CinematicPlayer {
 }
 
 let activeIntro: CinematicPlayer | null = null;
-let replayHandler: (() => void) | null = null;
+let replayHandler: ((ending?: ClassId) => void) | null = null;
 let introPending = false;
 
 /**
  * Registers the replay handler wired by main.ts so Phaser scenes (TitleScene)
  * can re-trigger the opening cinematic without circular dependencies.
  */
-export function registerIntroReplayHandler(handler: () => void): void {
+export function registerIntroReplayHandler(handler: (ending?: ClassId) => void): void {
   replayHandler = handler;
 }
 
 /**
- * Triggers a replay of the opening cinematic (external video if enabled, else Three.js 3D) from TitleScene.
+ * Replay either the opening or the selected hero's film without awarding a victory.
  */
-export function triggerIntroReplay(): void {
+export function triggerIntroReplay(ending?: ClassId): void {
   if (isIntroPlaying()) return;
-  replayHandler?.();
+  replayHandler?.(ending);
 }
 
 export function isIntroPlaying(): boolean {
@@ -37,12 +38,13 @@ function isEnabled(config?: VideoAssetEntry): config is VideoAssetEntry {
 
 // BootScene has already loaded the manifest. Keep ending playback local to
 // its scene so a host transition can cancel it without firing completion.
-export function createEndingCinematic(classId: ClassId, onResult: () => void): CinematicPlayer | undefined {
+export function createEndingCinematic(classId: ClassId, onResult: () => void, afterVictory = false): CinematicPlayer | undefined {
   const config = getAssetManifest().videos?.endings?.[classId];
   if (!isEnabled(config)) return undefined;
   return new VideoPlayer({
     mountTarget: document.getElementById('game-shell') ?? document.body,
     label: '엔딩',
+    afterVictory,
     config,
     onComplete: onResult,
     onFallback: onResult,
@@ -59,9 +61,13 @@ class VideoPlayer implements CinematicPlayer {
 
   private readonly events = new AbortController();
   private rafId = 0;
-  private filmUrl?: string;
-  private loadingFilm = false;
-  private loadDeadline = 0;
+  private sources: string[] = [];
+  private sourceIndex = 0;
+  private retryBtn?: HTMLButtonElement;
+  private resumeAt = 0;
+  private lastBuffered = 0;
+  private firstFrame = false;
+  private skipArmed = false;
   private exitTimerId = 0;
   private lastInput = 0;
   private lastProgress = 0;
@@ -78,6 +84,7 @@ class VideoPlayer implements CinematicPlayer {
       mountTarget: HTMLElement;
       label: '오프닝' | '엔딩';
       automatic?: boolean;
+      afterVictory?: boolean;
       config: VideoAssetEntry;
       onComplete: (skipped: boolean) => void;
       onFallback: () => void;
@@ -98,8 +105,8 @@ class VideoPlayer implements CinematicPlayer {
     const root = document.createElement('div');
     root.id = 'intro-cinematic-layer';
     root.innerHTML = `
-      <div class="intro-stage intro-film" role="region" aria-label="붉은 일식의 성채 ${label}">
-        <video class="intro-video-player" playsinline preload="auto"></video>
+      <div class="intro-stage intro-film is-buffering" role="region" aria-label="붉은 일식의 성채 ${label}">
+        <button type="button" class="intro-retry" hidden>다시 시도</button>
         <div class="intro-film-buffer" role="status">${label} 불러오는 중</div>
         <div class="intro-film-controls">
           <button type="button" class="intro-audio-btn" aria-keyshortcuts="M">
@@ -127,7 +134,18 @@ class VideoPlayer implements CinematicPlayer {
     this.progressBarEl = root.querySelector<HTMLElement>('.intro-progress-bar')!;
     this.audioBtnEl = root.querySelector<HTMLButtonElement>('.intro-audio-btn')!;
     this.bufferEl = root.querySelector<HTMLElement>('.intro-film-buffer')!;
-    const video = root.querySelector('video')!;
+    this.retryBtn = root.querySelector<HTMLButtonElement>('.intro-retry')!;
+    this.sources = movieSources(config);
+    const video = takeMovie(label === '엔딩', this.sources[0]);
+    video.className = 'intro-video-player';
+    this.stageEl.prepend(video);
+    this.skipArmed = !this.options.afterVictory;
+    if (label === '엔딩') {
+      const skip = root.querySelector<HTMLButtonElement>('.intro-skip-btn')!;
+      skip.setAttribute('aria-keyshortcuts', 'Enter Escape');
+      skip.title = '엔딩 건너뛰기 (Enter 또는 Esc)';
+      this.stageEl.dataset.ending = 'true';
+    }
     this.videoEl = video;
     video.volume = Math.max(0, Math.min(1, config.volume ?? 0.85));
     video.muted = soundEngine.isMuted();
@@ -135,29 +153,24 @@ class VideoPlayer implements CinematicPlayer {
     this.updateAudioButton();
 
     const { signal } = this.events;
-    const sources = [config.path, config.fallbackPath].filter((p): p is string => !!p?.trim());
-    let failed = 0;
-    for (const path of label === '오프닝' ? [] : sources) {
-      const source = document.createElement('source');
-      source.src = resolvePublicAssetUrl(path);
-      const type = this.guessMimeType(path);
-      if (type) source.type = type;
-      source.addEventListener(
-        'error',
-        () => {
-          if (++failed === sources.length) this.triggerFallback();
-        },
-        { once: true, signal }
-      );
-      video.appendChild(source);
-    }
-
-    video.addEventListener('error', () => this.triggerFallback(), { signal });
+    // Network and codec failures must not be mistaken for the end of a film.
+    video.addEventListener('error', () => this.sourceFailed(), { signal });
+    video.addEventListener('loadedmetadata', () => {
+      if (this.resumeAt > 0 && this.resumeAt < video.duration) video.currentTime = this.resumeAt;
+    }, { signal });
+    this.retryBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      this.retryBtn!.blur();
+      this.switchSource(0);
+    }, { signal });
     video.addEventListener('ended', () => this.requestExit(false), { signal });
     video.addEventListener(
       'playing',
       () => {
-        window.clearTimeout(this.loadDeadline);
+        this.firstFrame = true;
+        this.lastProgress = performance.now();
+        this.stageEl!.classList.remove('is-buffering');
+        this.retryBtn!.hidden = true;
         this.bufferEl!.hidden = true;
       },
       { signal }
@@ -166,6 +179,7 @@ class VideoPlayer implements CinematicPlayer {
       'waiting',
       () => {
         this.bufferEl!.hidden = false;
+        this.bufferEl!.textContent = label + ' 준비 중';
       },
       { signal }
     );
@@ -184,7 +198,9 @@ class VideoPlayer implements CinematicPlayer {
         if (this.audioBtnEl?.contains(e.target as Node)) {
           this.toggleAudio();
           if (e.detail > 0) this.audioBtnEl.blur();
-        } else this.skip();
+        } else if (label === '오프닝' || (e.target as Element).closest('.intro-skip-btn')) {
+          this.skip();
+        }
       },
       { signal }
     );
@@ -205,72 +221,45 @@ class VideoPlayer implements CinematicPlayer {
     );
 
     this.lastInput = this.lastProgress = performance.now();
-    if (label === '오프닝') {
-      // A slow link must never hold the roster hostage. Explicit replays can
-      // take longer, with a visible download indicator and a working skip key.
-      this.loadingFilm = true;
-      this.stageEl.classList.add('is-buffering');
-      if (this.options.automatic) {
-        this.loadDeadline = window.setTimeout(() => this.triggerFallback(), 3200);
-      }
-      void this.bufferOpening(sources);
-    } else {
-      video.load();
-      this.tryPlayVideo();
-    }
+    // A fast-start MP4 can play once the first frames arrive. Setting src
+    // again or calling load() here would discard the preloaded range.
+    if (!video.src) video.src = this.sources[0];
+    void this.tryPlayVideo();
     this.tick();
   }
 
-  private async bufferOpening(paths: string[]): Promise<void> {
-    const signal = this.events.signal;
-    for (const path of paths) {
-      try {
-        const response = await fetch(resolvePublicAssetUrl(path), { signal, priority: 'low' });
-        if (!response.ok || !response.body) continue;
-        // Render serves the complete, fast-start MP4. Play from a local Blob
-        // so no extra range requests can interrupt the film or its soundtrack.
-        const total = Number(response.headers.get('content-length'));
-        const reader = response.body.getReader();
-        let received = 0;
-        const chunks: BlobPart[] = [];
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-          this.lastProgress = performance.now();
-          received += value.byteLength;
-          if (total > 0 && this.bufferEl) {
-            const percent = Math.min(100, Math.floor(100 * received / total));
-            this.bufferEl.textContent = '오프닝 준비 중  ' + percent + '%';
-          }
-        }
-        if (this.disposed || this.exiting) return;
-        const video = this.videoEl!;
-        this.filmUrl = URL.createObjectURL(new Blob(chunks, { type: this.guessMimeType(path) }));
-        video.src = this.filmUrl;
-        this.loadingFilm = false;
-        this.stageEl?.classList.remove('is-buffering');
-        this.lastProgress = performance.now();
-        await this.tryPlayVideo();
-        return;
-      } catch {
-        if (signal.aborted) return;
-      }
-    }
-    this.triggerFallback();
+  private switchSource(index: number): void {
+    const video = this.videoEl!;
+    this.resumeAt = Math.max(this.resumeAt, video.currentTime);
+    this.sourceIndex = index;
+    this.lastProgress = performance.now();
+    this.lastBuffered = 0;
+    this.retryBtn!.hidden = true;
+    this.bufferEl!.hidden = false;
+    this.bufferEl!.textContent = this.options.label + ' 다시 연결 중';
+    video.src = this.sources[index];
+    void this.tryPlayVideo();
   }
 
-  private guessMimeType(path: string): string {
-    const lower = path.toLowerCase();
-    if (lower.endsWith('.webm')) return 'video/webm';
-    if (lower.endsWith('.ogv') || lower.endsWith('.ogg')) return 'video/ogg';
-    if (lower.endsWith('.mp4') || lower.endsWith('.m4v')) return 'video/mp4';
-    return '';
+  private sourceFailed(): void {
+    if (this.disposed || this.exiting) return;
+    ++this.playAttempt;
+    if (this.sourceIndex + 1 < this.sources.length) {
+      this.switchSource(this.sourceIndex + 1);
+    } else {
+      this.showRetry('영상을 불러오지 못했습니다');
+    }
+  }
+
+  private showRetry(message: string): void {
+    this.bufferEl!.hidden = false;
+    this.bufferEl!.textContent = message;
+    this.retryBtn!.hidden = false;
   }
 
   private async tryPlayVideo(): Promise<void> {
     const video = this.videoEl;
-    if (!video || this.loadingFilm || this.disposed || this.exiting || document.hidden) return;
+    if (!video || this.disposed || this.exiting || document.hidden) return;
     const attempt = ++this.playAttempt;
     try {
       await video.play();
@@ -282,7 +271,9 @@ class VideoPlayer implements CinematicPlayer {
         this.updateAudioButton();
         return this.tryPlayVideo();
       }
-      this.triggerFallback();
+      // The error event advances the source. Keep a blocked autoplay
+      // recoverable with a real user gesture, including in embedded browsers.
+      if (!video.error) this.showRetry('재생하려면 다시 시도를 눌러 주세요');
     }
   }
 
@@ -315,18 +306,20 @@ class VideoPlayer implements CinematicPlayer {
   private handleKeyDown(e: KeyboardEvent): void {
     if (this.disposed || e.ctrlKey || e.metaKey || e.altKey) return;
     if (!['Enter', 'Space', 'Escape', 'KeyZ', 'KeyJ', 'KeyM'].includes(e.code)) return;
-    // Let Tab users activate the focused audio control with Enter/Space.
+    // Preserve keyboard activation of focused movie controls.
     if (
       (e.code === 'Enter' || e.code === 'Space') &&
-      e.target === this.audioBtnEl &&
-      this.audioBtnEl?.matches(':focus-visible')
+      e.target instanceof HTMLButtonElement && this.stageEl?.contains(e.target) &&
+      e.target.matches(':focus-visible')
     )
       return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.repeat) return;
     if (e.code === 'KeyM') this.toggleAudio();
-    else this.skip();
+    else if (this.options.label === '오프닝' || e.code === 'Escape' || (e.code === 'Enter' && this.skipArmed)) {
+      this.skip();
+    }
   }
 
   private pollGamepadSkip(): void {
@@ -352,9 +345,9 @@ class VideoPlayer implements CinematicPlayer {
       return;
     }
 
-    const skipButtons = [0, 1, 2, 8, 9];
+    const skipButtons = this.options.label === '엔딩' ? [8, 9] : [0, 1, 2, 8, 9];
     for (const idx of skipButtons) {
-      if (current[idx] && !this.prevPadButtons[idx]) {
+      if (this.skipArmed && current[idx] && !this.prevPadButtons[idx]) {
         this.prevPadButtons = current;
         this.requestExit(true);
         return;
@@ -370,17 +363,33 @@ class VideoPlayer implements CinematicPlayer {
     if (!video || this.exiting) return;
     const now = performance.now();
     this.stageEl?.classList.toggle('is-quiet', now - this.lastInput > 3400);
-    // Track actual playback, including a stalled stream after the first frame.
-    // "canplay" alone does not guarantee the play promise ever resolves.
+    if (video.currentTime >= 1.5) this.skipArmed = true;
     if (video.currentTime !== this.lastTime) {
       this.lastTime = video.currentTime;
       this.lastProgress = now;
       if (this.progressBarEl && Number.isFinite(video.duration) && video.duration > 0) {
         this.progressBarEl.style.transform = `scaleX(${Math.min(1, this.lastTime / video.duration)})`;
       }
-    } else if (!document.hidden && now - this.lastProgress > (this.loadingFilm ? 12000 : 5000)) {
-      this.triggerFallback();
-      return;
+    }
+    if (this.retryBtn!.hidden && !document.hidden && (!this.bufferEl!.hidden || now - this.lastProgress > 1500)) {
+      const ranges = video.buffered;
+      const end = ranges.length ? ranges.end(ranges.length - 1) : 0;
+      if (end > this.lastBuffered) {
+        this.lastProgress = now;
+        this.lastBuffered = end;
+        if (!this.bufferEl!.hidden && Number.isFinite(video.duration) && video.duration > 0) {
+          this.bufferEl!.textContent = this.options.label + ' 준비 중  ' + Math.min(100, Math.floor(100 * end / video.duration)) + '%';
+        }
+      }
+      const stalled = now - this.lastProgress;
+      if (!this.firstFrame && this.options.automatic && stalled > 3200) {
+        this.triggerFallback();
+        return;
+      }
+      if (stalled > 10000) {
+        if (this.sourceIndex + 1 < this.sources.length) this.sourceFailed();
+        else this.showRetry('연결이 늦어지고 있습니다');
+      }
     }
     this.rafId = window.requestAnimationFrame(this.tick);
   };
@@ -413,23 +422,17 @@ class VideoPlayer implements CinematicPlayer {
     this.events.abort();
     window.cancelAnimationFrame(this.rafId);
     window.clearTimeout(this.exitTimerId);
-    window.clearTimeout(this.loadDeadline);
-    if (this.videoEl) {
-      this.videoEl.pause();
-      this.videoEl.removeAttribute('src');
-      this.videoEl.replaceChildren();
-      this.videoEl.load();
-    }
-    if (this.filmUrl) URL.revokeObjectURL(this.filmUrl);
+    if (this.videoEl) releaseMovie(this.videoEl);
     this.rootEl?.remove();
   }
 }
 
 // Called after BootScene has obtained the same manifest as the roster.
-export function playOpeningCinematic(onComplete: (skipped: boolean) => void, automatic = false): void {
+export function playOpeningCinematic(onComplete: (skipped: boolean) => void, automatic = false, ending?: ClassId): void {
   if (isIntroPlaying()) return;
   const mountTarget = document.getElementById('game-shell') ?? document.body;
-  const config = getAssetManifest().videos?.opening;
+  const videos = getAssetManifest().videos;
+  const config = ending ? videos?.endings?.[ending] : videos?.opening;
   const finish = (skipped: boolean) => {
     activeIntro = null;
     introPending = false;
@@ -437,13 +440,13 @@ export function playOpeningCinematic(onComplete: (skipped: boolean) => void, aut
   };
   if (isEnabled(config)) {
     activeIntro = new VideoPlayer({
-      mountTarget, config, automatic, label: '오프닝', onComplete: finish,
+      mountTarget, config, automatic, label: ending ? '엔딩' : '오프닝', onComplete: finish,
       // A network or codec failure goes directly to the roster, never a
       // second, unexpected opening with another full set of downloads.
       onFallback: () => finish(true),
     });
     activeIntro.start();
-  } else if (!automatic) {
+  } else if (!automatic && !ending) {
     // Keep the procedural replay for installations with the movie disabled.
     introPending = true;
     import('./OpeningCinematic').then(({ OpeningCinematic }) => {
