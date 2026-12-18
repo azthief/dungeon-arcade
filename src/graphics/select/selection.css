@@ -800,3 +800,17 @@
     transition: none !important;
   }
 }
+
+#hero-select .new-hero {
+  left: 50%;
+  bottom: 2.74em;
+  transform: translateX(-50%);
+  padding: .28em 1.3em .35em;
+  clip-path: var(--point);
+  background: linear-gradient(#fff3be, #c88940 6%, #163e49 12%, #06232f 90%, #eab960 95%);
+  color: #adfff4;
+  font-size: 1.14em;
+  letter-spacing: .05em;
+  text-shadow: 0 .1em .2em #001023;
+  z-index: 2;
+}

@@ -37,8 +37,8 @@ import {
   birds,
 } from '../film/canvas.js';
 
-// The timeline is frame-accurate. At 24 fps the pickups, the four impacts and
-// the last bell fall at frames 144/228/312/396, 198/282/366/450 and 648.
+// At 24 fps the impacts land on frames 198, 282, 366, 450, 534.
+// The last reveal brings the entire party together before the bell on 648.
 const heroes = [
   {
     id: 'paladin',
@@ -80,6 +80,15 @@ const heroes = [
     focus: [0.35, 0.33],
     side: -1,
   },
+  {
+    id: 'mage',
+    role: '대마법사',
+    name: '레오니스',
+    en: 'LEONIS',
+    color: '#79f9ed',
+    eyes: [278, 353, 170],
+    side: 1,
+  },
 ];
 export async function init() {
   const urls = {
@@ -88,8 +97,12 @@ export async function init() {
     party: '/art/party.webp',
   };
   for (const { id } of heroes) {
-    urls[id] = '/art/' + id + '.webp';
-    urls[id + 'cut'] = '/art/' + id + 'cut.webp';
+    if (id === 'mage') {
+      urls.mage = '/procession/mage.webp';
+    } else {
+      urls[id] = '/art/' + id + '.webp';
+      urls[id + 'cut'] = '/art/' + id + 'cut.webp';
+    }
     urls[id + 'face'] = '/portraits/' + id + '.png';
   }
   await Promise.all(
@@ -232,9 +245,10 @@ function gaze(t, h) {
     ]);
     c.fillRect(-1400, -height, 2800, 2 * height);
     for (let x of [l, r]) {
+      const dy = h.id === 'mage' ? (x === l ? -9 : 9) * s : 0;
       const p = 0.22 + peak(t - 0.46, 0.105) * 0.68;
-      glow((x - center) * s, 0, 119, color, p * 0.4);
-      glint((x - center) * s - 14, -3, 150, color, p * 0.91);
+      glow((x - center) * s, dy, 119, color, p * 0.4);
+      glint((x - center) * s - 14, dy - 3, 150, color, p * 0.91);
     }
     c.restore();
     for (let sign of [-1, 1]) {
@@ -482,26 +496,62 @@ function impact(t, h) {
   speedLines(t, pull * 0.82, color, side * 0.17, side);
   if (t < 0.18) lightCut(0.54 + t * 3, color, side);
   wash('#fff6e8', 0.65 * peak(t, 0.063));
-  if (id === 'cleric') wash('#fff3e1', smooth(0.91, 1.25, t) * 0.96);
+  if (id === 'cleric') wash('#fff3e1', smooth(0.91, 1.25, t) * 0.68);
+}
+
+// Coordinates belong to the full-body 800×1200 painting. The orrery
+// and the star in his hand cast light on different depth planes.
+function leonis(t, x, y, scale, power) {
+  layer(1, () => {
+    c.translate(x, y);
+    c.scale(scale, scale);
+    c.translate(-400, 0);
+    glow(405, 160, 310, '#079fca', 0.72);
+    c.drawImage(art.mage, 0, 0, 800, 1200);
+    glint(112, 110, 188, '#76dbff', .62 + .22 * Math.sin(5 * t), -.24);
+    glow(112, 110, 118, '#0c9afa', .53);
+    glint(411, 239, 119, '#ffd461', .8 * peak(t - .55, .24), .26);
+    const r = 48 + 77 * power;
+    tracery(647, 146, r, t * 4, '#ffbf46', power);
+    for (let i = 0; i < 13; i++) {
+      const angle = t * 1.39 + i * tau / 13;
+      const dx = r * Math.cos(angle), dy = r * Math.sin(angle);
+      glint(647 + dx, 146 + dy, 44, '#73f7ef', power * (.68 + .31 * Math.sin(angle * 3)), angle);
+    }
+    glow(647, 146, r * 1.7, '#ff8b16', .1 + power * .59);
+    glint(647, 146, 114 + 229 * power, '#ffca60', .86, -.14 + t * .12);
+  });
+}
+function astralVerdict(t, hero) {
+  const pull = 1 - out(t / .44);
+  const rise = smooth(.34, 1.49, t);
+  const flash = smooth(1.24, 1.54, t);
+  camera('castle', 1.14 + .08 * t, .66, .4);
+  wash('#031525', .74);
+  tracery(1180, 458, 565 - 124 * rise, -t * 1.6, hero.color, .7);
+  leonis(t, 1140 + 65 * pull + 24 * t, 83 - 83 * pull - 48 * rise, 2.01 + .71 * pull + .15 * rise, rise);
+  vignette(.74);
+  speedLines(t, .84 * pull + .33 * flash, hero.color, .17, 1);
+  embers(t, hero.color, 118, -1, 1.5);
+  characterName(hero, t);
+  lightCut(flash * .54, hero.color, 1);
 }
 function gathering(t) {
-  const p = out(t / 0.89),
-    push = smooth(3.35, 4, t);
-  camera('party', 1.01 + 0.24 * (1 - p) + 0.021 * t + push * 0.48, 0.51, 0.19, () => {
-    const pulse = 0.7 + 0.16 * Math.cos(5 * t);
-    glow(986, 231, 211, '#ff3f11', 0.48 * pulse);
-    glow(260, 580, 450, '#ff6114', 0.21);
-    glow(1745, 525, 390, '#ff5022', 0.2);
-    const glintAt = (k, x, y, angle) => glint(x, y, 125, '#ffc350', 0.9 * peak(t - k, 0.18), angle);
-    glintAt(0.64, 412, 170, 0.17);
-    glintAt(0.96, 876, 461, -0.27);
-    glintAt(1.24, 1218, 262, 0.47);
-    glintAt(1.58, 1661, 527, -0.17);
+  const pull = 1 - out(t / .57);
+  const push = smooth(1.31, 1.75, t);
+  camera('party', 1.01 + .16 * pull + .029 * t + push * .28, .51, .19, () => {
+    glow(986, 231, 211, '#ff3f11', .37);
+    glint(412, 170, 125, '#ffc350', peak(t - .48, .19), .17);
+    glint(1661, 527, 125, '#ffc350', peak(t - .69, .18), -.17);
   });
-  vignette(0.59);
-  embers(t + 5, '#ff8633', 227, 1.61, 1.72);
-  narration(smooth(0.64, 1.05, t) * smooth(3.68, 3.28, t), '동이 트기까지, 여섯 시간', 'SIX HOURS UNTIL DAWN');
-  wash('#fff3de', 0.97 * (1 - out(t / 0.52)));
+  leonis(t, 1001, 310 + pull * 159 - 25 * t - 180 * push, 1.57 + .17 * pull + .04 * t + .72 * push,
+    .22 + .77 * pull);
+  vignette(.6);
+  burst(t, 985, 220, '#93f4eb', 123);
+  embers(t + 5, '#ff8633', 121, 1.61, 1.72);
+  narration(smooth(.15, .38, t) * smooth(1.63, 1.43, t), '동이 트기까지, 여섯 시간', 'SIX HOURS UNTIL DAWN');
+  if (t < .18) lightCut(.54 + t * 3, '#9afdea', 1);
+  wash('#fff3de', .94 * pull);
   wash('#090410', push ** 2);
 }
 
@@ -619,14 +669,15 @@ export async function render(frame) {
   fill('#06020a');
   if (frame < 84) castle(t);
   else if (frame < 144) demon(t - 3.5);
-  else if (frame < 480) {
+  else if (frame < 534) {
     const i = Math.floor((frame - 144) / 84),
       f = (frame - 144) % 84,
       hero = heroes[i];
     if (f < 16) gaze(f / fps, hero);
+    else if (hero.id === 'mage') astralVerdict((f - 16) / fps, hero);
     else if (f < 54) charge((f - 16) / fps, hero);
     else impact((f - 54) / fps, hero);
-  } else if (frame < 576) gathering(t - 20);
+  } else if (frame < 576) gathering(t - 22.25);
   else if (frame < 648) {
     const src = await load('/nave/' + String(frame - 576).padStart(3, '0') + '.jpg');
     c.drawImage(src, 0, 0, W, H);

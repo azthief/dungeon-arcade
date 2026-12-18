@@ -13,7 +13,6 @@ import { SecretRoomScene } from './scenes/SecretRoomScene';
 import { StageTransitionScene } from './scenes/StageTransitionScene';
 import { ResultScene } from './scenes/ResultScene';
 import { EndingScene } from './scenes/EndingScene';
-import { previewMerchant } from './data/merchant';
 import { STAGE1_CONFIG } from './data/stage1';
 import { soundEngine } from './audio/SoundEngine';
 import { playOpeningCinematic, registerIntroReplayHandler } from './intro/introController';
@@ -28,6 +27,7 @@ const config: Phaser.Types.Core.GameConfig = {
   backgroundColor: '#09040c',
   pixelArt: false,
   antialias: true,
+  loader: { maxParallelDownloads: 4, timeout: 45000, maxRetries: 1 },
   roundPixels: true,
   scale: {
     mode: Phaser.Scale.FIT,
@@ -102,13 +102,5 @@ registerIntroReplayHandler(() => {
   });
 });
 
-// The movie and its Three.js fallback share the same completion callback.
-const params = new URLSearchParams(window.location.search);
-const shouldSkipIntro = params.get('skipIntro') === '1' || !!previewMerchant(window.location.search);
-if (shouldSkipIntro) {
-  bootPhaserGame();
-} else {
-  playOpeningCinematic(() => {
-    bootPhaserGame();
-  });
-}
+// The title scene and input are ready even if the film never arrives.
+bootPhaserGame();

@@ -1,3 +1,4 @@
+import { loadStageAssets, registerStageAssets, stageLoadingScreen } from '../assets/StageAssets';
 import { FateCutIn } from '../graphics/FateCutIn';
 import { awakenings, type FateEvent } from '../systems/Awakening';
 import { PassageArt } from '../graphics/PassageArt';
@@ -306,8 +307,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
   }
 
+  private joinedAsGuest = false;
+  private partyWaitUntil = 0;
+  private partyWaitLabel?: Phaser.GameObjects.Text;
+
   public preload(): void {
     const { id, bossType } = this.stageDef;
+    this.joinedAsGuest = coopManager.isGuest();
+    const heroes = new Set([this.classId]);
+    for (const member of coopManager.getMembers()) heroes.add(member.classId);
+    loadStageAssets(this, this.stageDef, heroes);
     preloadBossArt(this, MID_BOSS_BY_STAGE[id].archetype);
     if (!this.isSecretRoomScene && this.scene.key !== 'ArenaScene') {
       preloadRoutes(this, id);
@@ -315,10 +324,20 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const form = forms[bossType];
       if (form) preloadBossArt(this, form);
     }
+    stageLoadingScreen(this, this.stageDef);
   }
 
   public create(): void {
+    // A host can leave while the loader is active, before the gameplay
+    // listeners are registered. Do not turn that session into a solo run.
+    if (this.joinedAsGuest && !coopManager.isGuest()) {
+      this.handleHostDisconnected(coopManager.disconnectNotice ?? '호스트와의 연결이 끊어졌습니다.');
+      return;
+    }
+    registerStageAssets(this);
     const def = this.stageDef;
+    this.partyWaitUntil = coopManager.isHost() ? performance.now() + 30000 : 0;
+    this.partyWaitLabel = undefined;
 
     // Reset state
     this.enemies = [];
@@ -5351,6 +5370,25 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (coopManager.isGuest()) {
       this.updateGuestFrame(input, realDtMs, realDtSec);
       return;
+    }
+
+    // A guest sends input even when idle. Hold the first wave until each
+    // connected guest has finished loading, but keep sending the initial world.
+    if (this.partyWaitUntil) {
+      const missing = this.partyMembers.filter(m => m.player !== this.player && !m.remoteInput.nowMs);
+      if (missing.length && performance.now() < this.partyWaitUntil) {
+        if (!this.partyWaitLabel) {
+          this.partyWaitLabel = this.add.text(this.scale.width / 2, 210, '파티원 입장 대기 중', {
+            fontSize: '17px', fontFamily: UI_FONT, color: '#ffe3a1', backgroundColor: '#140c1bea',
+            padding: { x: 18, y: 8 },
+          }).setOrigin(0.5).setDepth(7000).setScrollFactor(0);
+        }
+        this.maybeBroadcastSnapshot(realDtMs);
+        return;
+      }
+      this.partyWaitLabel?.destroy();
+      this.partyWaitLabel = undefined;
+      this.partyWaitUntil = 0;
     }
 
     if (!this.bossDefeated && this.encounterBosses.some(boss => !boss.alive || boss.hp <= 0)) {

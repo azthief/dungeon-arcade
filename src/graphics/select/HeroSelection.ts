@@ -101,6 +101,7 @@ export class HeroSelection {
             <span class="summon"></span>
             <span class="painting"><img alt="" draggable="false"/><i style="left:${mark.tip[0]}%;top:${mark.tip[1]}%"></i></span>
             <span class="cursor" aria-hidden="true"><b>1P</b></span>
+            ${hero.id === 'mage' ? '<span class="new-hero">신규 · 대마법사</span>' : ''}
             <span class="plate"><em>${hero.heroNameKo}</em></span>
           </button>`;
         }).join('')}
@@ -185,10 +186,9 @@ export class HeroSelection {
     this.stage = index;
     const id = destinations[index];
     const [number, name] = labelFor(id);
-    const backdrop =
-      id === 'shop' ? { enabled: true, path: 'assets/merchants/stage1.webp' } : getAssetManifest().backgrounds?.[id];
+    const backdrop = getAssetManifest().backgrounds?.[id === 'shop' ? 'stage1' : id];
     const thumb = this.find('[data-cmd=destinations]');
-    thumb.style.backgroundImage = backdrop?.enabled ? 'url("' + resolvePublicAssetUrl(backdrop.path) + '")' : '';
+    thumb.style.backgroundImage = backdrop?.enabled ? 'url("' + resolvePublicAssetUrl(backdrop.thumbnail ?? backdrop.path) + '")' : '';
     this.find('.destination b').textContent = number;
     this.find('.destination strong').textContent = name;
     this.root

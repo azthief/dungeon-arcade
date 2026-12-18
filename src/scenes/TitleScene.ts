@@ -23,7 +23,9 @@ export class TitleScene extends Phaser.Scene {
 
   public create(): void {
     this.inputMgr = new InputManager(this);
-    this.selectedIdx = this.selectedStageIdx = this.navCooldown = 0;
+    const wanted = new URLSearchParams(window.location.search).get('hero');
+    this.selectedIdx = Math.max(0, CLASS_LIST.findIndex(hero => hero.id === wanted));
+    this.selectedStageIdx = this.navCooldown = 0;
     this.inputGuardMs = 260;
     this.leaving = false;
     this.view = new HeroSelection({
@@ -31,7 +33,7 @@ export class TitleScene extends Phaser.Scene {
       chooseStage: (idx) => this.selectStage(idx),
       command: (key) => this.command(key),
     });
-    this.view.selectHero(0);
+    this.view.selectHero(this.selectedIdx);
     this.view.selectStage(0);
     this.refreshBadges();
     const notice = coopManager.consumeDisconnectNotice();
@@ -40,7 +42,7 @@ export class TitleScene extends Phaser.Scene {
       this.input.keyboard.enabled = true;
       this.input.keyboard.on('keydown', this.onKey, this);
     }
-    if (soundEngine.isRunning()) soundEngine.playBgm('title');
+    if (!isIntroPlaying() && soundEngine.isRunning()) soundEngine.playBgm('title');
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       this.input.keyboard?.off('keydown', this.onKey, this);
       this.inputMgr.destroy();
@@ -52,7 +54,7 @@ export class TitleScene extends Phaser.Scene {
   public onReturnedFromIntro(): void {
     this.inputGuardMs = 300;
     this.refreshBadges();
-    if (soundEngine.isRunning()) soundEngine.playBgm('title');
+    if (!isIntroPlaying() && soundEngine.isRunning()) soundEngine.playBgm('title');
   }
 
   private unlock(): void {
@@ -85,7 +87,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private selectClass(idx: number): void {
-    if (this.leaving || this.view.activePanel === 'destinations') return;
+    if (this.leaving || isIntroPlaying() || this.view.activePanel === 'destinations') return;
     this.unlock();
     const index = Phaser.Math.Wrap(idx, 0, CLASS_LIST.length);
     if (this.selectedIdx !== index) soundEngine.playMenuTick();
@@ -94,7 +96,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private selectStage(idx: number): void {
-    if (this.leaving || this.view.activePanel === 'guide') return;
+    if (this.leaving || isIntroPlaying() || this.view.activePanel === 'guide') return;
     this.unlock();
     this.selectedStageIdx = Phaser.Math.Wrap(idx, 0, destinations.length);
     soundEngine.playMenuTick();
@@ -180,7 +182,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   public override update(time: number, delta: number): void {
-    if (this.leaving) return;
+    if (this.leaving || isIntroPlaying()) return;
     this.view.update(time);
     const snap = this.inputMgr.sample(time);
     this.navCooldown -= delta;

@@ -382,8 +382,14 @@ if (serveGame) {
   if (!existsSync(fileURLToPath(new URL('../dist/index.html', import.meta.url)))) {
     throw new Error('Build the game with npm run build before starting the production server.');
   }
-  app.use(express.static(root, { dotfiles: 'deny', setHeaders: (res) => {
+  const assetVersion = process.env.RENDER_GIT_COMMIT?.slice(0, 12);
+  app.use(express.static(root, { dotfiles: 'deny', setHeaders: (res, file) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Always get the current shell. Cache only URLs that change with the build.
+    if (file.endsWith('.html')) res.setHeader('Cache-Control', 'no-store');
+    else if ((assetVersion && res.req.query.v === assetVersion) || /-[\w-]{8}\.(?:js|css)$/.test(file)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
   } }));
 }
 

@@ -1,15 +1,14 @@
 import Phaser from 'phaser';
 import { ClassId } from '../types/game';
-import { resolveFighterSprite } from '../assets/AssetManifest';
+import { getAssetManifest, resolveFighterSprite, resolvePublicAssetUrl } from '../assets/AssetManifest';
 
 export function getPortraitKey(classId: ClassId): string {
   return `portrait_${classId}`;
 }
 
 export function getPortraitAssetUrl(classId: ClassId): string {
-  const rawBase = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
-  const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
-  return `${base}assets/portraits/${classId}.png`;
+  const portrait = getAssetManifest().portraits?.[classId];
+  return resolvePublicAssetUrl(portrait?.enabled ? portrait.path : `assets/portraits/${classId}.png`);
 }
 
 export function hasPortraitTexture(scene: Phaser.Scene, classId: ClassId): boolean {

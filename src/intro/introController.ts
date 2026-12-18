@@ -1,6 +1,5 @@
-import { OpeningCinematic } from './OpeningCinematic';
 import type { ClassId } from '../types/game';
-import { getAssetManifest, loadAssetManifest, resolvePublicAssetUrl, type VideoAssetEntry } from '../assets/AssetManifest';
+import { getAssetManifest, resolvePublicAssetUrl, type VideoAssetEntry } from '../assets/AssetManifest';
 import { soundEngine } from '../audio/SoundEngine';
 
 export interface CinematicPlayer {
@@ -10,7 +9,6 @@ export interface CinematicPlayer {
 
 let activeIntro: CinematicPlayer | null = null;
 let replayHandler: (() => void) | null = null;
-let introSessionSeq = 0;
 let introPending = false;
 
 /**
@@ -61,6 +59,9 @@ class VideoPlayer implements CinematicPlayer {
 
   private readonly events = new AbortController();
   private rafId = 0;
+  private filmUrl?: string;
+  private loadingFilm = false;
+  private loadDeadline = 0;
   private exitTimerId = 0;
   private lastInput = 0;
   private lastProgress = 0;
@@ -76,6 +77,7 @@ class VideoPlayer implements CinematicPlayer {
     private readonly options: {
       mountTarget: HTMLElement;
       label: '오프닝' | '엔딩';
+      automatic?: boolean;
       config: VideoAssetEntry;
       onComplete: (skipped: boolean) => void;
       onFallback: () => void;
@@ -135,7 +137,7 @@ class VideoPlayer implements CinematicPlayer {
     const { signal } = this.events;
     const sources = [config.path, config.fallbackPath].filter((p): p is string => !!p?.trim());
     let failed = 0;
-    for (const path of sources) {
+    for (const path of label === '오프닝' ? [] : sources) {
       const source = document.createElement('source');
       source.src = resolvePublicAssetUrl(path);
       const type = this.guessMimeType(path);
@@ -155,6 +157,7 @@ class VideoPlayer implements CinematicPlayer {
     video.addEventListener(
       'playing',
       () => {
+        window.clearTimeout(this.loadDeadline);
         this.bufferEl!.hidden = true;
       },
       { signal }
@@ -202,10 +205,59 @@ class VideoPlayer implements CinematicPlayer {
     );
 
     this.lastInput = this.lastProgress = performance.now();
-    video.load();
-    // On replay, request play within the original user gesture.
-    this.tryPlayVideo();
+    if (label === '오프닝') {
+      // A slow link must never hold the roster hostage. Explicit replays can
+      // take longer, with a visible download indicator and a working skip key.
+      this.loadingFilm = true;
+      this.stageEl.classList.add('is-buffering');
+      if (this.options.automatic) {
+        this.loadDeadline = window.setTimeout(() => this.triggerFallback(), 3200);
+      }
+      void this.bufferOpening(sources);
+    } else {
+      video.load();
+      this.tryPlayVideo();
+    }
     this.tick();
+  }
+
+  private async bufferOpening(paths: string[]): Promise<void> {
+    const signal = this.events.signal;
+    for (const path of paths) {
+      try {
+        const response = await fetch(resolvePublicAssetUrl(path), { signal, priority: 'low' });
+        if (!response.ok || !response.body) continue;
+        // Render serves the complete, fast-start MP4. Play from a local Blob
+        // so no extra range requests can interrupt the film or its soundtrack.
+        const total = Number(response.headers.get('content-length'));
+        const reader = response.body.getReader();
+        let received = 0;
+        const chunks: BlobPart[] = [];
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          this.lastProgress = performance.now();
+          received += value.byteLength;
+          if (total > 0 && this.bufferEl) {
+            const percent = Math.min(100, Math.floor(100 * received / total));
+            this.bufferEl.textContent = '오프닝 준비 중  ' + percent + '%';
+          }
+        }
+        if (this.disposed || this.exiting) return;
+        const video = this.videoEl!;
+        this.filmUrl = URL.createObjectURL(new Blob(chunks, { type: this.guessMimeType(path) }));
+        video.src = this.filmUrl;
+        this.loadingFilm = false;
+        this.stageEl?.classList.remove('is-buffering');
+        this.lastProgress = performance.now();
+        await this.tryPlayVideo();
+        return;
+      } catch {
+        if (signal.aborted) return;
+      }
+    }
+    this.triggerFallback();
   }
 
   private guessMimeType(path: string): string {
@@ -218,7 +270,7 @@ class VideoPlayer implements CinematicPlayer {
 
   private async tryPlayVideo(): Promise<void> {
     const video = this.videoEl;
-    if (!video || this.disposed || this.exiting || document.hidden) return;
+    if (!video || this.loadingFilm || this.disposed || this.exiting || document.hidden) return;
     const attempt = ++this.playAttempt;
     try {
       await video.play();
@@ -326,7 +378,7 @@ class VideoPlayer implements CinematicPlayer {
       if (this.progressBarEl && Number.isFinite(video.duration) && video.duration > 0) {
         this.progressBarEl.style.transform = `scaleX(${Math.min(1, this.lastTime / video.duration)})`;
       }
-    } else if (!document.hidden && now - this.lastProgress > 6500) {
+    } else if (!document.hidden && now - this.lastProgress > (this.loadingFilm ? 12000 : 5000)) {
       this.triggerFallback();
       return;
     }
@@ -361,89 +413,43 @@ class VideoPlayer implements CinematicPlayer {
     this.events.abort();
     window.cancelAnimationFrame(this.rafId);
     window.clearTimeout(this.exitTimerId);
+    window.clearTimeout(this.loadDeadline);
     if (this.videoEl) {
       this.videoEl.pause();
       this.videoEl.removeAttribute('src');
       this.videoEl.replaceChildren();
       this.videoEl.load();
     }
+    if (this.filmUrl) URL.revokeObjectURL(this.filmUrl);
     this.rootEl?.remove();
   }
 }
 
-function startThreeOpeningCinematic(
-  sessionId: number,
-  mountTarget: HTMLElement,
-  onComplete: (skipped: boolean) => void
-): void {
-  if (sessionId !== introSessionSeq) return;
-  const intro = new OpeningCinematic({
-    mountTarget,
-    onComplete: (skipped) => {
-      if (activeIntro === intro) {
-        activeIntro = null;
-      }
-      onComplete(skipped);
-    },
-  });
-  activeIntro = intro;
-  intro.start();
-}
-
-/**
- * Plays the opening cinematic inside #game-shell:
- * - If public/assets/manifest.json enables videos.opening and the file loads/plays, plays fullscreen <video>.
- * - Otherwise (or if video loading/playback fails), automatically falls back to the Three.js 3D opening.
- */
-export function playOpeningCinematic(onComplete: (skipped: boolean) => void): void {
-  if (activeIntro) {
-    activeIntro.dispose();
-    activeIntro = null;
-  }
-
-  const sessionId = ++introSessionSeq;
+// Called after BootScene has obtained the same manifest as the roster.
+export function playOpeningCinematic(onComplete: (skipped: boolean) => void, automatic = false): void {
+  if (isIntroPlaying()) return;
   const mountTarget = document.getElementById('game-shell') ?? document.body;
-
-  introPending = true;
-  // A stalled manifest request must not leave the game shell empty forever.
-  let timeout: number;
-  const deadline = new Promise<undefined>((resolve) => {
-    timeout = window.setTimeout(resolve, 5000);
-  });
-  Promise.race([loadAssetManifest(), deadline])
-    .then((manifest) => {
-      if (sessionId !== introSessionSeq) return;
+  const config = getAssetManifest().videos?.opening;
+  const finish = (skipped: boolean) => {
+    activeIntro = null;
+    introPending = false;
+    onComplete(skipped);
+  };
+  if (isEnabled(config)) {
+    activeIntro = new VideoPlayer({
+      mountTarget, config, automatic, label: '오프닝', onComplete: finish,
+      // A network or codec failure goes directly to the roster, never a
+      // second, unexpected opening with another full set of downloads.
+      onFallback: () => finish(true),
+    });
+    activeIntro.start();
+  } else if (!automatic) {
+    // Keep the procedural replay for installations with the movie disabled.
+    introPending = true;
+    import('./OpeningCinematic').then(({ OpeningCinematic }) => {
+      activeIntro = new OpeningCinematic({ mountTarget, onComplete: finish });
       introPending = false;
-      const videoCfg = manifest?.videos?.opening;
-      if (isEnabled(videoCfg)) {
-        const videoPlayer = new VideoPlayer({
-          mountTarget,
-          label: '오프닝',
-          config: videoCfg,
-          onComplete: (skipped) => {
-            if (activeIntro === videoPlayer) {
-              activeIntro = null;
-            }
-            onComplete(skipped);
-          },
-          onFallback: () => {
-            if (activeIntro === videoPlayer) {
-              activeIntro = null;
-            }
-            startThreeOpeningCinematic(sessionId, mountTarget, onComplete);
-          },
-        });
-        activeIntro = videoPlayer;
-        videoPlayer.start();
-      } else {
-        startThreeOpeningCinematic(sessionId, mountTarget, onComplete);
-      }
-    })
-    .catch(() => {
-      if (sessionId !== introSessionSeq) return;
-      introPending = false;
-      activeIntro?.dispose();
-      startThreeOpeningCinematic(sessionId, mountTarget, onComplete);
-    })
-    .finally(() => window.clearTimeout(timeout));
+      activeIntro.start();
+    }).catch(() => finish(true));
+  } else finish(true);
 }

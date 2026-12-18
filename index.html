@@ -42,6 +42,60 @@
         box-shadow: 0 0 60px rgba(180, 22, 48, 0.35), 0 0 120px rgba(0, 0, 0, 0.9);
         outline: 1px solid #3c1b26;
       }
+      .game-loading {
+        position: absolute;
+        inset: 0;
+        z-index: 35;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: clamp(10px, 2.5vh, 26px);
+        background: radial-gradient(ellipse at 50% 41%, #420e21, #100711 49%, #040307 82%) center/cover;
+        color: #e8cda8;
+        text-shadow: 0 2px 6px #000;
+      }
+      .game-loading strong {
+        font: 800 clamp(24px, min(5vw, 7vh), 64px) 'Batang', 'AppleMyungjo', serif;
+        color: #ffe6b7;
+        letter-spacing: .08em;
+      }
+      .game-loading span { color: #f1b173; letter-spacing: .32em; }
+      .game-loading small { font-size: clamp(12px, 1.4vw, 16px); letter-spacing: .13em; }
+      .game-loading progress {
+        width: min(62vw, 440px);
+        height: 6px;
+        border: 1px solid #d392535c;
+        background: #140d12;
+        accent-color: #f9b16b;
+        appearance: none;
+      }
+      .game-loading progress::-webkit-progress-bar { background: transparent; }
+      .game-loading progress::-webkit-progress-value { background: linear-gradient(90deg, #b72344, #ffc274); }
+      .game-loading progress::-moz-progress-bar { background: linear-gradient(90deg, #b72344, #ffc274); }
+      #game-boot::before, .is-buffering .intro-film-buffer::before {
+        content: "";
+        display: block;
+        margin: 0 auto min(3vh, 24px);
+        width: min(14vmin, 112px);
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: #0b050b;
+        border-top: 2px solid #ffe6b5;
+        box-shadow: 0 -3px 7px #ffbd78, 0 0 26px #e42136, 0 0 72px #c51027, inset 0 1px 15px #811823;
+        animation: eclipse 3s linear infinite;
+      }
+      @keyframes eclipse { to { transform: rotate(360deg); } }
+      #game-boot button {
+        margin-top: 2vh;
+        cursor: pointer;
+        padding: 10px 22px;
+        background: #210f19;
+        border: 1px solid #996645;
+        color: #ffda9a;
+        font-size: 14px;
+      }
+      #game-boot button:is(:hover, :focus-visible) { background: #591e2e; border-color: #ffc16b; }
       /* ===== Opening movie and 3D fallback ===== */
       #intro-cinematic-layer {
         position: fixed;
@@ -262,6 +316,11 @@
         pointer-events: none;
         animation: intro-buffer 0.25s ease 0.55s both;
       }
+      .intro-stage.intro-film.is-buffering {
+        background: radial-gradient(ellipse at 50% 46%, #390a1c, #0b0510 54%, #030205);
+      }
+      .is-buffering .intro-video-player { opacity: 0; }
+      .is-buffering .intro-film-buffer { animation: none; white-space: nowrap; }
       @keyframes intro-buffer {
         from { opacity: 0; }
         to { opacity: 1; }
@@ -592,7 +651,30 @@
   <body>
     <div id="game-shell">
       <div id="game-container"></div>
+      <div id="game-boot" class="game-loading" role="status">
+        <strong>붉은 일식의 성채</strong>
+        <small>영웅을 불러오는 중</small>
+        <button type="button">오프닝 건너뛰기</button>
+      </div>
     </div>
+    <script>
+      (() => {
+        const cover = document.getElementById('game-boot');
+        const button = cover.querySelector('button');
+        const params = new URLSearchParams(location.search);
+        const skip = () => {
+          cover.dataset.skip = 'true';
+          cover.querySelector('small').textContent = '영웅 선택 준비 중';
+          button.hidden = true;
+        };
+        if (params.get('skipIntro') === '1' || params.has('hero')) return skip();
+        button.addEventListener('click', skip);
+        window.addEventListener('keydown', function earlySkip(e) {
+          if (!cover.isConnected) return window.removeEventListener('keydown', earlySkip);
+          if (['Enter', 'Space', 'Escape'].includes(e.code)) skip();
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

@@ -11,6 +11,17 @@ const {
   module: { heroLines },
 } = await runnerImport('./src/data/heroLines.ts');
 
+test('the opening stays under 3 MiB and has a progressive MP4 index before its media', async () => {
+  const { videos } = JSON.parse(await readFile('public/assets/manifest.json', 'utf8'));
+  const movie = await readFile('public/' + videos.opening.path);
+  assert.ok(movie.length <= 3 * 1024 * 1024, 'opening bytes: ' + movie.length);
+  const index = movie.indexOf('moov');
+  const media = movie.indexOf('mdat');
+  assert.ok(index > 0 && media > index && media < 65536, 'place playback metadata before the media frames');
+  const metadata = movie.subarray(index, media);
+  assert.ok(metadata.includes('avc1') && metadata.includes('mp4a'), 'H.264 with AAC');
+});
+
 test('each playable hero has their own published ending matching the film credits', async () => {
   const { videos } = JSON.parse(await readFile('public/assets/manifest.json', 'utf8'));
   const paths = new Set([videos.opening.path]);

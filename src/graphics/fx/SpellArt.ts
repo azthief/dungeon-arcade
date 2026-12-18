@@ -6,6 +6,15 @@ export type SpellArt = SpellFrame | 'light' | 'star' | 'wave';
 const textureKey = (name: string) => 'magic_' + name;
 const sheets = [...new Set(Object.values(frames).map((rect) => rect[0]))];
 
+// SpellFrames is measured in the original artwork. Production uses smaller
+// sheets, while spellImage controls the final on-screen size independently.
+const sheetSizes = {
+  sigils: [1254, 1254],
+  crests: [1536, 1024],
+  pillars: [1536, 1024],
+  sweeps: [1024, 1536],
+} as const;
+
 export function loadSpellArt(scene: Phaser.Scene): void {
   for (const page of sheets) {
     if (!scene.textures.exists(textureKey(page))) {
@@ -19,7 +28,15 @@ export function registerSpellArt(scene: Phaser.Scene): void {
   for (const [name, [page, x, y, w, h]] of Object.entries(frames)) {
     if (!textures.exists(textureKey(page))) continue;
     const sheet = textures.get(textureKey(page));
-    if (!sheet.has(name)) sheet.add(name, 0, x, y, w, h);
+    if (!sheet.has(name)) {
+      const [width, height] = sheetSizes[page];
+      const sx = sheet.source[0].width / width;
+      const sy = sheet.source[0].height / height;
+      // Round the shared edges, so adjacent frames cannot overlap.
+      const left = Math.round(x * sx);
+      const top = Math.round(y * sy);
+      sheet.add(name, 0, left, top, Math.round((x + w) * sx) - left, Math.round((y + h) * sy) - top);
+    }
     sheet.setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
   // These neutral masks take the spell colour at render time. Reuse them for

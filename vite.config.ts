@@ -1,7 +1,12 @@
 import { defineConfig } from 'vite';
+import { optimizeAssets } from './scripts/optimize-assets.mjs';
+
+const release = process.env.RENDER_GIT_COMMIT?.slice(0, 12) ?? '';
 
 export default defineConfig({
   base: './',
+  plugins: [optimizeAssets(release)],
+  define: { 'import.meta.env.VITE_ASSET_VERSION': JSON.stringify(release) },
   server: {
     port: 5173,
     open: false,

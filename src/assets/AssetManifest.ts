@@ -54,6 +54,7 @@ export interface PortraitAssetEntry {
 export interface BackgroundAssetEntry {
   enabled: boolean;
   path: string;
+  thumbnail?: string;
   parallaxFactor?: number;
   overlayAlpha?: number;
   floorOverlayAlpha?: number;
@@ -208,7 +209,9 @@ export function resolvePublicAssetUrl(relPath: string): string {
   const rawBase = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
   const base = rawBase.endsWith('/') ? rawBase : `${rawBase}/`;
   const cleanRel = trimmed.replace(/^\/+/, '');
-  return `${base}${cleanRel}`;
+  const release = (import.meta as { env?: { VITE_ASSET_VERSION?: string } }).env?.VITE_ASSET_VERSION;
+  const url = `${base}${cleanRel}`;
+  return release && cleanRel.startsWith('assets/') ? `${url}${url.includes('?') ? '&' : '?'}v=${release}` : url;
 }
 
 export function getManifestJsonUrl(): string {
@@ -601,14 +604,18 @@ export function resolvePickupVisual(
 // ==================== BOOT SCENE QUEUE & FINALIZATION ====================
 
 /**
- * Queues all manifest-enabled portraits, backgrounds, icons, and spritesheets into Phaser's Loader.
+ * Queues missing portraits, sprites and backgrounds for the current party and stage.
  * Disabled entries or entries with empty paths are skipped (no network requests).
  */
-export function queueManifestPhaserLoads(scene: Phaser.Scene, manifest: AssetManifestData): void {
+export function queueManifestPhaserLoads(
+  scene: Phaser.Scene, manifest: AssetManifestData, heroes: ReadonlySet<ClassId>, stageId: StageId,
+  enemies: ReadonlySet<string>
+): void {
   // 1. Portraits (backward-compatible: defaults to assets/portraits/<id>.png unless explicitly enabled: false)
   for (const cls of CLASS_LIST) {
     const entry = manifest.portraits?.[cls.id];
     const key = `portrait_${cls.id}`;
+    if (!heroes.has(cls.id) || scene.textures.exists(key)) continue;
     if (entry) {
       if (entry.enabled && entry.path?.trim()) {
         scene.load.image(key, resolvePublicAssetUrl(entry.path));
@@ -623,6 +630,8 @@ export function queueManifestPhaserLoads(scene: Phaser.Scene, manifest: AssetMan
     for (const [slotId, entry] of Object.entries(manifest.backgrounds)) {
       if (!entry?.enabled || !entry.path?.trim()) continue;
       const key = getExternalBackgroundKey(slotId as BackgroundSlotId);
+      const finale = stageId === 'stage5' && (slotId === 'ending_dawn' || slotId === 'stillcut_ashvael_demon');
+      if (scene.textures.exists(key) || (slotId !== stageId && !finale)) continue;
       scene.load.image(key, resolvePublicAssetUrl(entry.path));
     }
   }
@@ -632,6 +641,7 @@ export function queueManifestPhaserLoads(scene: Phaser.Scene, manifest: AssetMan
     for (const [slotId, entry] of Object.entries(manifest.icons)) {
       if (!entry?.enabled || !entry.path?.trim()) continue;
       const key = getExternalIconKey(slotId as IconSlotId);
+      if (scene.textures.exists(key)) continue;
       scene.load.image(key, resolvePublicAssetUrl(entry.path));
     }
   }
@@ -641,6 +651,9 @@ export function queueManifestPhaserLoads(scene: Phaser.Scene, manifest: AssetMan
     for (const [entityKey, entry] of Object.entries(manifest.sprites)) {
       if (!entry?.enabled || !entry.path?.trim()) continue;
       const extKey = getExternalSpriteKey(entityKey);
+      if (scene.textures.exists(extKey)) continue;
+      if (entityKey.startsWith('hero_') && !heroes.has(entityKey.slice(5) as ClassId)) continue;
+      if (entityKey.startsWith('enemy_') && !enemies.has(entityKey.slice(6))) continue;
       const url = resolvePublicAssetUrl(entry.path);
       if (isSingleFrameSpriteEntry(entry)) {
         scene.load.image(extKey, url);
@@ -744,9 +757,7 @@ export function finalizeManifestTextures(scene: Phaser.Scene, manifest: AssetMan
 
       for (const [animSuffix, cfg] of Object.entries(mergedAnims)) {
         const animKey = `${extKey}_${animSuffix}`;
-        if (scene.anims.exists(animKey)) {
-          scene.anims.remove(animKey);
-        }
+        if (scene.anims.exists(animKey)) continue;
         const clampedFrames = (cfg.frames?.length ? cfg.frames : [0]).map((f) =>
           Phaser.Math.Clamp(Math.floor(f), 0, usableFrameCount - 1)
         );

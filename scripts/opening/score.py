@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opening film score. Run python3 scripts/opening/score.py with NumPy and ffmpeg.
 
-The only recordings are the game's four voice clips. The instruments, foley
+The only recordings are the game's five voice clips. The instruments, foley
 and stereo hall are synthesized here at 48 kHz, with a fixed performance seed.
 All cue points are in picture seconds. Notes use MIDI numbers (D4 = 62).
 """
@@ -401,6 +401,14 @@ def finale():
                           (2.42, 128), (2.50, 78), (3., 63), (3.48, 88), (3.78, 120)):
         drum(20+offset, pitch, -21 if pitch > 85 else -17.6, .38 if pitch > 96 else -.28)
 
+    # Leonis strikes on frame 534, over the full-orchestra reprise.
+    gust(20.68, .41, -32, -.73, 3900)
+    for j, pitch in enumerate((69, 74, 77, 81)):
+        toll(21.44+j*.17, pitch, -34+j, .67-j*.29, 1.32, little=True)
+    blow(22.25, -16.8)
+    gust(22.25, .52, -24, .81, 4700)
+    steel(22.29, -27.4, 881, .23)
+
     # A short accelerando through the nave: duplets, triplets, sixteenths.
     for start, grid, steps in ((24, .25, [55, 58, 62, 67]), (25, 1/6, [63, 67, 70, 75, 70, 67]),
                                (26, .125, [64, 67, 69, 73, 76, 79])):
@@ -461,7 +469,8 @@ def smooth_gain(envelope, size, width=1):
 def actors():
     """Only the dry voices duck the score. Preserve their natural pitch and timing."""
     duck = np.zeros((N, 1))
-    for i, (role, cue, *_) in enumerate(HEROES):
+    cast = [(role, cue) for role, cue, *_ in HEROES] + [('mage', 'special')]
+    for i, (role, cue) in enumerate(cast):
         path = ROOT / f'public/assets/audio/voices/{role}/{cue}.mp3'
         samples = subprocess.check_output(
             ['ffmpeg', '-v', 'error', '-i', str(path), '-f', 'f32le',
