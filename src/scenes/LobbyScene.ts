@@ -19,6 +19,10 @@ const COOP_STAGE_CHOICES: Array<{ id: StageId; label: string }> = [
   { id: 'stage5', label: 'STAGE 5 · 심연의 알현실' },
 ];
 
+function normalizeRoomCode(value: string): string {
+  return value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6);
+}
+
 export class LobbyScene extends Phaser.Scene {
   private overlayEl: HTMLDivElement | null = null;
   private unsubs: Array<() => void> = [];
@@ -49,7 +53,7 @@ export class LobbyScene extends Phaser.Scene {
       const params = new URLSearchParams(window.location.search);
       const qRoom = params.get('room');
       if (qRoom) {
-        this.roomCodeInput = qRoom.trim().toUpperCase().slice(0, 6);
+        this.roomCodeInput = normalizeRoomCode(qRoom);
       }
     } catch {
       // ignore
@@ -84,7 +88,6 @@ export class LobbyScene extends Phaser.Scene {
     this.add.sprite(115, 180, 'fx_torch').play('torch_burn').setScale(1.1);
     this.add.sprite(width - 115, 180, 'fx_torch').play('torch_burn').setScale(1.1);
 
-    // Disable Phaser keyboard capture so DOM inputs receive keys cleanly
     if (this.input.keyboard) {
       this.input.keyboard.enabled = false;
     }
@@ -153,6 +156,10 @@ export class LobbyScene extends Phaser.Scene {
     const el = document.createElement('div');
     el.id = 'coop-lobby-overlay';
     el.setAttribute('data-testid', 'coop-lobby-overlay');
+    // Phaser's window listener still cancels captured keys when the scene keyboard is disabled.
+    // Keep native editing and navigation inside the lobby, including after a room change.
+    el.addEventListener('keydown', event => event.stopPropagation());
+    el.addEventListener('keyup', event => event.stopPropagation());
     const host = document.getElementById('game-shell') ?? document.body;
     host.appendChild(el);
     this.overlayEl = el;
@@ -180,6 +187,21 @@ export class LobbyScene extends Phaser.Scene {
   private renderEntryView(): void {
     if (!this.overlayEl) return;
 
+    // Keep the active input, its selection and any IME composition across relay updates.
+    if (!this.overlayEl.querySelector('#coop-player-name')) this.mountEntryView();
+    const status = this.overlayEl.querySelector<HTMLElement>('[data-testid="lobby-status"]')!;
+    status.textContent = this.statusMsg;
+    status.classList.toggle('ok', this.statusOk);
+    const create = this.overlayEl.querySelector<HTMLButtonElement>('[data-testid="btn-create-room"]')!;
+    const join = this.overlayEl.querySelector<HTMLButtonElement>('[data-testid="btn-join-room"]')!;
+    create.disabled = join.disabled = this.busy;
+    create.textContent = this.busy ? '연결 중...' : '방 만들기 (Host)';
+    join.textContent = this.busy ? '참가 중...' : '방 참가 (Guest)';
+  }
+
+  private mountEntryView(): void {
+    if (!this.overlayEl) return;
+
     const stageOptionsHtml = COOP_STAGE_CHOICES.map(
       (s) =>
         `<option value="${s.id}" ${s.id === this.selectedStage ? 'selected' : ''}>${this.escapeHtml(s.label)}</option>`
@@ -203,7 +225,7 @@ export class LobbyScene extends Phaser.Scene {
             </div>
             <div>
               <label class="coop-label" for="coop-player-name">플레이어 닉네임</label>
-              <input id="coop-player-name" class="coop-input" data-testid="player-name-input" maxlength="14" value="${this.escapeHtml(this.playerName)}" placeholder="모험가" />
+              <input id="coop-player-name" class="coop-input" data-testid="player-name-input" maxlength="14" value="${this.escapeHtml(this.playerName)}" placeholder="닉네임 입력" />
             </div>
           </div>
         </div>
@@ -219,34 +241,28 @@ export class LobbyScene extends Phaser.Scene {
               6자리 방 코드를 발급받아 최대 4명이 함께 성채를 공략합니다.<br/>
               방장이 적/보스/드롭/HP를 권위적으로 시뮬레이션합니다.
             </p>
-            <button class="coop-btn coop-btn-primary" style="width:100%;" data-testid="btn-create-room" ${this.busy ? 'disabled' : ''}>
-              ${this.busy ? '연결 중...' : '방 만들기 (Host)'}
-            </button>
+            <button class="coop-btn coop-btn-primary" style="width:100%;" data-testid="btn-create-room"></button>
           </div>
 
           <div class="coop-card">
             <h3>⚔️ 방 참가 (Guest)</h3>
-            <label class="coop-label" for="coop-room-code">6자리 방 코드 입력</label>
-            <input id="coop-room-code" class="coop-input" data-testid="room-code-input" maxlength="6" value="${this.escapeHtml(this.roomCodeInput)}" placeholder="예: A7K9P2" style="text-transform:uppercase; letter-spacing:0.18em; font-weight:800;" />
+            <label class="coop-label" for="coop-room-code">방 코드 (영문·숫자 6자리)</label>
+            <input id="coop-room-code" class="coop-input" data-testid="room-code-input" maxlength="6" autocomplete="off" spellcheck="false" autocapitalize="characters" value="${this.escapeHtml(this.roomCodeInput)}" placeholder="예: A7K9P2" style="text-transform:uppercase; letter-spacing:0.18em; font-weight:800;" />
             <p style="font-size:11px; color:#cbb8c4; margin-bottom:10px; line-height:1.45;">
               호스트에게 받은 6자리 방 코드를 입력하고 참가하세요.<br/>
               로비에서 직업을 선택하고 준비 완료 후 함께 출정합니다.
             </p>
-            <button class="coop-btn coop-btn-primary" style="width:100%;" data-testid="btn-join-room" ${this.busy ? 'disabled' : ''}>
-              ${this.busy ? '참가 중...' : '방 참가 (Guest)'}
-            </button>
+            <button class="coop-btn coop-btn-primary" style="width:100%;" data-testid="btn-join-room"></button>
           </div>
         </div>
 
-        <div class="coop-status-msg ${this.statusOk ? 'ok' : ''}" data-testid="lobby-status">
-          ${this.escapeHtml(this.statusMsg)}
-        </div>
+        <div class="coop-status-msg" data-testid="lobby-status" role="status"></div>
       </div>
     `;
 
     const urlEl = this.overlayEl.querySelector<HTMLInputElement>('[data-testid="relay-url-input"]');
     const nameEl = this.overlayEl.querySelector<HTMLInputElement>('[data-testid="player-name-input"]');
-    const codeEl = this.overlayEl.querySelector<HTMLInputElement>('[data-testid="room-code-input"]');
+    const codeEl = this.overlayEl.querySelector<HTMLInputElement>('[data-testid="room-code-input"]')!;
     const stageEl = this.overlayEl.querySelector<HTMLSelectElement>('[data-testid="host-stage-select"]');
 
     urlEl?.addEventListener('input', () => {
@@ -255,9 +271,17 @@ export class LobbyScene extends Phaser.Scene {
     nameEl?.addEventListener('input', () => {
       this.playerName = nameEl.value;
     });
-    codeEl?.addEventListener('input', () => {
-      this.roomCodeInput = codeEl.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    const syncCode = () => {
+      const raw = codeEl.value;
+      this.roomCodeInput = normalizeRoomCode(raw);
+      if (raw === this.roomCodeInput) return;
+      const caret = normalizeRoomCode(raw.slice(0, codeEl.selectionStart ?? raw.length)).length;
       codeEl.value = this.roomCodeInput;
+      codeEl.setSelectionRange(caret, caret);
+    };
+    codeEl.addEventListener('compositionend', syncCode);
+    codeEl.addEventListener('input', event => {
+      if (!(event instanceof InputEvent && event.isComposing)) syncCode();
     });
     stageEl?.addEventListener('change', () => {
       this.selectedStage = stageEl.value as StageId;
@@ -297,11 +321,12 @@ export class LobbyScene extends Phaser.Scene {
       soundEngine.playMenuTick();
       this.relayUrlInput = urlEl?.value.trim() || resolveDefaultRelayUrl();
       this.playerName = nameEl?.value.trim() || 'P2';
-      this.roomCodeInput = (codeEl?.value ?? '').trim().toUpperCase();
-      if (this.roomCodeInput.length < 4) {
+      syncCode();
+      if (this.roomCodeInput.length !== 6) {
         this.statusOk = false;
         this.statusMsg = '6자리 방 코드를 입력해 주세요.';
         this.renderOverlay();
+        codeEl.focus();
         return;
       }
       this.busy = true;
