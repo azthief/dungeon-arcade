@@ -1,15 +1,16 @@
 import { getBackgroundConfig, resolvePublicAssetUrl } from '../../assets/AssetManifest';
 import type { Merchant } from '../../data/merchant';
 import { STAGE_DEFS } from '../../data/stages';
+import { journeyRoutes } from '../../net/CoopProtocol';
 import { layouts } from '../boss/BossFrames';
 
 type Destination = Merchant['destination'];
 
 const routes = {
   stage2a: [
-    'ossian',
+    'lich',
     '화로 세 곳에 불을 밝혀 어둠을 걷어 내세요.',
-    '오시안은 마법과 성수에 면역입니다. 석화 시선을 피하고 물리 공격과 단검을 쓰세요.',
+    '리치는 주기적으로 망자를 불러냅니다. 마법을 피하며 소환된 적을 먼저 처치하세요.',
   ],
   stage2b: [
     'arachne',
@@ -23,8 +24,13 @@ const routes = {
   ],
   stage4: [
     'vesper',
-    '강풍에는 가드로 버티고 피뢰침을 쳐서 전기를 방출하세요. 다리 위의 매복을 조심하세요.',
+    '강풍은 가드로 버티고, 피뢰침을 쳐서 방전시키세요.',
     '베스페르의 급강하와 꼬리 공격을 피하고, 연달아 떨어지는 번개를 경계하세요.',
+  ],
+  stage4b: [
+    'ossian',
+    '등을 보이면 석상이 돌진합니다. 잠든 석상은 광선을 막아 줍니다.',
+    '석화의 시선에는 멀리서도 등을 돌리세요.',
   ],
   stage5: [
     'archdemon',
@@ -34,8 +40,18 @@ const routes = {
 } as const;
 
 export function destinationTitle(id: Destination, coop: boolean) {
-  if (id === 'stage2_branch') return coop ? '2장 경로 투표' : '2장 갈림길 선택';
+  if (id === 'stage2_branch' || id === 'stage4_branch') {
+    const chapter = id === 'stage2_branch' ? '2장' : '4장';
+    return chapter + (coop ? ' 경로 투표' : ' 갈림길 선택');
+  }
   return (id === 'stage5' ? '최종장' : id.slice(-1) + '장') + ' · ' + STAGE_DEFS[id].titleKo;
+}
+
+function portrait(boss: (typeof routes)[keyof typeof routes][0]) {
+  const grid = layouts[boss];
+  return `<i class="guardian ${boss}" style="aspect-ratio:${grid.width} / ${grid.height}">
+    <img alt="" fetchpriority="low" src="${resolvePublicAssetUrl('assets/monsters/' + boss + '.webp')}" style="width:${grid.columns * 100}%">
+  </i>`;
 }
 
 // Load the next encounter at low priority while the shop is visible.
@@ -43,15 +59,12 @@ export function destinationTitle(id: Destination, coop: boolean) {
 function route(id: keyof typeof routes, vote: boolean, corners: string) {
   const stage = STAGE_DEFS[id];
   const [boss, tip, tactic] = routes[id];
-  const grid = layouts[boss];
-  const difficulty = { stage2a: 2, stage2b: 3, stage3: 4, stage4: 4, stage5: 5 }[id];
+  const difficulty = { stage2a: 2, stage2b: 3, stage3: 4, stage4: 4, stage4b: 4, stage5: 5 }[id];
   const bg = getBackgroundConfig(id);
   const scenery = bg?.enabled ? resolvePublicAssetUrl(bg.path) : '';
   return `<button class="route" data-route="${id}" style="--tone:${stage.bannerColor}">
     <span class="scene" style="background-image:url('${scenery}')">
-      <i class="guardian ${boss}" style="aspect-ratio:${grid.width} / ${grid.height}">
-        <img alt="" fetchpriority="low" src="${resolvePublicAssetUrl('assets/monsters/' + boss + '.webp')}" style="width:${grid.columns * 100}%">
-      </i>
+      ${portrait(boss)}
       <span class="chapter">${stage.stageCode}　<span aria-label="난이도 ${difficulty}">${'★'.repeat(difficulty)}</span></span>
       <strong>${stage.titleKo}</strong>
     </span>
@@ -62,10 +75,11 @@ function route(id: keyof typeof routes, vote: boolean, corners: string) {
 }
 
 export function journey(dest: Destination, coop: boolean, ready: string, flourish: string, corners: string) {
-  const fork = dest === 'stage2_branch';
+  const choices = journeyRoutes(dest);
+  const fork = choices.length === 2;
   return `<section class="journey">
     <h2>${flourish}${fork ? (coop ? '갈림길 투표' : '갈림길 선택') : '다음 여정'}${flourish}</h2>
-    <div class="paths">${fork ? route('stage2a', coop, corners) + route('stage2b', coop, corners) : route(dest, false, corners)}</div>
+    <div class="paths">${choices.map(id => route(id, fork && coop, corners)).join('')}</div>
     <p class="decision">${coop ? '전원이 준비하면 출발합니다.' : '지금까지 모은 장비와 물품을 가지고 출발합니다.'}</p>
     <output class="notice" hidden></output>
     <div class="travel-actions"><button class="back seal">‹　상점으로 돌아가기</button>${ready}</div>

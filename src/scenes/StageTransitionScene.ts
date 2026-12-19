@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { CarryoverState, StageId } from '../types/game';
+import type { CarryoverState, StageDestination, StageId } from '../types/game';
 import { STAGE_DEFS } from '../data/stages';
 import { MerchantStall } from '../graphics/shop/MerchantStall';
 import { InputManager } from '../systems/InputManager';
@@ -7,8 +7,9 @@ import { soundEngine } from '../audio/SoundEngine';
 import { coopManager } from '../net/CoopManager';
 import {
   BranchVoteResult,
-  decideStage2Branch,
-  Stage2BranchId,
+  decideBranch,
+  journeyRoutes,
+  StageBranchId,
   TransitionMemberStatus,
   TransitionSyncPayload,
 } from '../net/CoopProtocol';
@@ -28,7 +29,7 @@ import {
 
 export class StageTransitionScene extends Phaser.Scene {
   private carryover!: CarryoverState;
-  private nextDestination: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5' = 'stage2_branch';
+  private nextDestination: StageDestination = 'stage2_branch';
   private catalog!: Record<ShopTab, ShopOffer[]>;
   private browsing = false;
   private fromStageId: MerchantStage = 'stage1';
@@ -36,7 +37,7 @@ export class StageTransitionScene extends Phaser.Scene {
   private mode: 'shop' | 'branch' = 'shop';
   private activeTab: ShopTab = 'combat';
   private shopFocusIdx = 0; // 0..(offers.length-1) = offers, offers.length = proceed button
-  private branchFocusIdx: 0 | 1 | 2 = 0; // stage2_branch: 0=2A, 1=2B, 2=back; stage3: 0=launch Stage3, 2=back
+  private branchFocusIdx: 0 | 1 | 2 = 0; // 0–1 are routes, 2 returns to the shop
   private inputLockMs = 0;
   private navCooldownMs = 0;
   private transitioning = false;
@@ -44,9 +45,9 @@ export class StageTransitionScene extends Phaser.Scene {
 
   // Co-op Shop / Ready / Voting state
   private myReady = false;
-  private myVote: Stage2BranchId | undefined = undefined;
+  private myVote: StageBranchId | undefined = undefined;
   private coopUnsubs: Array<() => void> = [];
-  private hostMemberStates = new Map<number, { ready: boolean; vote?: Stage2BranchId; carryover: CarryoverState }>();
+  private hostMemberStates = new Map<number, { ready: boolean; vote?: StageBranchId; carryover: CarryoverState }>();
   private syncedMembers: TransitionMemberStatus[] = [];
   private syncedDecision?: BranchVoteResult;
   private stall!: MerchantStall;
@@ -58,7 +59,7 @@ export class StageTransitionScene extends Phaser.Scene {
 
   public init(data?: {
     carryover?: CarryoverState;
-    nextDestination?: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5';
+    nextDestination?: StageDestination;
     fromStageId?: StageId;
     preview?: MerchantStage;
   }): void {
@@ -75,6 +76,11 @@ export class StageTransitionScene extends Phaser.Scene {
     return this.catalog[this.activeTab];
   }
 
+  private get defaultVote() {
+    const routes = journeyRoutes(this.nextDestination);
+    return routes.length === 2 ? routes[0] : undefined;
+  }
+
   public create(): void {
     this.inputMgr = new InputManager(this);
     this.catalog = shopCatalog(this.fromStageId, this.carryover.classId);
@@ -87,7 +93,7 @@ export class StageTransitionScene extends Phaser.Scene {
     this.transitioning = false;
     this.toastTimerMs = 0;
     this.myReady = false;
-    this.myVote = this.nextDestination === 'stage2_branch' ? 'stage2a' : undefined;
+    this.myVote = this.defaultVote;
     this.hostMemberStates.clear();
     this.syncedMembers = [];
     this.syncedDecision = undefined;
@@ -155,13 +161,15 @@ export class StageTransitionScene extends Phaser.Scene {
       return;
     }
     if (this.branchFocusIdx === 2) return this.setMode('shop');
-    const route = this.branchFocusIdx === 0 ? 'stage2a' : 'stage2b';
-    if (coopManager.isCoop()) {
-      if (this.nextDestination === 'stage2_branch') this.castBranchVote(route);
-      else this.toggleCoopReady();
-    } else {
-      this.launchStage(this.nextDestination === 'stage2_branch' ? route : this.nextDestination);
+    const routes = journeyRoutes(this.nextDestination);
+    if (routes.length === 1) {
+      if (coopManager.isCoop()) this.toggleCoopReady();
+      else this.launchStage(routes[0]);
+      return;
     }
+    const route = routes[this.branchFocusIdx];
+    if (coopManager.isCoop()) this.castBranchVote(route);
+    else this.launchStage(route);
   }
 
   private browseMerchant(direction: number): void {
@@ -219,7 +227,7 @@ export class StageTransitionScene extends Phaser.Scene {
     this.stall.stock(this.carryover, this.activeTab, this.getCurrentOffers(), this.shopFocusIdx);
   }
 
-  private launchStage(target: Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4' | 'stage5'>): void {
+  private launchStage(target: StageId): void {
     if (this.transitioning) return;
     this.transitioning = true;
     soundEngine.playGoChime();
@@ -241,7 +249,7 @@ export class StageTransitionScene extends Phaser.Scene {
         const c = coopManager.partyCarryovers[m.slot] ?? this.carryover;
         this.hostMemberStates.set(m.slot, {
           ready: false,
-          vote: this.nextDestination === 'stage2_branch' ? 'stage2a' : undefined,
+          vote: this.defaultVote,
           carryover: { ...c, ringSlots: c.ringSlots.map((s) => ({ ...s })) },
         });
       }
@@ -284,8 +292,7 @@ export class StageTransitionScene extends Phaser.Scene {
             coopManager.partyCarryovers = payload.partyCarryovers;
             const myCarry = payload.partyCarryovers[coopManager.mySlot];
             if (myCarry) this.carryover = myCarry;
-            const target = payload.stageId as Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4' | 'stage5'>;
-            this.launchStage(target);
+            this.launchStage(payload.stageId);
           } else if (payload.kind === 'return_title') {
             this.transitioning = true;
             coopManager.disconnectToSolo(payload.reason);
@@ -303,13 +310,14 @@ export class StageTransitionScene extends Phaser.Scene {
     }
   }
 
-  public castBranchVote(branch: Stage2BranchId): void {
-    if (!coopManager.isCoop() || this.nextDestination !== 'stage2_branch') return;
+  public castBranchVote(branch: StageBranchId): void {
+    const routes = journeyRoutes(this.nextDestination);
+    if (!coopManager.isCoop() || !routes.some(route => route === branch)) return;
     this.myVote = branch;
     soundEngine.playMenuTick();
     this.showToast(
-      branch === 'stage2a' ? '지하 납골당에 투표했습니다.' : '핏빛 수도원에 투표했습니다.',
-      branch === 'stage2a' ? '#8cf2ff' : '#ff96aa'
+      STAGE_DEFS[branch].titleKo + '에 투표했습니다.',
+      STAGE_DEFS[branch].bannerColor
     );
     this.syncMyTransitionState();
   }
@@ -351,11 +359,12 @@ export class StageTransitionScene extends Phaser.Scene {
     const activeMembers = coopManager.getMembers();
     const activeSlots = activeMembers.map((m) => m.slot);
 
-    const votes: Record<number, Stage2BranchId | undefined> = {};
+    const routes = journeyRoutes(this.nextDestination);
+    const votes: Record<number, StageBranchId | undefined> = {};
     const statusList: TransitionMemberStatus[] = activeMembers.map((m) => {
       const st = this.hostMemberStates.get(m.slot);
       const carry = st?.carryover ?? coopManager.partyCarryovers[m.slot] ?? this.carryover;
-      const vote = this.nextDestination === 'stage2_branch' ? (st?.vote ?? 'stage2a') : undefined;
+      const vote = routes.length === 2 ? routes.find(route => route === st?.vote) ?? routes[0] : undefined;
       votes[m.slot] = vote;
       return {
         slot: m.slot,
@@ -370,8 +379,8 @@ export class StageTransitionScene extends Phaser.Scene {
     });
 
     const decision =
-      this.nextDestination === 'stage2_branch'
-        ? decideStage2Branch(votes, activeSlots, coopManager.getHostSlot())
+      routes.length === 2
+        ? decideBranch(votes, activeSlots, coopManager.getHostSlot(), routes)
         : undefined;
 
     this.syncedMembers = statusList;
@@ -389,15 +398,7 @@ export class StageTransitionScene extends Phaser.Scene {
 
     const allReady = activeSlots.length > 0 && statusList.every((m) => m.ready);
     if (allReady) {
-      const targetStage: Extract<StageId, 'stage2a' | 'stage2b' | 'stage3' | 'stage4' | 'stage5'> =
-        this.nextDestination === 'stage2_branch'
-          ? (decision?.winner ?? 'stage2a')
-          : this.nextDestination === 'stage5'
-            ? 'stage5'
-            : this.nextDestination === 'stage4'
-              ? 'stage4'
-              : 'stage3';
-
+      const targetStage = decision?.winner ?? routes[0];
       const partyCarryovers: Record<number, CarryoverState> = {};
       for (const m of activeMembers) {
         const st = this.hostMemberStates.get(m.slot);
@@ -498,7 +499,7 @@ export class StageTransitionScene extends Phaser.Scene {
           const count = this.getCurrentOffers().length + 1;
           this.focus((this.shopFocusIdx + Math.sign(snap.moveY) + count) % count);
         } else this.switchTab(snap.moveX < 0 ? 'combat' : 'supply');
-      } else if (snap.moveX && this.nextDestination === 'stage2_branch') {
+      } else if (snap.moveX && this.defaultVote) {
         this.focus(snap.moveX < 0 ? 0 : 1);
       } else if (snap.moveY > 0) this.focus(2);
       else if (snap.moveY < 0 && this.branchFocusIdx === 2) this.focus(0);

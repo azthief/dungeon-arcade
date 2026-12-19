@@ -59,7 +59,7 @@ test('all paths preserve secret entrances, objectives, every encounter and the o
     visit(0, undefined, undefined, []);
     assert.deepEqual(waves, before);
   }
-  assert.equal(completed.length, 10);
+  assert.equal(completed.length, 12);
 });
 
 test('only the first room of a bounty path gets the advertised reinforcements', () => {

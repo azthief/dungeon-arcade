@@ -12,6 +12,28 @@ const {
   module: { CLASS_LIST },
 } = await runnerImport('./src/data/classes.ts');
 
+test('each fork counts only the active party and gives the host the deciding vote on ties', async () => {
+  const { module: { journeyRoutes, decideBranch } } = await runnerImport('./src/net/CoopProtocol.ts');
+  const { module: { MERCHANTS, merchantStage } } = await runnerImport('./src/data/merchant.ts');
+  for (const [from, a, b, onward] of [
+    ['stage1', 'stage2a', 'stage2b', 'stage3'],
+    ['stage3', 'stage4', 'stage4b', 'stage5'],
+  ]) {
+    const choices = journeyRoutes(MERCHANTS[from].destination);
+    assert.deepEqual(choices, [a, b]);
+    for (const stage of choices) {
+      assert.deepEqual(journeyRoutes(MERCHANTS[merchantStage(stage)].destination), [onward]);
+    }
+    const votes = { 0: a, 1: b, 2: b, 3: a };
+    assert.equal(decideBranch(votes, [0, 1, 2], 0, choices).winner, b);
+    assert.equal(decideBranch(votes, [0, 1], 0, choices).winner, a);
+    assert.equal(decideBranch(votes, [0, 1], 1, choices).winner, b);
+  }
+  assert.equal(STAGE_DEFS.stage2a.bossType, 'lich');
+  assert.equal(STAGE_DEFS.stage4.bossType, 'vesper');
+  assert.equal(STAGE_DEFS.stage4b.bossType, 'ossian');
+});
+
 test(
   'co-op accepts every hero and campaign stage, including a direct final-stage start',
   {

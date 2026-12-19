@@ -27,11 +27,11 @@ export function preloadBossArt(scene: Phaser.Scene, kind: IllustratedKind) {
 }
 
 function sheetFor(scene: Phaser.Scene, kind: BossPose['kind']) {
-  if (kind === 'corona' || kind === 'malakor' || !scene.textures.exists(sheetKey(kind))) return;
+  if (!(kind in layouts) || !scene.textures.exists(sheetKey(kind))) return;
   const sheet = scene.textures.get(sheetKey(kind));
   sheet.setFilter(Phaser.Textures.FilterMode.LINEAR);
   const image = sheet.getSourceImage() as HTMLImageElement;
-  const { width, height, columns } = layouts[kind];
+  const { width, height, columns } = layouts[kind as IllustratedKind];
   if (image.width === width * columns && image.height === height * (kind === 'ignis' ? 2 : 3)) return image;
 }
 
@@ -124,7 +124,6 @@ export class BossArtwork {
       this.destroy();
       if (!p) return;
       this.kind = p.kind;
-      this.sheet = sheetFor(this.scene, p.kind);
       this.body = bodyLayer(this.scene, p.kind);
       this.ground = this.scene.add.graphics().setDepth(310);
       if (p.kind === 'ignis') {
@@ -133,6 +132,8 @@ export class BossArtwork {
       }
     }
     if (!p || !this.body || !this.ground) return;
+    // A streamed atlas can finish after the encounter's first frame.
+    this.sheet ??= sheetFor(this.scene, p.kind);
     const x = Math.round(actor.x);
     const y = Math.round(actor.groundY - actor.z);
     const giant = p.kind === 'ignis';
@@ -182,6 +183,7 @@ export class BossArtwork {
       !this.sheet ||
       giant ||
       p.phase > 1 ||
+      p.kind === 'lich' ||
       p.kind === 'ossian' ||
       !['stalk', 'hover_stalk', 'recover', 'intro', 'stone_guard', 'landed_recover'].includes(p.state);
     const frame = [animated ? Math.floor(p.t * 30) : bossFrame(p), p.phase, p.state, p.flash, giant && p.open].join(
@@ -218,9 +220,9 @@ export class BossArtwork {
       const ash = kind === 'archdemon' || kind === 'corona';
       layer.image.setVisible(true)
         .setDepth(ash ? mark.y - (mark.shape === 'scorch' ? 1 : 2) : 310)
-        .setPosition(mark.x + (lane ? mark.width / 2 : gaze ? facing * 145 : 0), mark.y)
-        .setFlipX((gaze || lane) && facing < 0)
-        .setScale(lane ? mark.width / laneWidth : 1, 1);
+        .setPosition(mark.x + (lane ? mark.width / 2 : 0), mark.y)
+        .setFlipX(lane && facing < 0)
+        .setScale(lane ? mark.width / laneWidth : gaze ? 960 / laneWidth : 1, 1);
       layer.draw([time, mark.shape].join('/'), false, d => tell(d, p, mark));
     } else this.mark?.image.setVisible(false);
   }

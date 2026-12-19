@@ -8,7 +8,9 @@ const {
 } = await runnerImport('./src/graphics/boss/BossFrames.ts');
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const { sprites } = json('public/assets/manifest.json');
+const gallery = ['weeping_statue', 'spore_mite', 'intellect_devourer'];
 const regular = [
+  ...gallery,
   'skeleton',
   'cultist',
   'wraith',
@@ -24,11 +26,11 @@ const humanoids = ['malakor', 'carmilla', 'ashvael'];
 
 test('every enemy animation and encounter form fits its deployed transparent atlas', () => {
   const ids = [...regular, ...humanoids, ...Object.keys(layouts)];
-  assert.equal(new Set(ids).size, 24);
+  assert.equal(new Set(ids).size, 28);
   let total = 0;
   for (const id of ids) {
     const config = json('scripts/monsters/' + id + '.json');
-    const count = regular.includes(id) ? 12 : humanoids.includes(id) ? 15 : id === 'ignis' ? 4 : 9;
+    const count = gallery.includes(id) || id === 'ignis' ? 4 : regular.includes(id) ? 12 : humanoids.includes(id) ? 15 : 9;
     const frames = Array.from({ length: count }, (_, i) => i);
     const source = config.sheets.flatMap((page) => {
       assert.equal(page.frames.length, page.cols * page.rows, id);
@@ -44,7 +46,7 @@ test('every enemy animation and encounter form fits its deployed transparent atl
     const path = 'assets/monsters/' + id + '.webp';
     const grid =
       layouts[id] ??
-      (count === 12
+      (regular.includes(id)
         ? { width: 448, height: 320, feet: 292, columns: 4 }
         : { width: 640, height: 448, feet: 412, columns: 5 });
     if (config.grid) assert.deepEqual(config.grid, { ...grid, count }, id);
@@ -70,7 +72,7 @@ test('every enemy animation and encounter form fits its deployed transparent atl
     assert.equal(file.readUIntLE(24, 3) + 1, grid.width * grid.columns, id);
     assert.equal(file.readUIntLE(27, 3) + 1, grid.height * Math.ceil(count / grid.columns), id);
   }
-  assert.equal(total, 259);
+  assert.equal(total, 280);
 });
 
 test('special forms show the attack, petrification and exposed core on the host and guest clocks', () => {
@@ -79,6 +81,7 @@ test('special forms show the attack, petrification and exposed core on the host 
     ['minotaur', 'bull_charge_windup', 4],
     ['minotaur', 'bull_charge', 5],
     ['mimic', 'tongue_lash', 5],
+    ['mimic', 'swallow', 7],
     ['gargoyle', 'stone_guard', 7],
     ['gargoyle', 'stone_break', 7],
     ['gargoyle', 'sky_dive', 5],
@@ -87,6 +90,10 @@ test('special forms show the attack, petrification and exposed core on the host 
     ['griffin', 'storm_swoop', 5],
     ['chimera', 'abyss_blink_strike', 7],
     ['ossian', 'eyebeam_sweep', 4],
+    ['lich', 'raise_dead', 4],
+    ['lich', 'soul_volley', 5],
+    ['lich', 'grave_curse', 6],
+    ['lich', 'phase2_roar', 7],
     ['arachne', 'dash_slash', 5],
     ['vesper', 'breath_fire', 4],
     ['archdemon', 'chain_dash_rush', 8],
@@ -94,6 +101,9 @@ test('special forms show the attack, petrification and exposed core on the host 
   ])
     assert.equal(pose(kind, state), index, kind + ' ' + state);
   assert.equal(pose('ignis', 'idle', { open: true }), 1);
+  assert.equal(pose('lich', 'stalk', { drift: 'advance' }), 2);
+  assert.equal(pose('lich', 'stalk', { drift: 'retreat' }), 3);
+  assert.equal(pose('lich', 'stalk', { flash: true }), 8);
   assert.equal(pose('gargoyle', 'stone_guard', { azure: true, flash: true }), 7);
   assert.equal(pose('cerberus', 'hound_pounce', { moving: true }), 5);
   assert.equal(pose('arachne', 'stalk', { t: 0.15, moving: true }), 3);

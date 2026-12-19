@@ -4,7 +4,7 @@ import { flare, wheel } from '../boss/Spells';
 
 export type EnemySpellPose = { frame: number } & (
   | { kind: 'blink' | 'phase'; x: number; y: number }
-  | { kind: 'shield' | 'orb' | 'curse' | 'fire' | 'web' | 'screech' }
+  | { kind: 'shield' | 'orb' | 'curse' | 'fire' | 'web' | 'screech' | 'spores' | 'bite' }
 );
 type Kind = EnemySpellPose['kind'];
 type Actor = { x: number; groundY: number; z: number; facing: number };
@@ -19,6 +19,25 @@ export function spellFrame(progress: number) {
 
 function paint(d: Ink, kind: Kind, u: number) {
   const a = u * tau;
+  if (kind === 'spores') {
+    d.glow(0, 0, 45, '#a0ef45', 0.45);
+    d.oval(0, 0, 45, 45, '#80ff4622', '#dbff8c', 1.2);
+    for (let i = 0; i < 18; i++) {
+      const angle = 2.4 * i + u;
+      const r = 10 + ((i * 13 + u * 25) % 32);
+      d.oval(r * Math.cos(angle), r * Math.sin(angle), 1.7, 3.4, '#f3ffa3', '#72b431', 1);
+    }
+    return;
+  }
+  if (kind === 'bite') {
+    d.glow(0, 0, 28, '#ec2842');
+    for (const side of [-1, 1]) {
+      d.at(0, (18 - u * 12) * side, 0, () => {
+        d.path('M-15 3L-10 -10L-6 1L0 -6L6 1L10 -10L15 3Q0 7 -15 3Z', '#fff1cc', '#9e1036');
+      }, 1, side);
+    }
+    return;
+  }
   if (kind === 'shield') {
     // A polished sliver in front of the knight, with light traveling up it.
     const shimmer = (Math.sin(a) + 1) / 2;
@@ -126,6 +145,10 @@ export class EnemyMagic {
       return;
     }
     const { x, groundY, z, facing } = actor;
+    if (kind === 'spores') {
+      fx.setPosition(x, groundY).setDepth(groundY - 1).setScale(96 / 45, 48 / 45).setAlpha(0.55 + u * 0.45);
+      return;
+    }
     if (kind === 'screech') {
       fx.setPosition(x, groundY - z - 20).setDepth(groundY + 11)
         .setScale((50 + 125 * u) / 86, (22 + 54 * u) / 86).setAlpha(1 - u);

@@ -16,6 +16,7 @@ const floors: Record<StageId, FloorArt> = {
   stage2b: { crop: [148, 550, 1132, 705], shade: '#241020', metal: '#ee9378', stone: '#563435' },
   stage3: { crop: [0, 532, 1280, 662], shade: '#1a0f1e', metal: '#ffa250', stone: '#50332a' },
   stage4: { crop: [0, 532, 1280, 662], shade: '#111b38', metal: '#abdbff', stone: '#323a54' },
+  stage4b: { crop: [0, 532, 1280, 662], shade: '#29143d', metal: '#b9a7ed', stone: '#48355c' },
   stage5: { crop: [190, 581, 1090, 715], shade: '#1a0c22', metal: '#da8366', stone: '#422135' },
 };
 
@@ -335,6 +336,21 @@ export function paintStageFloor(c: Brush, id: StageId, source: HTMLImageElement 
       break;
     case 'stage4':
       compass(c, art.metal);
+      break;
+    case 'stage4b':
+      for (let x = 128; x < FLOOR_WIDTH; x += 512) {
+        c.save();
+        c.translate(x, 86);
+        c.scale(1, 0.55);
+        c.globalAlpha = 0.34;
+        ring(c, 97, art.metal, 2);
+        ring(c, 85, art.metal);
+        spokes(c, 20, () => draw(c, 'M-3 -89 L0 -97 L3 -89 Z', art.metal));
+        draw(c, 'M-69 0 Q0 -82 69 0 Q0 82 -69 0Z', ink, art.metal, 3);
+        ring(c, 37, '#85f0da', 3);
+        draw(c, 'M0 -32 L12 0 L0 32 L-12 0Z', '#85f0da');
+        c.restore();
+      }
       break;
     case 'stage5':
       runner(c, true);

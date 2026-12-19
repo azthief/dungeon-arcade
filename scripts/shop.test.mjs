@@ -56,10 +56,11 @@ function hero(patch = {}) {
 test('the title has a default stall and each route has its own stock, charm and departure', () => {
   assert.equal(merchantStage(), 'stage1');
   assert.equal(merchantStage('stage5'), 'stage1');
+  assert.equal(merchantStage('stage4b'), 'stage4');
   assert.deepEqual(MERCHANT_STAGES, ['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4']);
   assert.deepEqual(
     MERCHANT_STAGES.map((id) => MERCHANTS[id].destination),
-    ['stage2_branch', 'stage3', 'stage3', 'stage4', 'stage5']
+    ['stage2_branch', 'stage3', 'stage3', 'stage4_branch', 'stage5']
   );
   const absent = ['eclipse_relic', 'eclipse_relic', 'crimson_flame', 'silver_storm', 'crimson_flame'];
   const bundles = new Set();

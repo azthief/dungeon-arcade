@@ -75,7 +75,7 @@ export class TitleScene extends Phaser.Scene {
     else if (e.code === 'F2') this.command('crt');
     else if (e.code === 'Escape' || e.code === 'Backspace') this.command('close');
     else if (e.code === 'Enter' || e.code === 'NumpadEnter') this.command('play');
-    else if (/^(?:Digit|Numpad)[1-7]$/.test(e.code)) this.selectStage(Number(e.code.slice(-1)) - 1);
+    else if (/^(?:Digit|Numpad)[1-8]$/.test(e.code)) this.selectStage(Number(e.code.slice(-1)) - 1);
     else {
       // Capture short taps even when both key events occur in one frame.
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.selectClass(this.selectedIdx - 1);
@@ -157,7 +157,7 @@ export class TitleScene extends Phaser.Scene {
     soundEngine.playGoChime();
     const chosen = CLASS_LIST[this.selectedIdx];
     const stageId = destinations[this.selectedStageIdx];
-    const gold = { stage1: 0, shop: 850, stage2a: 450, stage2b: 450, stage3: 750, stage4: 950, stage5: 1200 }[
+    const gold = { stage1: 0, shop: 850, stage2a: 450, stage2b: 450, stage3: 750, stage4: 950, stage4b: 950, stage5: 1200 }[
       stageId
     ];
     const carryover =

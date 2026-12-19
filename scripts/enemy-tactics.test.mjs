@@ -77,6 +77,23 @@ test('lunge checks the actual lane and the committed side, including mirrored st
   }
 });
 
+test('spores fill the marked ellipse on both sides, while bite and statue charges only land in front', () => {
+  const attacker = { x: 400, groundY: 400, facing: 1 };
+  const hit = (type, variant, dx, dy, z = 0) => inStrikeRange(
+    type, variant, false, 64, attacker, 400, { x: 400 + dx, groundY: 400 + dy, z }
+  );
+  assert.ok(hit('spore_mite', 'spores', -96, 0));
+  assert.ok(hit('spore_mite', 'spores', 0, 48));
+  assert.equal(hit('spore_mite', 'spores', 90, 42), false);
+  assert.equal(hit('spore_mite', 'spores', 0, 0, 60), false);
+  assert.equal(hit('intellect_devourer', 'curse', 20, 0), false);
+  for (const [type, variant] of [['ghoul', 'bite'], ['weeping_statue', 'melee']]) {
+    assert.ok(hit(type, variant, 50, 24));
+    assert.equal(hit(type, variant, -30, 0), false);
+    assert.equal(hit(type, variant, 0, 32), false);
+  }
+});
+
 test('follow-up reach, sonic circles, projectiles and heavy attacks have distinct coverage', () => {
   const attacker = { x: 400, groundY: 402, facing: 1 };
   const hit = (type, variant, x, second = false) => inStrikeRange(

@@ -47,6 +47,42 @@ export class Projectile {
       this.kind === 'lava_wave' || this.kind === 'boss_shockwave');
   }
 
+  public get inflictsSlow(): boolean {
+    return this.kind === 'magma_web' && !this.inflictsPoison;
+  }
+
+  public reflect(shooter: { x: number; groundY: number }, mirrorShield: boolean): void {
+    this.fromPlayer = false;
+    this.reflected = true;
+    if (mirrorShield && this.kind === 'silver_bolt' && this.vz < 0) {
+      // Reverse the full flight vector at contact, including lane drift. The
+      // returned shot passes through the launch position, even if Sylvia moved.
+      this.vx = -this.vx;
+      this.vy = -this.vy;
+      this.vz = -this.vz;
+    } else {
+      const dx = shooter.x - this.x;
+      const dy = shooter.groundY - this.groundY;
+      const distance = Math.max(1, Math.hypot(dx, dy));
+      this.vx = dx / distance * 560;
+      this.vy = dy / distance * 560;
+      this.vz = 0;
+      this.z = 30;
+      this.sprite.setAngle(0);
+    }
+    this.damage = Math.max(14, Math.round(this.damage * 0.9));
+    this.lifeMs = Math.max(this.lifeMs, 1800);
+    this.hitSet.clear();
+    this.sprite.setFlipX(this.vx < 0).setTint(0x9cf8ff);
+  }
+
+  public overlapsHeroHeight(feetZ: number, height: number): boolean {
+    if (this.reflected && this.kind === 'silver_bolt' && this.vz > 0) {
+      return this.z >= feetZ - 10 && this.z <= feetZ + height + 10;
+    }
+    return feetZ < (this.kind === 'boss_shockwave' || this.kind === 'lava_wave' ? 32 : 62);
+  }
+
   constructor(
     scene: Phaser.Scene,
     kind: ProjectileKind,

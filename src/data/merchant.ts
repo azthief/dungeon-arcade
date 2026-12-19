@@ -3,7 +3,7 @@ import { CLASS_LIST, CLASS_MAP } from './classes';
 import { createInitialRingSlots } from './items';
 import { getClassSkill } from './skills';
 import { WEAPON_MAP, getWeaponDisplayName } from './weapons';
-import type { CarryoverState, ClassId, RingItemId, SkillId, StageId, WeaponId } from '../types/game';
+import type { CarryoverState, ClassId, RingItemId, SkillId, StageDestination, StageId, WeaponId } from '../types/game';
 
 export const MERCHANT_STAGES = ['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4'] as const;
 export type MerchantStage = (typeof MERCHANT_STAGES)[number];
@@ -14,7 +14,7 @@ export interface Merchant {
   name: string;
   sign: string;
   greeting: string;
-  destination: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5';
+  destination: StageDestination;
   bundle: { name: string; contents: Stock; price: number };
   special: WeaponId | SkillId;
   provisions: Stock;
@@ -92,7 +92,7 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
     name: '화로지기 도른',
     sign: '잿불 대장간',
     greeting: '내 화로에서 막 꺼냈지. 아직 열기가 남아 있어!',
-    destination: 'stage4',
+    destination: 'stage4_branch',
     bundle: {
       name: '대장장이의 배낭',
       contents: [
@@ -140,6 +140,8 @@ export function previewMerchant(search: string): MerchantStage | undefined {
 }
 
 export function merchantStage(id?: StageId): MerchantStage {
+  // Both sky bridges meet at Sera’s last workshop before the throne.
+  if (id === 'stage4b') return 'stage4';
   return id && id !== 'stage5' ? id : 'stage1';
 }
 

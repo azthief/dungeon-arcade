@@ -2,7 +2,9 @@
 
 The following prompts produced the transparent source illustrations in `art/` using the built-in image generation tool with `transparent_background` enabled. Source pages are stored as lossless WebP. Only the archdemon prompt used a reference, the project's [Ashvael demon still](../../public/assets/backgrounds/stillcut_ashvael_demon.png). The registration files describe these particular drawings. Recheck the guides after generating a replacement.
 
-The first three sheets have five columns and three rows. Ossian, Arachne, Vesper and the archdemon each have three columns and three rows. Ignis uses two columns and two rows for the closed gate, exposed core, intact fist and broken fist. The game animates each hand independently.
+The first three sheets have five columns and three rows. The lich, Ossian, Arachne, Vesper and the archdemon each have three columns and three rows. Ignis uses two columns and two rows for the closed gate, exposed core, intact fist and broken fist. The game animates each hand independently.
+
+The crypt lich uses `art/lich.webp`. The nine poses cover two idle frames, advance, retreat, raising the dead, a soul volley, the grave curse, the second phase transition and recoil. The game draws the spirit effects separately.
 
 ## malakor
 

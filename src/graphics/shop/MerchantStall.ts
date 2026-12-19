@@ -1,4 +1,6 @@
 import { getAssetManifest, resolvePublicAssetUrl } from '../../assets/AssetManifest';
+import { STAGE_DEFS } from '../../data/stages';
+import { journeyRoutes } from '../../net/CoopProtocol';
 import { CLASS_MAP } from '../../data/classes';
 import { MAGE_SPELLS } from '../../data/mageSpells';
 import {
@@ -14,7 +16,7 @@ import {
 import { getClassSkill } from '../../data/skills';
 import { WEAPON_MAP, getWeaponDisplayName } from '../../data/weapons';
 import type { ClassId, CarryoverState } from '../../types/game';
-import type { BranchVoteResult, Stage2BranchId, TransitionMemberStatus } from '../../net/CoopProtocol';
+import type { BranchVoteResult, StageBranchId, TransitionMemberStatus } from '../../net/CoopProtocol';
 import { journey, destinationTitle } from './Journey';
 import { shopFrame, supplyFrame } from './ShopArt';
 import './shop.css';
@@ -131,7 +133,7 @@ export class MerchantStall {
         ${browsing ? `<button data-action="title">‹ 영웅 선택</button><span class="browse"><kbd>3</kbd><kbd>4</kbd> 상점 이동　${MERCHANT_STAGES.indexOf(stage) + 1} / ${MERCHANT_STAGES.length}</span>` : ''}
         ${coop ? '<div class="party" aria-live="polite"></div>' : ''}
         <div class="shopping"><span><kbd>↑ ↓</kbd> 선택</span><span><kbd>← →</kbd> 분류</span><span><kbd>Enter / J</kbd> 구매·장착</span><span><kbd>Tab / Esc</kbd> 다음 여정</span></div>
-        <div class="travel"><span><kbd>방향키</kbd> 선택</span><span><kbd>Enter / J</kbd> ${coop ? (destination === 'stage2_branch' ? '투표' : '준비 전환') : '출발'}</span><span><kbd>Esc</kbd> 상점</span></div>
+        <div class="travel"><span><kbd>방향키</kbd> 선택</span><span><kbd>Enter / J</kbd> ${coop ? (journeyRoutes(destination).length === 2 ? '투표' : '준비 전환') : '출발'}</span><span><kbd>Esc</kbd> 상점</span></div>
       </footer>
     </div>`;
     const painting = this.find<HTMLImageElement>('.merchant');
@@ -243,14 +245,14 @@ export class MerchantStall {
     this.find('.back').classList.toggle('chosen', index === 2);
   }
 
-  party(members: TransitionMemberStatus[], ready: boolean, vote?: Stage2BranchId, decision?: BranchVoteResult) {
+  party(members: TransitionMemberStatus[], ready: boolean, vote?: StageBranchId, decision?: BranchVoteResult) {
     const count = members.filter((m) => m.ready).length;
     const party = this.find('.party');
     party.replaceChildren(
       ...members.map((m) => {
         const label = document.createElement('span');
         label.classList.toggle('prepared', m.ready);
-        label.textContent = `P${m.slot + 1} ${m.ready ? '준비' : '대기'}${m.vote ? ' · ' + m.vote.slice(-2).toUpperCase() : ''}`;
+        label.textContent = `P${m.slot + 1} ${m.ready ? '준비' : '대기'}${m.vote ? ' · ' + STAGE_DEFS[m.vote].stageCode.replace('STAGE ', '') : ''}`;
         return label;
       })
     );
@@ -273,7 +275,7 @@ export class MerchantStall {
         ' 대 ' +
         decision.votesB +
         '　·　' +
-        (decision.winner === 'stage2a' ? '지하 납골당' : '핏빛 수도원') +
+        STAGE_DEFS[decision.winner].titleKo +
         ' 출발 예정';
   }
 

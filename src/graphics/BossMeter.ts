@@ -12,7 +12,7 @@ export interface BossCaption {
 export function bossCaption(boss: BossBase, name: string): BossCaption {
   if (boss instanceof SecretMidBoss && boss.archetype === 'gargoyle') {
     const state = boss.getCurrentPatternName();
-    const phaseLabel = state === 'stone_guard' ? '석화  −75%' : state === 'stone_break' ? '균열!' :
+    const phaseLabel = state === 'stone_guard' ? '석화 · 타격당 1' : state === 'stone_break' ? '균열!' :
       boss.phase === 2 ? '광폭화' : '활성';
     return { name: boss.displayNameKo, phaseLabel, color: boss.hudBarColorPhase1 };
   }

@@ -1,14 +1,33 @@
 type Target = { x: number; groundY: number; z: number };
 
 export type Beam =
-  | { kind: 'eye'; x: number; y: number; tx: number; ty: number }
+  | { kind: 'eye'; x: number; y: number; tx: number; ty: number; blocked?: boolean }
   | { kind: 'breath' | 'eclipse'; x: number; lane: number; facing: number };
+
+type EyeBeam = Extract<Beam, { kind: 'eye' }>;
+
+// Intersect the ray with each resting guardian's silhouette, starting at
+// the eye. Both the renderer and collision checks use the nearest cutoff.
+export function clipEyeBeam(beam: EyeBeam, statues: ReadonlyArray<Pick<Target, 'x' | 'groundY'>>): EyeBeam {
+  const dx = beam.tx - beam.x;
+  const dy = beam.ty - beam.y;
+  if (!dx) return beam;
+  let end = 1;
+  for (const statue of statues) {
+    const t = (statue.x - beam.x) / dx;
+    if (t <= 0 || t > end) continue;
+    const y = beam.y + t * dy;
+    if (y >= statue.groundY - 94 && y <= statue.groundY) end = t;
+  }
+  return end < 1 ? { ...beam, tx: beam.x + dx * end, ty: beam.y + dy * end, blocked: true } : beam;
+}
 
 function touches(beam: Beam, p: Target): boolean {
   if (beam.kind === 'eye') {
     const dx = beam.tx - beam.x;
     const dy = beam.ty - beam.y;
     const px = p.x - beam.x;
+    if (beam.blocked && (p.x - beam.tx) * dx > 0) return false;
     const py = p.groundY - 26 - beam.y;
     const t = Math.max(0, Math.min(1, (px * dx + py * dy) / Math.max(1, dx * dx + dy * dy)));
     return Math.hypot(px - t * dx, py - t * dy) < 34;

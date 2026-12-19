@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ClassId, EnemyType } from '../types/game';
 import { generateCharmIcons } from './CharmIcons';
+import { galleryKinds, gallerySheet } from './GalleryCreatures';
 import { PixelCanvas } from './PixelRenderer';
 import { lootTextures, treasureSheet } from './StageTreasure';
 
@@ -104,7 +105,7 @@ const HERO_PALETTES: Record<ClassId, CharacterPalette> = {
   },
 };
 
-const ENEMY_PALETTES: Record<EnemyType, CharacterPalette> = {
+const ENEMY_PALETTES = {
   skeleton: {
     outline: '#0f0a10',
     armorDark: '#3f3d47',
@@ -1379,7 +1380,7 @@ export function generateAllSprites(scene: Phaser.Scene): void {
   });
 
   // 2. Generate 5 standard humanoid enemy spritesheets
-  (['skeleton', 'cultist', 'wraith', 'ghoul', 'crimson_knight', 'mirror_knight', 'shadow_thief'] as EnemyType[]).forEach((enemyType) => {
+  (['skeleton', 'cultist', 'wraith', 'ghoul', 'crimson_knight', 'mirror_knight', 'shadow_thief'] as const).forEach((enemyType) => {
     const pc = new PixelCanvas(unitFramePx * totalFrames, unitFramePx, scale);
     const pal = ENEMY_PALETTES[enemyType];
     for (let f = 0; f < totalFrames; f++) {
@@ -1400,9 +1401,14 @@ export function generateAllSprites(scene: Phaser.Scene): void {
     createFighterAnims(scene, `enemy_${beastType}`);
   });
 
+  for (const kind of galleryKinds) {
+    registerCanvasSpriteSheet(scene, `enemy_${kind}`, gallerySheet(kind), 112, 112);
+    createFighterAnims(scene, `enemy_${kind}`);
+  }
+
   // 3. Generate Boss spritesheets (larger 84x84 virtual pixels -> 168x168)
   const bossFramePx = 84;
-  (['malakor', 'ossian', 'carmilla', 'ignis', 'vesper', 'ashvael'] as EnemyType[]).forEach((bossType) => {
+  (['malakor', 'ossian', 'lich', 'carmilla', 'ignis', 'vesper', 'ashvael'] as const).forEach((bossType) => {
     const bossPc = new PixelCanvas(bossFramePx * totalFrames, bossFramePx, scale);
     for (let f = 0; f < totalFrames; f++) {
       if (bossType === 'ossian') {
@@ -1414,7 +1420,7 @@ export function generateAllSprites(scene: Phaser.Scene): void {
       } else if (bossType === 'ashvael') {
         drawAshvaelBossFrame(bossPc, f, bossFramePx, ENEMY_PALETTES.ashvael);
       } else {
-        drawHumanoidFrame(bossPc, f, bossFramePx, bossType, ENEMY_PALETTES[bossType], true);
+        drawHumanoidFrame(bossPc, f, bossFramePx, bossType, ENEMY_PALETTES[bossType === 'lich' ? 'wraith' : bossType], true);
       }
     }
     registerCanvasSpriteSheet(scene, `enemy_${bossType}`, bossPc.canvas, bossFramePx * scale, bossFramePx * scale);

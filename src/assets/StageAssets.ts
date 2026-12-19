@@ -23,7 +23,7 @@ export function streamLaterEncounters(scene: Phaser.Scene, stage: StageDefinitio
   preloadRoutes(scene, stage.id);
   queueManifestPhaserLoads(scene, manifest, new Set(), stage.id, laterEnemies(stage), true);
   const forms = {
-    malakor: null, ossian: 'ossian', carmilla: 'arachne',
+    malakor: null, lich: 'lich', ossian: 'ossian', carmilla: 'arachne',
     ignis: 'ignis', vesper: 'vesper', ashvael: 'archdemon',
   } as const;
   const form = forms[stage.bossType];

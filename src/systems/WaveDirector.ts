@@ -8,11 +8,12 @@ const formations: Record<StageId, Formation[]> = {
   stage2b: ['advance', 'crossfire', 'pincer'],
   stage3:  ['pack', 'crossfire', 'pincer'],
   stage4:  ['pack', 'ambush', 'pincer'],
+  stage4b: ['advance', 'pincer', 'ambush', 'crossfire'],
   stage5:  ['crossfire', 'ambush', 'pincer', 'advance'],
 };
 
-const isRanged = (sp: WaveSpawn) => sp.type === 'cultist' || sp.type === 'magma_spider';
-const isFast = (sp: WaveSpawn) => ['hellhound', 'ghoul', 'blood_bat'].includes(sp.type);
+const isRanged = (sp: WaveSpawn) => ['cultist', 'magma_spider', 'intellect_devourer'].includes(sp.type);
+const isFast = (sp: WaveSpawn) => ['hellhound', 'ghoul', 'blood_bat', 'spore_mite'].includes(sp.type);
 
 export function chooseFormation(stage: StageId, wave: WaveDefinition, previous?: Formation, roll = Math.random()): Formation {
   if (wave.authoredFormation) return 'authored';

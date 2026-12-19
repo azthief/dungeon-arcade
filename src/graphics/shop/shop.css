@@ -757,6 +757,10 @@
   inset: 0;
   background: linear-gradient(90deg, #07070be0, transparent 80%), linear-gradient(transparent 65%, #12080791);
 }
+#waystation [data-route='stage4b'] .scene {
+  background-color: #c37bfd;
+  background-blend-mode: multiply;
+}
 #waystation .chapter,
 #waystation .scene strong {
   position: absolute;

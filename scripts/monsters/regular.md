@@ -1,12 +1,14 @@
 # Regular enemy sprite sheets
 
-The built-in image generation tool produced one 1536 × 1024 transparent PNG per enemy with `transparent_background` enabled and no reference images. The lossless WebP sources in `scripts/monsters/art/` retain the original alpha. Each JSON file registers its own source pages. Repeating a prompt will give different coordinates, so review the anchors before replacing the source.
+The built-in image generation tool produced one 1536 × 1024 transparent PNG per original enemy with `transparent_background` enabled and no reference images. The lossless WebP sources in `scripts/monsters/art/` retain the original alpha. Each JSON file registers its own source pages. Repeating a prompt will give different coordinates, so review the anchors before replacing the source.
 
 ## Packing and review
 
 From the repository root, run `node scripts/monsters/pack.mjs skeleton --preview` to inspect the result in `.cache/monsters/skeleton/preview.png` and `report.json`. Run the same command without `--preview` to write `public/assets/monsters/skeleton.webp`. Substitute any identifier in the table for `skeleton`. To import a new transparent source, use `cwebp -lossless source.png -o scripts/monsters/art/skeleton.webp` before adjusting the matching JSON.
 
-Each atlas uses four columns and three rows of 448 × 320 cells with the actor pivot at (224, 292). Read cells from left to right. Frames 0–1 are idle, 2–5 are locomotion, 6–8 are the attack or cast, 9 is guard, 10 is recoil and 11 is knockdown. The game displays the cells at half size.
+Each original atlas uses four columns and three rows of 448 × 320 cells with the actor pivot at (224, 292). Read cells from left to right. Frames 0–1 are idle, 2–5 are locomotion, 6–8 are the attack or cast, 9 is guard, 10 is recoil and 11 is knockdown. The game displays the cells at half size.
+
+The three Gallery of Eyes enemies share one source image, `art/gallery.webp`. Each uses a single row of four poses in its own packed atlas, with the same cell size and pivot. The manifest maps these poses to the combat animations.
 
 | Enemy | Reference height in game pixels | Registration and design |
 | --- | ---: | --- |
@@ -20,6 +22,9 @@ Each atlas uses four columns and three rows of 448 × 320 cells with the actor p
 | `hellhound` | 80 | The planted feet define the idle baseline. Both the extended gallop and biting leap lift clear of it. |
 | `blood_bat` | 80 | The torso sets the hover height so the body stays level through the upstroke and downstroke. Only the last frame rests on the ground. |
 | `magma_spider` | 74 | The rear shell sets the scale while the raised front legs and mandibles lead the attack. |
+| `weeping_statue` | 114 | A seated angel guards the beam lane before unfolding its wings for a charge. |
+| `spore_mite` | 70 | Green fungal sacs swell during the poison burst. |
+| `intellect_devourer` | 90 | The central pink eye stays visible above the tendrils during a curse. |
 
 ## Generation prompts
 

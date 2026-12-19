@@ -10,6 +10,9 @@ import { EclipseGauge, EclipseAction, EclipseBlock } from '../systems/EclipseGau
 import { InputSnapshot } from '../systems/InputManager';
 import { drawKnockdownStars, Fighter } from './Fighter';
 import { soundEngine } from '../audio/SoundEngine';
+import { drawRestraint, type CaptureKind } from '../graphics/Restraint';
+
+type StatusDamage = 'burn' | 'poison' | 'petrify' | CaptureKind | 'shared';
 
 export interface PlayerHitboxEvent {
   x: number;
@@ -61,7 +64,7 @@ export interface PlayerCallbacks {
   onMercenaryWhirlwindTick?: (player: Player) => void;
   onWitchHunterAirStep?: (player: Player) => void;
   onClericJumpLand?: (player: Player) => void;
-  onStatusDamage?: (player: Player, damage: number, status: 'burn' | 'poison') => void;
+  onStatusDamage?: (player: Player, damage: number, status: StatusDamage) => void;
   onStatusChanged?: (player: Player, status: 'sleep' | 'wake_timeout' | 'wake_hit' | 'wake_ally' | 'poison') => void;
   onSlideDust: (x: number, groundY: number, dir: 1 | -1) => void;
   onBackhopBurst: (x: number, groundY: number, z: number, facing: 1 | -1) => void;
@@ -154,6 +157,13 @@ export class Player extends Fighter {
   // Sleep and poison only affect heroes. Burn is shared by all fighters.
   public sleepTimerMs = 0;
   public poisonTimerMs = 0;
+  public webTimerMs = 0;
+  private capture?: {
+    source: Fighter;
+    kind: CaptureKind;
+    remainingMs: number;
+    untilBiteMs: number;
+  };
   private poisonTickTimerMs = 0;
   private knockdownLaunchElapsed = 0;
   private knockdownDownTimer = 0;
@@ -227,6 +237,7 @@ export class Player extends Fighter {
   }
 
   public arriveAtPassage(x: number, y: number, facing: 1 | -1): void {
+    this.releaseCapture();
     this.x = x;
     this.groundY = y;
     this.facing = facing;
@@ -248,8 +259,28 @@ export class Player extends Fighter {
     return this.poisonTimerMs > 0;
   }
 
+  private interruptActions(): void {
+    this.attackTimer = this.whirlwindTimer = this.magicCastTimer = this.throwingMs = this.megaCrashTimer = 0;
+    this.dashDir = this.comboStep = this.slideTimer = this.backhopTimer = 0;
+    this.isBackhopping = this.paladinDiveArmed = this.clericJumpSlamArmed = false;
+    this.isJumpAttack = this.isDashAttack = this.isStunStrike = this.isRisingLauncher = false;
+    this.guarding = this.comboQueued = false;
+    this.finishWindow.reset();
+    this.vx = this.vy = 0;
+  }
+
+  public petrify(damage: number): void {
+    if (!this.alive || this.captureKind) return;
+    this.takeStatusDamage(damage, 'petrify');
+    if (!this.alive || this.awakened) return;
+    this.stunTimer = 1800;
+    this.interruptActions();
+    this.vz = 0;
+    this.playAnim('hurt', false);
+  }
+
   public applySleep(durationMs = 10000): boolean {
-    if (!this.alive || this.sleepTimerMs > 0) return false;
+    if (!this.alive || this.sleepTimerMs > 0 || this.capture) return false;
     this.sleepTimerMs = durationMs;
     this.dashDir = 0;
     this.guarding = false;
@@ -291,9 +322,86 @@ export class Player extends Fighter {
     return this.slideTimer > 0;
   }
 
+  public get captureKind(): CaptureKind | undefined {
+    return this.capture?.kind;
+  }
+
+  public get captureMs(): number {
+    return this.capture?.remainingMs ?? 0;
+  }
+
+  public isCapturedBy(source: Fighter): boolean {
+    return this.capture?.source === source;
+  }
+
+  public tryCapture(source: Fighter, kind: CaptureKind): boolean {
+    if (!source.alive || !this.alive || this.capture || this.isKnockedDown() || this.knockdownTimer > 0 ||
+        this.invulnTimer > 0 || this.isEvadeInvuln() || this.z > 40 ||
+        (this.guarding && (source.x - this.x) * this.facing >= 0)) return false;
+    this.capture = {
+      source, kind, remainingMs: kind === 'mimic' ? 3000 : 1000, untilBiteMs: kind === 'mimic' ? 500 : 250,
+    };
+    this.wakeFromSleep('hit');
+    this.interruptActions();
+    this.vz = this.z = 0;
+    if (kind === 'mimic') {
+      this.x = source.x;
+      this.groundY = source.groundY;
+      this.sprite.setVisible(false);
+      this.shadow.setVisible(false);
+    }
+    this.playAnim('hurt', false);
+    return true;
+  }
+
+  public releaseCapture(source?: Fighter): void {
+    if (!this.capture || (source && !this.isCapturedBy(source))) return;
+    if (this.capture.kind === 'mimic') {
+      this.sprite.setVisible(true);
+      this.shadow.setVisible(true);
+    }
+    this.capture = undefined;
+    this.statusFxGfx.clear();
+    if (this.alive) {
+      this.invulnTimer = Math.max(this.invulnTimer, 360);
+      this.playAnim('idle', false);
+    }
+  }
+
+  public takeSharedDamage(source: Fighter, amount: number): void {
+    if (this.alive && this.captureKind === 'mimic' && this.isCapturedBy(source) && amount > 0) {
+      this.takeStatusDamage(amount, 'shared');
+    }
+  }
+
+  private updateCapture(dtMs: number): void {
+    const capture = this.capture;
+    if (!capture) return;
+    if (!this.alive || !capture.source.alive) {
+      this.releaseCapture();
+      return;
+    }
+    this.vx = this.vy = this.vz = 0;
+    const elapsed = Math.min(dtMs, capture.remainingMs);
+    capture.remainingMs -= elapsed;
+    capture.untilBiteMs -= elapsed;
+    // A lethal tick may release the victim via awakening or defeat.
+    while (this.capture === capture && capture.untilBiteMs <= 1e-6) {
+      capture.untilBiteMs += capture.kind === 'mimic' ? 500 : 250;
+      this.triggerHitFlash(90);
+      this.takeStatusDamage(capture.kind === 'mimic' ? 4 : 3, capture.kind);
+    }
+    if (capture.remainingMs <= 1e-6) this.releaseCapture(capture.source);
+  }
+
+  public applyWeb(): void {
+    if (this.alive) this.webTimerMs = 3000;
+  }
+
   public cleanseStatus(): boolean {
-    if (!this.isBurning() && !this.isPoisoned() && !this.isSleeping() && this.stunTimer <= 0) return false;
+    if (!this.isBurning() && !this.isPoisoned() && !this.isSleeping() && this.stunTimer <= 0 && this.webTimerMs <= 0) return false;
     this.clearBurn();
+    this.webTimerMs = 0;
     this.poisonTimerMs = 0;
     this.poisonTickTimerMs = 0;
     this.stunTimer = 0;
@@ -303,10 +411,11 @@ export class Player extends Fighter {
     return true;
   }
 
-  private takeStatusDamage(amount: number, status: 'poison' | 'burn'): void {
+  private takeStatusDamage(amount: number, status: StatusDamage): void {
     const prev = this.hp;
     this.hp = Math.max(0, prev - amount);
     this.recordDamageTrailHit(prev);
+    if (this.hp <= 0) this.releaseCapture();
     if (this.hp <= 0 && !this.tryAwakening()) {
       this.cleanseStatus();
       this.alive = false;
@@ -456,8 +565,12 @@ export class Player extends Fighter {
     return this.awakened && this.classDef.id === 'mercenary';
   }
 
+  private get webMoveRate(): number {
+    return this.webTimerMs > 0 ? 0.6 : 1;
+  }
+
   private get moveSpeed(): number {
-    const speed = this.classDef.stats.spd;
+    const speed = this.classDef.stats.spd * this.webMoveRate;
     return this.awakened ? speed * awakenings[this.classDef.id].speed : speed;
   }
 
@@ -481,12 +594,7 @@ export class Player extends Fighter {
     this.hp = 1;
     this.cleanseStatus();
     this.clearKnockdownState();
-    this.attackTimer = this.whirlwindTimer = this.magicCastTimer = this.throwingMs = this.megaCrashTimer = 0;
-    this.dashDir = this.comboStep = this.slideTimer = this.backhopTimer = 0;
-    this.isBackhopping = this.paladinDiveArmed = this.clericJumpSlamArmed = false;
-    this.guarding = this.comboQueued = false;
-    this.finishWindow.reset();
-    this.vx = this.vy = 0;
+    this.interruptActions();
     this.specialCooldownTimer = 0;
     this.spellCooldownsMs.fill(0);
     // Allow a reaction after the portrait, even inside a multi-hit attack.
@@ -583,7 +691,7 @@ export class Player extends Fighter {
   }
 
   public beginSpell(spell: MageSpell): boolean {
-    if (this.classDef.id !== 'mage' || !this.alive || this.isSleeping() || this.isKnockedDown() ||
+    if (this.classDef.id !== 'mage' || !this.alive || this.capture || this.stunTimer > 0 || this.isSleeping() || this.isKnockedDown() ||
       this.z > 2 || this.knockdownTimer > 0 || this.hurtTimer > 0 || this.magicCastTimer > 0 ||
       this.megaCrashTimer > 0 || this.spellCooldownsMs[spell.slot - 1] > 0) return false;
     this.spellCooldownsMs[spell.slot - 1] = spell.cooldownMs;
@@ -633,7 +741,7 @@ export class Player extends Fighter {
     knockbackX = 140,
     launchZ = 0
   ): 'hit' | 'guarded' | 'parried' | 'evaded' | 'armor' | 'ignored' {
-    if (!this.alive || this.invulnTimer > 0 || this.knockdownPhase !== 'none') return 'ignored';
+    if (!this.alive || this.capture || this.invulnTimer > 0 || this.knockdownPhase !== 'none') return 'ignored';
     if (this.evadeInvulnTimer > 0) return 'evaded';
 
     const incomingFromFront = (sourceX >= this.x && this.facing === 1) || (sourceX <= this.x && this.facing === -1);
@@ -755,6 +863,9 @@ export class Player extends Fighter {
   ): void {
     const dtMs = dtSec * 1000;
     const wasAirborne = this.z > 0;
+    const webbedMs = Math.min(dtMs, this.webTimerMs);
+    this.webTimerMs -= webbedMs;
+    const attackDeltaMs = dtMs - webbedMs * 0.3;
     this.passiveAuraTime += dtSec;
     this.eclipse.tick(dtMs);
     this.daggerCooldownMs = Math.max(0, this.daggerCooldownMs - dtMs);
@@ -806,6 +917,9 @@ export class Player extends Fighter {
     }
 
     const finalizePhysics = () => {
+      const attacking = this.attackTimer > 0 || this.whirlwindTimer > 0 || this.magicCastTimer > 0;
+      if (this.sprite.anims) this.sprite.anims.timeScale = attacking && this.webTimerMs > 0 ? 0.7 : 1;
+      if (attacking && this.motionActionTimer > 0) this.motionActionTimer += dtMs - attackDeltaMs;
       this.updateBasePhysics(dtSec, minX, maxX);
       // Keep the caster readable against the luminous invocation.
       if (this.magicCastTimer > 0 || this.megaCrashTimer > 0 || this.eclipse.activeMs > 0) {
@@ -844,6 +958,21 @@ export class Player extends Fighter {
       if (this.poisonTimerMs <= 0 && this.sleepTimerMs <= 0 && this.hitFlashTimer <= 0) {
         this.sprite.clearTint();
       }
+    }
+
+    if (this.capture) {
+      this.updateCapture(dtMs);
+      finalizePhysics();
+      return;
+    }
+
+    // Facing the gaze locks actions even while guarding or casting.
+    if (this.stunTimer > 0 && this.alive) {
+      this.vx = this.vy = 0;
+      finalizePhysics();
+      if (this.stunTimer > 0) this.sprite.setTint(0x998eae);
+      else this.sprite.clearTint();
+      return;
     }
 
     // Active Sleep Lock (Beholder Eye-Beam: lasts 10s, wakes only on timeout, taking damage, or ally touch!)
@@ -892,7 +1021,7 @@ export class Player extends Fighter {
 
     // Magic casting lock
     if (this.magicCastTimer > 0) {
-      this.magicCastTimer -= dtMs;
+      this.magicCastTimer -= attackDeltaMs;
       this.vx = 0;
       this.vy = 0;
       finalizePhysics();
@@ -1007,12 +1136,12 @@ export class Player extends Fighter {
     // Active Mercenary Flame Whirlwind (0.95s moveable 360° spinning multi-hit with Super Armor!)
     if (this.whirlwindTimer > 0) {
       this.whirlwindTimer = Math.max(0, this.whirlwindTimer - dtMs);
-      const spinSpd = this.classDef.stats.spd * 1.08;
+      const spinSpd = this.classDef.stats.spd * 1.08 * this.webMoveRate;
       this.vx = input.moveX * spinSpd;
       this.vy = input.moveY * spinSpd * 0.72;
 
       // Rapid visual spin flipping facing every 85ms
-      this.whirlwindSpinTimer -= dtMs;
+      this.whirlwindSpinTimer -= attackDeltaMs;
       if (this.whirlwindSpinTimer <= 0) {
         this.whirlwindSpinTimer = 85;
         this.facing = this.facing === 1 ? -1 : 1;
@@ -1022,7 +1151,7 @@ export class Player extends Fighter {
       }
 
       // Multi-hit whirlwind damage ticks every 155ms (~6 hits over 950ms)
-      this.whirlwindTickTimer -= dtMs;
+      this.whirlwindTickTimer -= attackDeltaMs;
       if (this.whirlwindTickTimer <= 0) {
         this.whirlwindTickTimer = 155;
         this.callbacks.onMercenaryWhirlwindTick?.(this);
@@ -1036,7 +1165,7 @@ export class Player extends Fighter {
     if (this.slideTimer > 0) {
       this.slideTimer -= dtMs;
       const progress = Phaser.Math.Clamp(1 - Math.max(0, this.slideTimer) / Player.SLIDE_DURATION_MS, 0, 1);
-      const initialSpeed = this.classDef.stats.spd * 2.75;
+      const initialSpeed = this.classDef.stats.spd * 2.75 * this.webMoveRate;
       const decay = Math.pow(1 - progress, 1.35);
       this.vx = this.slideDir * initialSpeed * (0.1 + 0.9 * decay);
       this.vy = 0;
@@ -1065,9 +1194,9 @@ export class Player extends Fighter {
     if (this.isBackhopping) {
       this.backhopTimer -= dtMs;
       const progress = Phaser.Math.Clamp(1 - Math.max(0, this.backhopTimer) / Player.BACKHOP_DURATION_MS, 0, 1);
-      const backSpeed = Math.max(295, this.classDef.stats.spd * 1.68);
+      const backSpeed = Math.max(295, this.classDef.stats.spd * 1.68) * this.webMoveRate;
       this.vx = this.backhopDir * backSpeed * (1 - 0.35 * progress);
-      this.vy = input.moveY * this.classDef.stats.spd * 0.22;
+      this.vy = input.moveY * this.classDef.stats.spd * 0.22 * this.webMoveRate;
       this.playAnim('backhop');
 
       this.backhopAfterimageTimer -= dtMs;
@@ -1188,7 +1317,7 @@ export class Player extends Fighter {
 
     // Active Attack state
     if (this.attackTimer > 0) {
-      this.attackTimer -= dtMs;
+      this.attackTimer -= attackDeltaMs;
       if (
         input.attackPressed &&
         !this.isJumpAttack &&
@@ -1242,7 +1371,7 @@ export class Player extends Fighter {
       // Movement physics during active attack
       if (this.paladinDiveArmed && this.z > 0) {
         // Paladin plunges diagonally downward fast
-        this.vx = this.facing * this.classDef.stats.spd * 1.45;
+        this.vx = this.facing * this.classDef.stats.spd * 1.45 * this.webMoveRate;
       } else if (this.isDashAttack || this.isStunStrike) {
         this.vx *= Math.pow(this.classDef.id === 'mercenary' && this.isDashAttack ? 0.32 : 0.14, dtSec);
       } else if (this.isRisingLauncher) {
@@ -1401,7 +1530,7 @@ export class Player extends Fighter {
   private renderPassiveAura(): void {
     if (!this.passiveAuraGfx.active) return;
     this.passiveAuraGfx.clear();
-    if (!this.alive) return;
+    if (!this.alive || this.capture) return;
 
     this.passiveAuraGfx.setDepth(this.groundY + 1);
     const pulse = 0.65 + 0.35 * Math.sin(this.passiveAuraTime * 10);
@@ -1482,7 +1611,7 @@ export class Player extends Fighter {
     this.vz = Math.round(this.classDef.stats.jumpVelocity * 0.88);
     if (input.moveX !== 0) {
       this.facing = input.moveX > 0 ? 1 : -1;
-      this.vx = this.facing * this.classDef.stats.spd * 1.2;
+      this.vx = this.facing * this.classDef.stats.spd * 1.2 * this.webMoveRate;
     }
     this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, 130);
     this.playAnim('jump', false);
@@ -1554,7 +1683,7 @@ export class Player extends Fighter {
     this.slideHitSet.clear();
     this.slideDustTimer = 0;
     this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, Player.SLIDE_EVADE_IFRAME_MS);
-    this.vx = dir * this.classDef.stats.spd * 2.75;
+    this.vx = dir * this.classDef.stats.spd * 2.75 * this.webMoveRate;
     this.vy = 0;
     this.playAnim('slide', false);
     soundEngine.playSlide();
@@ -1575,7 +1704,7 @@ export class Player extends Fighter {
     } else {
       this.vz = Math.min(this.vz, 130);
     }
-    this.vx = this.backhopDir * Math.max(295, this.classDef.stats.spd * 1.68);
+    this.vx = this.backhopDir * Math.max(295, this.classDef.stats.spd * 1.68) * this.webMoveRate;
     this.backhopAfterimageTimer = 0;
 
     this.playAnim('backhop', false);
@@ -1604,7 +1733,7 @@ export class Player extends Fighter {
     if (sk.guardBonusMs > 0) {
       this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, sk.guardBonusMs);
     }
-    this.vx = dir * Math.max(330, this.classDef.stats.spd * sk.lungeSpeedMult);
+    this.vx = dir * Math.max(330, this.classDef.stats.spd * sk.lungeSpeedMult) * this.webMoveRate;
     this.vy = 0;
     this.playAnim(this.classDef.id === 'witchhunter' ? 'attack2' : 'attack3', false);
     this.setMotionAction('attack_stun', this.attackTotalMs);
@@ -1629,7 +1758,7 @@ export class Player extends Fighter {
     this.attackHitFired = false;
     this.secondAttackHitFired = false;
     this.risingLauncherCooldownTimer = sk.cooldownMs;
-    this.vx = this.facing * Math.round(this.classDef.stats.spd * sk.lungeSpeedMult);
+    this.vx = this.facing * Math.round(this.classDef.stats.spd * sk.lungeSpeedMult) * this.webMoveRate;
     this.vy = 0;
     if (sk.selfLaunchVz > 0) {
       this.vz = sk.selfLaunchVz;
@@ -1690,7 +1819,7 @@ export class Player extends Fighter {
     this.attackTimer = this.attackTotalMs;
     this.attackHitFired = false;
     this.secondAttackHitFired = false;
-    this.vx = this.facing * this.classDef.stats.spd * (this.classDef.id === 'mercenary' ? 2.6 : 2.25);
+    this.vx = this.facing * this.classDef.stats.spd * (this.classDef.id === 'mercenary' ? 2.6 : 2.25) * this.webMoveRate;
     this.vy = 0;
     this.playAnim('attack3', false);
     this.setMotionAction(
@@ -1716,7 +1845,7 @@ export class Player extends Fighter {
     if (this.classDef.id === 'paladin') {
       // Paladin: fast diagonal dive-slam plunge!
       this.paladinDiveArmed = true;
-      this.vx = this.facing * this.classDef.stats.spd * 1.45;
+      this.vx = this.facing * this.classDef.stats.spd * 1.45 * this.webMoveRate;
       this.vz = Math.min(this.vz, -460);
       this.playAnim('attack3', false);
       this.setMotionAction('attack_dive', 420);
@@ -1978,6 +2107,10 @@ export class Player extends Fighter {
     if (!this.statusFxGfx.active) return;
     this.statusFxGfx.clear();
 
+    if (this.alive && (this.capture || this.webTimerMs > 0)) {
+      this.statusFxGfx.setDepth(this.groundY + 26);
+      drawRestraint(this.statusFxGfx, this.x, this.groundY, this.captureKind, this.captureMs, this.webTimerMs);
+    }
     if (!this.alive || !this.sprite.visible) {
       this.sleepZzzTexts.forEach((t) => t.setVisible(false));
       return;
@@ -2021,6 +2154,7 @@ export class Player extends Fighter {
   }
 
   public override destroy(): void {
+    this.releaseCapture();
     this.passiveAuraGfx.destroy();
     this.knockdownFxGfx.destroy();
     this.statusFxGfx.destroy();

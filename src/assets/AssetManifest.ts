@@ -433,6 +433,7 @@ export function resolveFighterSprite(scene: Phaser.Scene, baseTextureKey: string
   }
   const isBoss =
     baseTextureKey === 'enemy_malakor' ||
+    baseTextureKey === 'enemy_lich' ||
     baseTextureKey === 'enemy_ossian' ||
     baseTextureKey === 'enemy_carmilla' ||
     baseTextureKey === 'enemy_ignis' ||

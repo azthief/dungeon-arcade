@@ -180,6 +180,102 @@ test('skills, evasion, guard and locked controls interrupt a held dash without a
   }
 });
 
+test('petrification interrupts an attack and locks movement and inputs for 1.8 seconds', () => {
+  const { p, step } = actor();
+  step({ attackPressed: true });
+  assert.ok(p.attackTimer > 0);
+  const x = p.x;
+  p.petrify(19);
+  assert.equal(p.hp, p.maxHp - 19);
+  assert.equal(p.stunTimer, 1800);
+  for (let frame = 0; frame < 18; frame++) {
+    step({ moveX: 1, attackPressed: true, jumpPressed: true, megaCrashPressed: true }, 0.1);
+    assert.deepEqual([p.x, p.z, p.attackTimer], [x, 0, 0]);
+  }
+  assert.equal(p.stunTimer, 0);
+  step({ moveX: 1 });
+  assert.ok(p.x > x);
+});
+
+test('ghoul bite holds for one second and a killed or interrupted captor releases early', () => {
+  const source = { x: 20, groundY: 400, alive: true };
+  const { p, step } = actor();
+  step({ attackPressed: true });
+  assert.ok(p.tryCapture(source, 'ghoul'));
+  const x = p.x;
+  for (let frame = 1; frame <= 60; frame++) {
+    step({ moveX: 1, attackPressed: true, jumpPressed: true });
+    assert.equal(p.x, x);
+    assert.equal(p.z, 0);
+    assert.equal(p.attackTimer, 0);
+    assert.equal(p.hp, p.maxHp - 3 * Math.floor(frame / 15));
+    assert.equal(p.isCapturedBy(source), frame < 60);
+  }
+  step({ moveX: 1 }, 0.4);
+  assert.ok(p.x > x);
+  assert.ok(p.tryCapture(source, 'ghoul'));
+  p.releaseCapture({ ...source });
+  assert.ok(p.isCapturedBy(source));
+  source.alive = false;
+  step({}, 0.3);
+  assert.equal(p.captureMs, 0);
+  assert.equal(p.hp, p.maxHp - 12);
+});
+
+test('mimic hides its victim and only its own shared damage bypasses the three-second lock', () => {
+  const { p, step } = actor();
+  const mimic = { x: 60, groundY: 396, alive: true };
+  p.sprite.setVisible = visible => { p.sprite.visible = visible; };
+  assert.ok(p.tryCapture(mimic, 'mimic'));
+  assert.equal(p.sprite.visible, false);
+  assert.equal(p.takeDamage(20, 140), 'ignored');
+  assert.equal(p.tryCapture({ ...mimic }, 'ghoul'), false);
+  p.takeSharedDamage({ ...mimic }, 30);
+  p.takeSharedDamage(mimic, 5);
+  for (let tick = 1; tick <= 6; tick++) {
+    step({ moveX: -1, megaCrashPressed: true }, 0.5);
+    assert.deepEqual([p.x, p.groundY], [60, 396]);
+    assert.equal(p.hp, p.maxHp - 5 - 4 * tick);
+    assert.equal(p.captureMs, 3000 - tick * 500);
+  }
+  assert.equal(p.sprite.visible, true);
+  p.takeSharedDamage(mimic, 9);
+  assert.equal(p.hp, p.maxHp - 29);
+});
+
+test('lethal bites release the victim on both awakening and death, including a long frame', (t) => {
+  const random = t.mock.method(Math, 'random');
+  for (const awaken of [true, false]) {
+    random.mock.mockImplementation(() => awaken ? 0 : 0.99);
+    const { p, step } = actor();
+    p.hp = 1;
+    p.tryCapture({ x: 50, groundY: 400, alive: true }, 'mimic');
+    step({}, 1.6);
+    assert.equal(p.captureMs, 0);
+    assert.equal(p.alive, awaken);
+    assert.equal(p.hp, awaken ? 1 : 0);
+  }
+});
+
+test('webs slow walking and attack progress, refresh without stacking and can be cleansed', () => {
+  const { p, step } = actor();
+  p.applyWeb();
+  step({ moveX: 1 });
+  assert.equal(p.vx, p.classDef.stats.spd * 0.6);
+  p.applyWeb();
+  step({ attackPressed: true });
+  step({}, 0.1);
+  assert.equal(p.attackTimer, p.attackTotalMs - 70);
+  assert.ok(p.cleanseStatus());
+  step({}, 0.1);
+  assert.equal(p.attackTimer, p.attackTotalMs - 170);
+  step({}, 0.1);
+  p.applyWeb();
+  step({}, 3);
+  step({ moveX: 1 });
+  assert.equal(p.vx, p.classDef.stats.spd);
+});
+
 test('burn ticks four times over three seconds and refreshing it never stacks or defers damage', () => {
   const { p, step } = actor();
   p.applyBurn();

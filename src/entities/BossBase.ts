@@ -15,6 +15,10 @@ export type TelegraphStrikeStyle =
   | 'eclipse_meteor';
 
 export interface BossCallbacks {
+  getAliveHeroes?: () => Player[];
+  onPetrify?: (hero: Player, damage: number) => void;
+  onAwakenStatues?: () => void;
+  clipEyeBeam?: (beam: Extract<Beam, { kind: 'eye' }>) => Extract<Beam, { kind: 'eye' }>;
   onPhase2Awaken: (boss: BossBase) => void;
   onPhase3Awaken?: (boss: BossBase) => void;
   onBossMeleeHit: (damage: number, knockbackX: number, launchZ: number) => void;
@@ -66,7 +70,7 @@ export interface BossCallbacks {
 }
 
 const markerHeight: Partial<Record<BossPose['kind'], number>> = {
-  archdemon: 245, ignis: 285, mimic: 126, vesper: 210, arachne: 145,
+  archdemon: 245, ignis: 285, mimic: 126, vesper: 210, arachne: 145, lich: 198,
   minotaur: 181, gargoyle: 173, griffin: 181, chimera: 177, corona: 186, malakor: 180,
 };
 
@@ -205,6 +209,10 @@ export abstract class BossBase extends Fighter {
 
   public onMagicBlocked(): void {
     // Subclasses like Beholder Ossian can flash an anti-magic barrier
+  }
+
+  public isStoneGuarding(): boolean {
+    return false;
   }
 
   public abstract isInvulnerable(): boolean;

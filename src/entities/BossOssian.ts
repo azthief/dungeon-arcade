@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
+import { STAGE1_CONFIG } from '../data/stage1';
 
 type OssianState =
   | 'intro'
@@ -21,14 +22,14 @@ type OssianState =
   | 'recover';
 
 /**
- * Stage 2A Non-Humanoid Boss: 심연의 백골 비홀더 오시안 (Ossian, The Abyssal Beholder)
+ * Stage 4B: 심연의 백골 비홀더 오시안 (Ossian, The Abyssal Beholder)
  * Giant floating bone-sphere monster with a central tracking abyssal eye & 6 writhing eye-stalks!
  * Patterns:
  * 1. Sweeping Necro Eye-Beam (central eye fires a sweeping cyan-violet laser lane!)
  * 2. 6-Stalk Soul Barrage (fan of spectral soul orbs from all eye stalks)
- * 3. Gaze of Petrification (wide frontal eye-glare — step behind or face away to evade!)
+ * 3. Room-wide Gaze of Petrification (turn away before the flash)
  * 4. Cursed Necro-Bolt Pillars (telegraphed floor strikes)
- * 5. Spectral Teleport + Bone Minion Summon
+ * 5. Spectral Teleport + Statue Awakening
  */
 export class BossOssian extends BossBase {
   public readonly displayNameKo = '심연의 백골 비홀더 오시안';
@@ -59,8 +60,8 @@ export class BossOssian extends BossBase {
   private callbacks: BossCallbacks;
 
   constructor(scene: Phaser.Scene, x: number, groundY: number, callbacks: BossCallbacks) {
-    super(scene, 'enemy_ossian', x, groundY, 540, 1.65);
-    this.scoreValue = 3800;
+    super(scene, 'enemy_ossian', x, groundY, 720, 1.65);
+    this.scoreValue = 5800;
     this.isUndead = true;
     this.magicImmune = true;
     this.facing = -1;
@@ -172,6 +173,8 @@ export class BossOssian extends BossBase {
         if (this.stateTimer <= 0) {
           this.state = 'float_stalk';
           this.attackCooldown = 650;
+          this.callbacks.onSummonMinion('weeping_statue', minX + (maxX - minX) * 0.36, 367);
+          this.callbacks.onSummonMinion('weeping_statue', minX + (maxX - minX) * 0.6, 440);
         }
         break;
       }
@@ -217,13 +220,7 @@ export class BossOssian extends BossBase {
         this.vx = 0;
         this.vy = 0;
         const progress = Phaser.Math.Clamp(1 - this.stateTimer / 760, 0, 1);
-        const eyeX = this.x + this.facing * 24;
-        const eyeY = this.groundY - this.z - 52;
-        this.ray = {
-          x: eyeX, y: eyeY, charge: progress,
-          tx: eyeX + Math.cos(this.beamAngle) * 520,
-          ty: eyeY + Math.sin(this.beamAngle) * 260,
-        };
+        this.ray = { ...this.eyeBeam(), charge: progress };
         if (this.stateTimer <= 0) {
           this.state = 'eyebeam_sweep';
           this.stateTimer = this.phase === 2 ? 1250 : 980;
@@ -238,15 +235,11 @@ export class BossOssian extends BossBase {
         this.vy = 0;
         const sweepRate = this.phase === 2 ? 1.05 : 0.85;
         this.beamAngle += this.beamSweepDir * sweepRate * dtSec;
-        const eyeX = this.x + this.facing * 24;
-        const eyeY = this.groundY - this.z - 52;
-        const endX = eyeX + Math.cos(this.beamAngle) * 540;
-        const endY = Phaser.Math.Clamp(eyeY + Math.sin(this.beamAngle) * 240, 320, 480);
-
-        this.ray = { x: eyeX, y: eyeY, tx: endX, ty: endY };
+        const beam = this.eyeBeam();
+        this.ray = beam;
 
         this.callbacks.onBossBeam?.(
-          { kind: 'eye', ...this.ray },
+          beam,
           this.beamHits, this.animTime * 1000, this.phase === 2 ? 15 : 11, 70, 0
         );
 
@@ -262,7 +255,8 @@ export class BossOssian extends BossBase {
         this.vx = 0;
         this.vy = 0;
         const progress = Phaser.Math.Clamp(1 - this.stateTimer / 860, 0, 1);
-        this.mark = { shape: 'gaze', x: this.x + this.facing * 26, y: this.groundY, progress };
+        const { walkMinY, walkMaxY } = STAGE1_CONFIG;
+        this.mark = { shape: 'gaze', x: (minX + maxX) / 2, y: (walkMinY + walkMaxY) / 2, progress };
         if (this.stateTimer <= 0) {
           this.state = 'petrify_flash';
           this.stateTimer = 320;
@@ -277,14 +271,12 @@ export class BossOssian extends BossBase {
           this.mark = undefined;
           soundEngine.playLightning();
           this.callbacks.onCameraShake(200, 0.008);
-          const relX = (player.x - this.x) * this.facing;
-          if (relX > 0 && relX < 295 && Math.abs(player.groundY - this.groundY) < 72) {
-            const lookingAtBoss = player.facing !== this.facing;
-            if (lookingAtBoss) {
-              this.callbacks.onFloatingText?.(player.x, player.groundY - 96, '석화 시선 직격!', '#d49eff');
-              this.callbacks.onBossMeleeHit(this.phase === 2 ? 25 : 19, 120, 140);
+          for (const hero of this.callbacks.getAliveHeroes?.() ?? [player]) {
+            if (!hero.alive) continue;
+            if ((this.x - hero.x) * hero.facing > 0) {
+              this.callbacks.onPetrify?.(hero, this.phase === 2 ? 25 : 19);
             } else {
-              this.callbacks.onFloatingText?.(player.x, player.groundY - 96, '시선 회피 성공!', '#7ef4ff');
+              this.callbacks.onFloatingText?.(hero.x, hero.groundY - 96, '시선 회피 성공!', '#7ef4ff');
             }
           }
         }
@@ -361,11 +353,14 @@ export class BossOssian extends BossBase {
           soundEngine.playMagic();
           const sx1 = Phaser.Math.Clamp(this.x - this.facing * 95, minX + 55, maxX - 55);
           const sy1 = Phaser.Math.Clamp(this.groundY - 26, 352, 462);
-          this.callbacks.onSummonMinion(this.phase === 2 ? 'wraith' : 'ghoul', sx1, sy1);
+          this.callbacks.onAwakenStatues?.();
+          if (activeMinionCount < 2) {
+            this.callbacks.onSummonMinion(this.phase === 2 ? 'intellect_devourer' : 'spore_mite', sx1, sy1);
+          }
           if (activeMinionCount < 1) {
             const sx2 = Phaser.Math.Clamp(this.x + this.facing * 120, minX + 55, maxX - 55);
             const sy2 = Phaser.Math.Clamp(this.groundY + 28, 352, 462);
-            this.callbacks.onSummonMinion('blood_bat', sx2, sy2);
+            this.callbacks.onSummonMinion('weeping_statue', sx2, sy2);
           }
         }
         if (this.stateTimer <= 0) {
@@ -422,6 +417,17 @@ export class BossOssian extends BossBase {
     this.renderBossStunVisuals(dtSec);
   }
 
+  private eyeBeam() {
+    const x = this.x + this.facing * 24;
+    const y = this.groundY - this.z - 52;
+    const beam = {
+      kind: 'eye' as const, x, y,
+      tx: x + Math.cos(this.beamAngle) * 540,
+      ty: Phaser.Math.Clamp(y + Math.sin(this.beamAngle) * 240, 320, 480),
+    };
+    return this.callbacks.clipEyeBeam?.(beam) ?? beam;
+  }
+
   private chooseNextPattern(player: Player, minX: number, maxX: number, activeMinionCount: number): void {
     this.facing = player.x >= this.x ? 1 : -1;
     this.hitTriggered = false;
@@ -450,7 +456,7 @@ export class BossOssian extends BossBase {
     } else if (pat === 3 && activeMinionCount < 2) {
       this.state = 'summon_cast';
       this.stateTimer = 760;
-      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '사령 소환!', '#8cf2ff');
+      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '마안의 부름!', '#8cf2ff');
     } else if (pat === 4) {
       this.state = 'teleport_fade';
       this.stateTimer = 520;
@@ -459,6 +465,7 @@ export class BossOssian extends BossBase {
       this.teleportTargetY = Phaser.Math.Clamp(385 + (Math.random() * 64 - 32), 356, 456);
       soundEngine.playTeleport();
     } else {
+      this.callbacks.onAwakenStatues?.();
       this.state = 'curse_cast';
       this.stateTimer = 720;
       this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '저주 낙뢰!', '#a68cff');

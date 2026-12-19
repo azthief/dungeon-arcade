@@ -36,7 +36,8 @@ export type BossPose = {
   mark?: BossMark;
   windup?: number;
 } & (
-  | { kind: SecretMidBossArchetype; tongue: number; moving: boolean; azure?: boolean }
+  | { kind: SecretMidBossArchetype; tongue: number; moving: boolean; azure?: boolean; enthralled?: boolean }
+  | { kind: 'lich'; drift?: 'advance' | 'retreat' }
   | { kind: 'ossian'; lookX: number; lookY: number; barrier: number }
   | { kind: 'arachne'; moving: boolean }
   | { kind: 'vesper' | 'archdemon' | 'corona' | 'malakor' }

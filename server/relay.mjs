@@ -121,7 +121,7 @@ function sanitizeName(name, slot) {
 }
 
 const VALID_CLASSES = new Set(['paladin', 'mercenary', 'witchhunter', 'cleric', 'mage']);
-const VALID_STAGES = new Set(['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4', 'stage5']);
+const VALID_STAGES = new Set(['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4', 'stage4b', 'stage5']);
 
 function sanitizeClass(classId) {
   return VALID_CLASSES.has(classId) ? classId : 'paladin';

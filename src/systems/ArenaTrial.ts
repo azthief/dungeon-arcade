@@ -10,6 +10,7 @@ const vanguards: Record<StageId, [RegularEnemyType, RegularEnemyType]> = {
   stage2b: ['shadow_thief', 'crimson_knight'],
   stage3: ['hellhound', 'magma_spider'],
   stage4: ['blood_bat', 'mirror_knight'],
+  stage4b: ['spore_mite', 'intellect_devourer'],
   stage5: ['wraith', 'mirror_knight'],
 };
 

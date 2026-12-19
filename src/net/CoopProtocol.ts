@@ -7,6 +7,7 @@ import {
   RingItemId,
   SecretDoorPlacement,
   SkillId,
+  StageDestination,
   StageId,
   StageResultData,
   WeaponId,
@@ -17,7 +18,17 @@ import { KnockdownPhase } from '../entities/Fighter';
 
 export type CoopMode = 'solo' | 'host' | 'guest';
 
-export type Stage2BranchId = 'stage2a' | 'stage2b';
+const branches = {
+  stage2_branch: ['stage2a', 'stage2b'],
+  stage4_branch: ['stage4', 'stage4b'],
+} as const;
+
+export type StageBranchId = (typeof branches)[keyof typeof branches][number];
+
+export function journeyRoutes(destination: StageDestination) {
+  if (destination === 'stage3' || destination === 'stage5') return [destination] as const;
+  return branches[destination];
+}
 
 export interface LobbyMember {
   slot: number;
@@ -74,13 +85,17 @@ export interface GuestActionPacket {
 export interface GuestTransitionStatePacket {
   kind: 'transition_state';
   ready: boolean;
-  vote?: Stage2BranchId;
+  vote?: StageBranchId;
   carryover: CarryoverState;
 }
 
 export type GuestToHostPayload = GuestInputPacket | GuestActionPacket | GuestTransitionStatePacket;
 
 export interface NetPlayerState {
+  captureKind?: 'ghoul' | 'mimic';
+  captureMs?: number;
+  webTimerMs?: number;
+  petrified?: boolean;
   burning?: boolean;
   awakened?: boolean;
   slot: number;
@@ -129,6 +144,7 @@ export interface NetPlayerState {
 }
 
 export interface NetEnemyState {
+  concealed?: boolean;
   burning?: boolean;
   spell?: import('../graphics/fx/EnemyMagic').EnemySpellPose;
   spin?: number;
@@ -326,7 +342,7 @@ export interface TransitionMemberStatus {
   name: string;
   classId: ClassId;
   ready: boolean;
-  vote?: Stage2BranchId;
+  vote?: StageBranchId;
   gold: number;
   hp: number;
   maxHp: number;
@@ -334,7 +350,7 @@ export interface TransitionMemberStatus {
 
 export interface TransitionSyncPayload {
   kind: 'transition_sync';
-  nextDestination: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5';
+  nextDestination: StageDestination;
   fromStageId: StageId;
   members: TransitionMemberStatus[];
   decision?: BranchVoteResult;
@@ -369,7 +385,7 @@ export interface StageResultSyncPayload {
 
 export interface OpenShopSyncPayload {
   kind: 'open_shop';
-  nextDestination: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5';
+  nextDestination: StageDestination;
   fromStageId: StageId;
   partyCarryovers: Record<number, CarryoverState>;
 }
@@ -398,37 +414,34 @@ export type HostToGuestPayload =
   | ReturnTitleSyncPayload;
 
 export interface BranchVoteResult {
-  winner: Stage2BranchId;
+  winner: StageBranchId;
   votesA: number;
   votesB: number;
   isTie: boolean;
   decidedByHost: boolean;
 }
 
-/**
- * Pure Stage 2 branch voting resolution:
- * - Majority wins between Stage 2A and Stage 2B.
- * - On any tie (including 1-1 or 2-2 or 0-0), the Host's chosen branch ALWAYS wins.
- */
-export function decideStage2Branch(
-  votes: Record<number, Stage2BranchId | undefined>,
+// A tie follows the host's vote. Only votes for the current fork count.
+export function decideBranch(
+  votes: Record<number, StageBranchId | undefined>,
   activeSlots: number[],
-  hostSlot: number
+  hostSlot: number,
+  [a, b]: readonly [StageBranchId, StageBranchId] = branches.stage2_branch
 ): BranchVoteResult {
   let votesA = 0;
   let votesB = 0;
   for (const slot of activeSlots) {
     const v = votes[slot];
-    if (v === 'stage2a') votesA++;
-    else if (v === 'stage2b') votesB++;
+    if (v === a) votesA++;
+    else if (v === b) votesB++;
   }
   if (votesA > votesB) {
-    return { winner: 'stage2a', votesA, votesB, isTie: false, decidedByHost: false };
+    return { winner: a, votesA, votesB, isTie: false, decidedByHost: false };
   }
   if (votesB > votesA) {
-    return { winner: 'stage2b', votesA, votesB, isTie: false, decidedByHost: false };
+    return { winner: b, votesA, votesB, isTie: false, decidedByHost: false };
   }
-  const hostChoice: Stage2BranchId = votes[hostSlot] === 'stage2b' ? 'stage2b' : 'stage2a';
+  const hostChoice = votes[hostSlot] === b ? b : a;
   return {
     winner: hostChoice,
     votesA,
@@ -437,6 +450,9 @@ export function decideStage2Branch(
     decidedByHost: true,
   };
 }
+
+// Preserve the stage 2 development console entry point.
+export { decideBranch as decideStage2Branch };
 
 export function resolveDefaultRelayUrl(): string {
   const env = (import.meta as { env?: { VITE_RELAY_URL?: string; PROD?: boolean } }).env;

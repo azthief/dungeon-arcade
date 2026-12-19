@@ -6,7 +6,7 @@ interface Position {
   groundY: number;
 }
 
-export type AttackVariant = 'melee' | 'ranged' | 'heavy_slam' | 'curse' | 'sonic' | 'combo2';
+export type AttackVariant = 'melee' | 'ranged' | 'heavy_slam' | 'curse' | 'sonic' | 'combo2' | 'bite' | 'spores';
 export type Pressure = 'melee' | 'ranged';
 
 export interface SquadMember extends Position {
@@ -112,8 +112,11 @@ export function inStrikeRange(
   if (type === 'cultist' || variant === 'ranged' || variant === 'curse') return false;
   const dx = Math.abs(hero.x - attacker.x);
   const dy = Math.abs(hero.groundY - attacker.groundY);
+  if (variant === 'spores') return Math.hypot(dx, dy * 2) <= 96 && hero.z < 60;
   if (variant === 'sonic') return dx <= 84 && dy <= 40;
   if ((hero.x - startX) * attacker.facing < -8) return false;
+  if (variant === 'bite') return dx <= 55 && dy <= 26 && hero.z < 40;
+  if (type === 'weeping_statue') return dx <= 52 && dy <= 31 && hero.z < 54;
   if (type === 'blood_bat') return dx <= 68 && dy <= 34 && hero.z < 58;
   if (type === 'hellhound') return dx <= 74 && dy <= 34 && hero.z < 50;
   if (type === 'magma_spider') return dx <= (followUp ? 82 : 78) && dy <= 32 && hero.z < 44;

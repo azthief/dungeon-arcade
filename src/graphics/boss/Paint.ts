@@ -7,6 +7,7 @@ import { beast } from './Beasts';
 import { ossian, arachne, vesper } from './Monsters';
 import { ashvael, malakor } from './Eclipse';
 import { ignis } from './Forge';
+import { lich } from './Lich';
 
 export function paintBoss(d: Ink, p: BossPose, art?: HTMLImageElement): void {
   if ('tongue' in p && p.phase === 2) {
@@ -37,6 +38,8 @@ export function paintBoss(d: Ink, p: BossPose, art?: HTMLImageElement): void {
     case 'griffin':
     case 'chimera':
       return beast(d, p);
+    case 'lich':
+      return lich(d, p);
     case 'ossian':
       return ossian(d, p);
     case 'arachne':

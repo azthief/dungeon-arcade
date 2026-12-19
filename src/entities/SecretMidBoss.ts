@@ -99,6 +99,20 @@ export const MID_BOSS_BY_STAGE: Record<StageId, MidBossProfile> = {
     borderColor: 0x8ce8ff,
     speedX: 158,
   },
+  stage4b: {
+    archetype: 'griffin',
+    nameKo: '마안에 홀린 그리폰',
+    nameEn: 'GRIFFIN OF THE EVIL EYE',
+    bannerKo: 'MID-BOSS — 마안에 홀린 그리폰 강림!',
+    maxHp: 425,
+    score: 3800,
+    undead: false,
+    flying: true,
+    primaryColor: 0x693a8e,
+    accentColor: 0xc590ff,
+    borderColor: 0x77ffe4,
+    speedX: 158,
+  },
   stage5: {
     archetype: 'chimera',
     nameKo: '심연의 일식 키메라',
@@ -128,6 +142,7 @@ type MidBossAction =
   // Mimic (Stage 2A)
   | 'tongue_windup'
   | 'tongue_lash'
+  | 'swallow'
   | 'coin_spit'
   | 'chest_hop'
   // Gargoyle (Stage 2B)
@@ -186,6 +201,7 @@ export class SecretMidBoss extends BossBase {
   private animTime = 0;
   private flashMs = 0;
   private tongueExtend = 0;
+  private swallowed?: Player;
 
   private mark?: BossPose['mark'];
   private callbacks: BossCallbacks;
@@ -210,9 +226,8 @@ export class SecretMidBoss extends BossBase {
 
     this.sprite.setVisible(false);
     if (this.archetype === 'gargoyle') {
-      this.state = 'stone_guard';
       // Let the first statue finish its opening attack before the second breaks free.
-      this.stateTimer = azure ? 6150 : 2850;
+      this.enterStoneGuard(azure ? 6150 : 2850);
       this.patternIndex = 1;
     }
     if (!azure) soundEngine.playBossRoar();
@@ -231,19 +246,47 @@ export class SecretMidBoss extends BossBase {
   }
 
   public override applyStun(durationMs: number): boolean {
-    if (this.state === 'stone_guard' || this.state === 'stone_break') return false;
+    if (this.isStoneGuarding() || this.state === 'stone_break' || this.state === 'swallow') return false;
     return super.applyStun(durationMs);
+  }
+
+  public override isStoneGuarding(): boolean {
+    return this.state === 'stone_guard';
+  }
+
+  private enterStoneGuard(ms: number): void {
+    this.state = 'stone_guard';
+    this.stateTimer = ms;
+    this.magicImmune = true;
+    this.clearBurn();
+  }
+
+  public override applyBurn(damagePerTick?: number): void {
+    if (!this.isStoneGuarding()) super.applyBurn(damagePerTick);
+  }
+
+  private releaseVictim(): void {
+    this.swallowed?.releaseCapture(this);
+    this.swallowed = undefined;
+  }
+
+  public override destroy(): void {
+    this.releaseVictim();
+    super.destroy();
   }
 
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number): boolean {
     if (this.isInvulnerable()) return false;
     const prevHp = this.hp;
-    // Gargoyle's Stone Guard petrification reduces incoming damage by 75%!
-    const dmg = this.state === 'stone_guard' ? Math.max(1, Math.round(amount * 0.25)) : amount;
-    if (this.state === 'stone_guard') {
+    const dmg = this.isStoneGuarding() ? Math.min(1, amount) : amount;
+    if (this.isStoneGuarding()) {
       soundEngine.playGuard(false);
     }
     this.hp = Math.max(0, this.hp - dmg);
+    if (this.swallowed?.isCapturedBy(this) && this.hp < prevHp) {
+      // Share actual damage only, never the overkill on a finishing blow.
+      this.swallowed.takeSharedDamage(this, Math.max(1, Math.round((prevHp - this.hp) * 0.25)));
+    }
     this.recordDamageTrailHit(prevHp);
     this.flashMs = 95;
     this.triggerHitFlash(80);
@@ -261,6 +304,7 @@ export class SecretMidBoss extends BossBase {
     }
 
     if (this.hp <= 0) {
+      this.releaseVictim();
       this.alive = false;
       this.mark = undefined;
       this.stunGfx.clear();
@@ -430,15 +474,35 @@ export class SecretMidBoss extends BossBase {
         const p = Phaser.Math.Clamp(1 - this.stateTimer / 420, 0, 1);
         this.tongueExtend = Math.sin(p * Math.PI) * 240;
         if (!this.hitTriggered && p >= 0.25 && p <= 0.72) {
-          const relX = (player.x - this.x) * this.facing;
-          if (player.alive && relX >= 10 && relX <= this.tongueExtend + 28 && Math.abs(player.groundY - this.groundY) <= 32 && player.z < 52) {
-            this.hitTriggered = true;
-            this.callbacks.onBossMeleeHit(17, -180, 120); // Yanks player toward the Mimic!
-            this.callbacks.onFloatingText?.(player.x, player.groundY - 90, '혀 채찍 강타!', '#ff8fb0');
+          const heroes = this.callbacks.getAliveHeroes?.() ?? [player];
+          const candidates = heroes.filter(hero => {
+            const relX = (hero.x - this.x) * this.facing;
+            return hero.alive && relX >= 0 && relX <= this.tongueExtend + 28 &&
+              Math.abs(hero.groundY - this.groundY) <= 32 && hero.z < 52;
+          });
+          // Only the first body caught by the extending tongue is swallowed.
+          candidates.sort((a, b) => (a.x - b.x) * this.facing);
+          const victim = candidates.find(hero => hero.tryCapture(this, 'mimic'));
+          if (victim) {
+            this.swallowed = victim;
+            this.state = 'swallow';
+            this.vx = this.vy = this.vz = this.tongueExtend = 0;
+            soundEngine.playBossSlam();
+            this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '삼키기! 피해 25% 공유', '#ff8fb0');
+            break;
           }
         }
         if (this.stateTimer <= 0) {
           this.tongueExtend = 0;
+          this.enterRecover(560);
+        }
+        break;
+      }
+      case 'swallow': {
+        // Player owns the capture clock so its final tick runs before release.
+        this.vx = this.vy = this.vz = 0;
+        if (!this.swallowed?.isCapturedBy(this)) {
+          this.releaseVictim();
           this.enterRecover(560);
         }
         break;
@@ -492,6 +556,7 @@ export class SecretMidBoss extends BossBase {
         if (this.stateTimer <= 0) {
           // The statue cracks before its attack. Armor is already gone during this opening.
           this.state = 'stone_break';
+          this.magicImmune = false;
           this.stateTimer = 620;
           this.facing = dx >= 0 ? 1 : -1;
           soundEngine.playTrapTelegraph();
@@ -833,8 +898,7 @@ export class SecretMidBoss extends BossBase {
       }
     } else if (this.archetype === 'gargoyle') {
       if (pat === 0) {
-        this.state = 'stone_guard';
-        this.stateTimer = 3000;
+        this.enterStoneGuard(3000);
         soundEngine.playGuard(true);
         this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '석화 방어 태세!', '#c8d6e5');
       } else if (pat === (this.azure ? 2 : 1)) {
@@ -899,6 +963,7 @@ export class SecretMidBoss extends BossBase {
       mark: this.mark,
       kind: this.archetype, t: this.animTime, state: this.state, phase: this.phase,
       flash: this.flashMs > 0, tongue: this.tongueExtend, azure: this.azure || undefined,
+      enthralled: this.profile === MID_BOSS_BY_STAGE.stage4b || undefined,
       moving: Math.abs(this.vx) + Math.abs(this.vy) > 5,
     };
   }

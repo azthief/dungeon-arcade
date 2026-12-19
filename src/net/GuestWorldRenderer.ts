@@ -35,8 +35,12 @@ import {
 } from './CoopProtocol';
 import { soundEngine } from '../audio/SoundEngine';
 import { resolveFighterSprite } from '../assets/AssetManifest';
+import { drawRestraint } from '../graphics/Restraint';
 
 interface GuestPlayerPuppet {
+  captureKind?: NetPlayerState['captureKind'];
+  captureMs?: number;
+  webTimerMs?: number;
   burning?: boolean;
   slot: number;
   classId: string;
@@ -513,6 +517,10 @@ export class GuestWorldRenderer {
 
       // Render player guard shield aura on Guest screen
       p.guardGfx.clear();
+      if (p.alive && (p.captureKind || p.webTimerMs)) {
+        p.guardGfx.setDepth(p.groundY + 26);
+        drawRestraint(p.guardGfx, p.x, p.groundY, p.captureKind, p.captureMs, p.webTimerMs);
+      }
       if (p.alive && p.guarding) {
         const cy = p.groundY - p.z - 40;
         const startA = p.facing > 0 ? -Math.PI * 0.44 : Math.PI * 0.56;
@@ -848,7 +856,15 @@ export class GuestWorldRenderer {
         }
       }
 
-      if (ps.hitFlash) {
+      puppet.captureKind = ps.captureKind;
+      puppet.captureMs = ps.captureMs;
+      puppet.webTimerMs = ps.webTimerMs;
+      puppet.sprite.anims.timeScale = ps.webTimerMs && /^(attack|magic)/.test(puppet.animSuffix) ? 0.7 : 1;
+      puppet.sprite.setVisible(ps.captureKind !== 'mimic');
+      puppet.shadow.setVisible(ps.captureKind !== 'mimic');
+      if (ps.petrified) {
+        puppet.sprite.setTint(0x998eae);
+      } else if (ps.hitFlash) {
         puppet.sprite.setTintFill(0xffffff);
       } else if (!ps.alive) {
         puppet.sprite.setTint(0x6e5466);
@@ -951,6 +967,13 @@ export class GuestWorldRenderer {
       puppet.spin = es.spin;
       puppet.strikeMs = es.strikeMs;
       puppet.spell = es.spell;
+      if (es.type === 'shadow_thief') {
+        puppet.sprite.setAlpha(es.concealed ? 0.2 : 1);
+        puppet.shadow.setVisible(!es.concealed);
+        puppet.hpBg.setVisible(!es.concealed);
+        puppet.hpTrail.setVisible(!es.concealed);
+        puppet.hpFill.setVisible(!es.concealed);
+      }
       puppet.burning = es.burning;
       puppet.knockdown = es.knockdown;
       puppet.animSuffix = es.animState ?? this.extractAnimSuffix(es.animKey);

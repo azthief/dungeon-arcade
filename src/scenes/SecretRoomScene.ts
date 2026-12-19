@@ -234,6 +234,7 @@ export class SecretRoomScene extends BaseStageScene {
 
     // Spawn Secret Mid-Boss with Boss HP HUD!
     const midBoss = this.createGuardians(710, 405, {
+      getAliveHeroes: () => this.getAlivePartyMembers().map(member => member.player),
       onPhase2Awaken: (b) => {
         this.cameras.main.shake(280, 0.011);
         this.showBanner(b.phase2BannerKo, '#ff8aa0', 1800);

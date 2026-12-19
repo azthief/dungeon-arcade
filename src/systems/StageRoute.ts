@@ -105,6 +105,28 @@ export const junctions: Record<StageId, Record<number, Passage[]>> = {
       },
     ],
   },
+  stage4b: {
+    2: [
+      {
+        direction: 'up',
+        offset: 454,
+        name: '눈먼 자의 제단',
+        hint: '일식 게이지 충전',
+        boon: 'eclipse',
+        reverse: true,
+        formation: 'pincer',
+      },
+      {
+        direction: 'down',
+        offset: 718,
+        name: '포자 정원',
+        hint: '포자 떼 격파 +50G',
+        formation: 'ambush',
+        challenge: { gold: 50, enemies: ['spore_mite', 'spore_mite'] },
+        banner: '포자 정원 · 안개 속 매복!',
+      },
+    ],
+  },
   stage5: {
     2: [
       {

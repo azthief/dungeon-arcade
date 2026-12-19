@@ -52,30 +52,45 @@ function fixture() {
   return { scene, live };
 }
 
-test('a reflected bolt keeps its flight path, reverses its art and releases all layers on expiry', () => {
+test('a mirror sends an aerial bolt back through the original firing point at the launch height', () => {
   const { scene, live } = fixture();
-  const shot = new Projectile(scene, 'silver_bolt', true, 100, 420, 62, 540, -275, 12, 240);
-  shot.update(0.1);
-  assert.deepEqual([shot.x, shot.z, shot.sprite.left], [154, 34.5, false]);
-  shot.fromPlayer = false;
-  shot.vx = -560;
-  shot.vz = 0;
-  shot.update(0.1);
-  assert.deepEqual([shot.x, shot.z, shot.sprite.left], [98, 34.5, true]);
-  shot.update(0.05);
-  assert.equal(shot.active, false);
-  shot.destroy();
+  for (const dir of [-1, 1]) {
+    const shot = new Projectile(scene, 'silver_bolt', true, 310, 420, 142, dir * 540, -275, 12, 1000, true, 28);
+    shot.update(0.25);
+    shot.reflect({ x: 250, groundY: 400 }, true);
+    assert.equal(shot.fromPlayer, false);
+    assert.equal(shot.reflected, true);
+    assert.deepEqual([shot.vx, shot.vy, shot.vz], [-dir * 540, -28, 275]);
+    shot.update(0.25);
+    assert.deepEqual([shot.x, shot.groundY, shot.z, shot.sprite.left], [310, 420, 142, dir > 0]);
+    assert.equal(shot.overlapsHeroHeight(122, 112), true);
+    assert.equal(shot.overlapsHeroHeight(0, 112), false);
+    shot.update(1.6);
+    assert.equal(shot.active, false);
+    shot.destroy();
+  }
   assert.equal(live.size, 0);
+});
+
+test('a guarded crimson knight still redirects a bolt toward the grounded shooter', () => {
+  const { scene } = fixture();
+  const shot = new Projectile(scene, 'silver_bolt', true, 210, 420, 50, 540, -260, 12);
+  shot.reflect({ x: 110, groundY: 420 }, false);
+  assert.deepEqual([shot.vx, shot.vz, shot.z], [-560, 0, 30]);
+  assert.equal(shot.overlapsHeroHeight(0, 112), true);
+  shot.destroy();
 });
 
 test('poison changes both web layers together, then destruction clears the shadow and trail', () => {
   const { scene, live } = fixture();
   const web = new Projectile(scene, 'magma_web', false, 280, 408, 30, -260, 0, 14);
   assert.equal(web.inflictsBurn, true);
+  assert.equal(web.inflictsSlow, true);
   const count = () => [...live].filter((s) => s.key === 'fx_missile_venom_web').length;
   assert.equal(count(), 0);
   web.inflictsPoison = true;
   assert.equal(web.inflictsBurn, false);
+  assert.equal(web.inflictsSlow, false);
   web.update(1 / 60);
   assert.equal(count(), 2);
   web.destroy();

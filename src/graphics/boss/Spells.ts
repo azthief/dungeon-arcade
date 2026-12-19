@@ -194,22 +194,20 @@ export function tell(d: Ink, p: BossPose, m: BossMark) {
     c.globalAlpha *= pulse;
     if (shape === 'gaze') {
       c.globalAlpha *= 0.68 + 0.32 * u;
-      d.poly([-145, 0, 145, -68, 145, 68], d.grad(0, -68, 0, 136, [
-        '#d007ffa0', '#730eff69', '#d38bff91', '#730eff69', '#d007ffa0',
-      ]), gold, 2.5);
-      for (let i = 0; i < 3; i++) {
-        const k = (i / 3 + t * 1.05) % 1;
-        d.at(-145 + k * 290, 0, 0, () => {
-          c.globalAlpha *= Math.sin(k * Math.PI);
-          d.stroke('M-17 -57 Q13 0 -17 57', '#f5c8ff', 1.5);
-        }, 1, k);
+      c.fillStyle = d.grad(0, -85, 0, 170, ['#d007ff9a', '#730eff48', '#d38bff65', '#730eff48', '#d007ff9a']);
+      c.fillRect(-laneWidth / 2, -85, laneWidth, 170);
+      for (const side of [-1, 1]) {
+        const y = side * (84 - 81 * u);
+        d.stroke(`M-210 ${y} H210`, gold, 1.8);
       }
-      d.at(75, 0, 0, () => {
-        d.path('M-43 0 Q0 -44 43 0 Q0 44 -43 0', '#381361a6', gold, 1.6);
-        d.oval(0, 0, 15, 15, '#cf44ff', gold);
-        d.oval(0, 0, 2 + u * 4, 12, '#170522', null);
-        flare(d, 7, -7, 8, '#fff9d0');
-      });
+      for (const x of [-140, 0, 140]) {
+        d.at(x, 0, 0, () => {
+          d.path('M-43 0 Q0 -44 43 0 Q0 44 -43 0', '#381361a6', gold, 1.6);
+          d.oval(0, 0, 15, 15, '#cf44ff', gold);
+          d.oval(0, 0, 2 + u * 4, 12, '#170522', null);
+          flare(d, 7, -7, 8, '#fff9d0');
+        }, 0.5, 1);
+      }
       return;
     }
     if (shape === 'lane' || shape === 'scorch') {

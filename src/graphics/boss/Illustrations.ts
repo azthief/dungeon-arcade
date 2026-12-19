@@ -1,5 +1,7 @@
 import { eclipse } from './Anatomy';
 import { Ink, ink } from './Ink';
+import { lichAura } from './Lich';
+import { wheel } from './Spells';
 import { bossFrame, layouts, type IllustratedKind } from './BossFrames';
 import type { BossPose, FistPose } from './Pose';
 
@@ -55,6 +57,24 @@ export function illustrate(d: Ink, p: BossPose, art: HTMLImageElement) {
   const { kind, t, state, phase } = p;
   if (kind === 'corona' || kind === 'malakor') return;
   const frame = bossFrame(p);
+  if (kind === 'lich') {
+    const { bob, color, lift } = lichAura(d, p);
+    d.at(0, bob * 3 - lift * 5, 0, () => {
+      draw(d, art, kind, frame);
+      if (state === 'raise_dead') {
+        incantation(d, t, 59, -190, color, 10 + 7 * lift);
+        d.at(0, -5, 0, () => wheel(d, -t * 2.4, 41 + 35 * lift, color, 9), 1, 0.24);
+      } else if (state === 'soul_volley') {
+        incantation(d, t, 111, -143, color, 12 + 14 * lift);
+      } else if (state === 'grave_curse') {
+        incantation(d, t, 71, -56, color, 7 + 12 * lift);
+        d.at(71, -56, 0, () => wheel(d, t * 3.4, 10 + 20 * lift, color));
+      } else if (state === 'phase2_roar') {
+        incantation(d, t, 10, -160, '#c253ff', 15);
+      }
+    });
+    return;
+  }
   const stone = kind === 'gargoyle' && frame === 7;
   const azure = kind === 'gargoyle' && p.azure;
   const energy = azure ? '#3cceff' : '#ff3357';
@@ -65,6 +85,7 @@ export function illustrate(d: Ink, p: BossPose, art: HTMLImageElement) {
   }
   d.c.save();
   if (azure) d.c.filter = 'hue-rotate(219deg) saturate(1.55)';
+  else if (kind === 'griffin' && p.enthralled) d.c.filter = 'hue-rotate(62deg) saturate(1.35)';
   else if (kind === 'vesper' && phase === 2 && frame !== 7) d.c.filter = 'hue-rotate(45deg)';
   draw(d, art, kind, frame, kind === 'ignis' ? 13 : 0);
   d.c.restore();

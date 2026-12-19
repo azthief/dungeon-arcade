@@ -2,10 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runnerImport } from 'vite';
 
-const { module: { BeamHits } } = await runnerImport('./src/systems/BeamHits.ts');
+const { module: { BeamHits, clipEyeBeam } } = await runnerImport('./src/systems/BeamHits.ts');
 const hero = (x, groundY = 400, z = 0) => ({ x, groundY, z });
 
 for (const facing of [-1, 1]) {
+  test(`Ossian's beam stops at the first stone silhouette facing ${facing}`, () => {
+    const beam = { kind: 'eye', x: 500, y: 310, tx: 500 + facing * 450, ty: 400 };
+    const at = (distance, y) => hero(500 + distance * facing, y);
+    const offLane = at(80, 469);
+    const cover = at(200, 390);
+    const behind = at(206, 376);
+    const hits = new BeamHits();
+    const clipped = clipEyeBeam(beam, [at(300, 399), offLane, cover]);
+    assert.equal(clipped.tx, cover.x);
+    assert.equal(clipped.ty, 350);
+    assert.equal(hits.contact(clipped, behind, 0), false);
+    assert.equal(hits.contact(clipped, at(170, 370), 0), true);
+    assert.equal(hits.contact(clipEyeBeam(beam, [offLane]), behind, 0), true);
+  });
+
   test(`Vesper breath facing ${facing} hits the distant hero independently of the nearest hero`, () => {
     const hits = new BeamHits();
     const beam = { kind: 'breath', x: 500 + 72 * facing, facing, lane: 400 };

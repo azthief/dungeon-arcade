@@ -15,6 +15,7 @@ export const destinations: ReadonlyArray<StageId | 'shop'> = [
   'stage2b',
   'stage3',
   'stage4',
+  'stage4b',
   'stage5',
 ];
 
@@ -48,7 +49,7 @@ type Actions = {
 };
 
 function labelFor(id: StageId | 'shop') {
-  return id === 'shop' ? ['SHOP', '행상인 상점'] : ['STAGE ' + id.slice(5).toUpperCase(), STAGE_DEFS[id].titleKo];
+  return id === 'shop' ? ['SHOP', '행상인 상점'] : [STAGE_DEFS[id].stageCode, STAGE_DEFS[id].titleKo];
 }
 
 const star =

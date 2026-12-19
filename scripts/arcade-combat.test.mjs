@@ -147,9 +147,9 @@ test('team goals use consecutive hits, remember damage and pay one award per wav
   assert.equal(gradeWave({ unhurt: true, chain: false, technique: false }).rank, 'B');
 });
 
-test('six trials have a stable roster, three groups and one final guardian', () => {
-  const trials = ['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4', 'stage5'].map(trialWaves);
-  assert.equal(new Set(trials.map((waves) => JSON.stringify(waves))).size, 6);
+test('seven trials have a stable roster, three groups and one final guardian', () => {
+  const trials = ['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4', 'stage4b', 'stage5'].map(trialWaves);
+  assert.equal(new Set(trials.map((waves) => JSON.stringify(waves))).size, 7);
   for (const waves of trials) {
     assert.equal(waves.length, TRIAL_FORMATIONS.length + 1);
     assert.equal(waves.flatMap((w) => w.spawns).length, 11);

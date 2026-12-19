@@ -52,6 +52,13 @@ const vaults: Record<StageId, VaultArt> = {
     trim: '#b1cce4',
     crest: 'M7 -24 H-6 L-20 5 H-4 L-10 25 L20 -8 H4 Z',
   },
+  stage4b: {
+    window: [360, 0, 560, 528],
+    glow: '#79ffe1',
+    glass: '#54297e',
+    trim: '#d9b3ec',
+    crest: 'M-31 0 Q0 -34 31 0 Q0 34 -31 0Z M-12 0 A12 12 0 1 0 12 0 A12 12 0 1 0 -12 0Z M0 -10 L4 0 L0 10 L-4 0Z',
+  },
   stage5: {
     window: [756, 20, 516, 558],
     glow: '#ff5654',
@@ -173,7 +180,7 @@ function sanctuary(d: Ink, art: VaultArt, wall: CanvasImageSource, crypt: Canvas
 // the bright floor effects and red warning outlines for actual attack tells.
 function paving(d: Ink, id: StageId, art: VaultArt, source: CanvasImageSource) {
   const c = d.c;
-  const iron = id === 'stage3' || id === 'stage4';
+  const iron = id === 'stage3' || id === 'stage4' || id === 'stage4b';
   c.drawImage(source, 38, iron ? 534 : 563, 1204, iron ? 130 : 146, 0, 318, 960, 177);
   c.fillStyle = d.grad(0, 318, 0, 177, ['#060415d9', '#11091f70', '#11091f70', '#0b0619ad']);
   c.fillRect(0, 318, 960, 177);

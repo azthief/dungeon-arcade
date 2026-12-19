@@ -11,6 +11,7 @@ export const layouts = {
   cerberus: standard,
   griffin: standard,
   chimera: standard,
+  lich: standard,
   ossian: standard,
   arachne: standard,
   vesper: { width: 848, height: 520, feet: 486, columns: 3 },
@@ -38,7 +39,7 @@ export function bossFrame(p: BossPose): number {
       if (state === 'axe_whirlwind') return step(10) ? 6 : 7;
       break;
     case 'mimic':
-      if (state === 'intro') return 7;
+      if (state === 'intro' || state === 'swallow') return 7;
       if (state === 'tongue_windup') return 4;
       if (state === 'tongue_lash') return 5;
       if (state === 'coin_spit') return 6;
@@ -66,6 +67,14 @@ export function bossFrame(p: BossPose): number {
       if (state === 'serpent_venom') return 6;
       if (state === 'abyss_blink_strike') return 7;
       break;
+    case 'lich':
+      if (state === 'raise_dead') return 4;
+      if (state === 'soul_volley') return 5;
+      if (state === 'grave_curse') return 6;
+      if (state === 'phase2_roar') return 7;
+      if (p.drift === 'advance') return 2;
+      if (p.drift === 'retreat') return 3;
+      return idle;
     case 'ossian':
       if (state === 'eyebeam_windup') return 3;
       if (state === 'eyebeam_sweep') return 4;

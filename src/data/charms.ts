@@ -1,6 +1,6 @@
 import type { ClassId, StageId } from '../types/game';
 
-export type CharmId = Exclude<StageId, 'stage5'>;
+export type CharmId = Exclude<StageId, 'stage4b' | 'stage5'>;
 export interface Charm {
   nameKo: string;
   descKo: string;

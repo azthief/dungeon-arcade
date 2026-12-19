@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import type { StageDefinition } from '../data/stages';
 import type { StageId } from '../types/game';
 import { FLOOR_HEIGHT, FLOOR_WIDTH, paintStageFloor } from './StageFloor';
+import { Ink } from './boss/Ink';
 
 type Brush = CanvasRenderingContext2D;
 type Lamp = [x: number, y: number, color: number, radius: number];
@@ -47,11 +48,48 @@ const lamps: Record<StageId, Lamp[]> = {
     [508, 265, storm, 144],
     [745, 253, storm, 100],
   ],
+  stage4b: [
+    [640, 320, 0x69ffdc, 90],
+    [375, 306, 0xad63ff, 60],
+    [908, 306, 0xad63ff, 60],
+    [443, 406, 0x955aff, 85],
+    [835, 406, 0x955aff, 85],
+  ],
   stage5: [
     [77, 432, ember, 76],
     [1198, 430, ember, 76],
   ],
 };
+
+// The same suspended bronze astrolabe appears over the bridge and on its
+// smaller watch towers. Its iris glows on the distant wall's parallax plane.
+function astrolabe(c: Brush) {
+  const d = new Ink(c);
+  c.translate(170, 170);
+  const bronze = d.metal(-126, 252, ['#ffdbab', '#745477', '#48344f', '#a9766f', '#30223f']);
+  d.glow(0, 0, 168, '#8c3bea');
+  d.oval(0, 0, 112, 112, '#1a0c35aa', bronze, 8);
+  d.oval(0, 0, 101, 101, null, '#b392e5', 1.8);
+  d.oval(0, 0, 78, 78, '#13092cd9', bronze, 4);
+  for (let i = 0; i < 24; i++) {
+    d.at(0, 0, (i * Math.PI) / 12, () => {
+      d.poly([-7, -83, 0, -98, 7, -83, 0, -89], '#cfa6ff');
+      if (i % 3) return;
+      d.path('M-15 -110 Q-5 -121 0 -159 Q5 -121 15 -110 L0 -102 Z', bronze);
+      d.jewel(0, -114, 6, '#b078ff');
+    });
+  }
+  d.pair(() => {
+    d.stroke('M-110 0 Q-78 -60 -32 -59 Q-21 -60 0 -76', '#ce95ff', 3);
+    d.stroke('M-110 0 Q-78 60 -32 59 Q-21 60 0 76', '#ce95ff', 3);
+  });
+  d.path('M-98 0 Q0 -112 98 0 Q0 112 -98 0Z', d.metal(-56, 112, ['#291639', '#b78bdf', '#512276']), bronze, 5);
+  d.glow(0, 0, 76, '#31e5d0', 0.8);
+  d.oval(0, 0, 48, 52, d.metal(-50, 94, ['#207a92', '#7dffef', '#26878e']), '#251335', 5);
+  d.oval(0, 0, 36, 42, null, '#beffef', 2);
+  d.path('M0 -50 Q33 -9 0 50 Q-33 9 0 -50Z', '#130c27');
+  d.oval(-18, -24, 8, 6, '#e2fff5', null);
+}
 
 function reflection(c: Brush) {
   // White broken highlights are tinted at the light source. The glass and
@@ -166,7 +204,7 @@ export function mountStageScenery(
 
   const glow = 'fx_soft_glow';
   const id = def.id;
-  const wet = id === 'stage2a' || id === 'stage2b' || id === 'stage4';
+  const wet = id === 'stage2a' || id === 'stage2b' || id === 'stage4' || id === 'stage4b';
   const reflected = wet ? paint('reflection', 128, 140, reflection) : null;
   lamps[id].forEach(([x, y, color, r], i) => {
     const stormy = id === 'stage4';
@@ -212,6 +250,16 @@ export function mountStageScenery(
       })
       .setScrollFactor(0)
       .setDepth(-12);
+  } else if (id === 'stage4b') {
+    wall.setTint(0xda94ff, 0xc986ff, 0x81b1bf, 0x93bccb);
+    const eye = paint('astrolabe', 340, 340, astrolabe);
+    for (const [x, y, size] of [[640, 320, 242], [375, 306, 110], [908, 306, 110]]) {
+      const seal = scene.add.image(wallX(x), wallY(y), eye)
+        .setDisplaySize(size * wall.scaleX, size * wall.scaleY)
+        .setScrollFactor(scrollFactor, 0)
+        .setDepth(-30);
+      scene.tweens.add({ targets: seal, y: seal.y - 6, duration: 2400 + x, ease: 'Sine.easeInOut', repeat: -1, yoyo: true });
+    }
   } else if (id === 'stage5') {
     light(glow, wallX(642), wallY(184), 425, 290, 0xff3028, 0.11, 2750);
     light(glow, wallX(642), floor.y + 84, 458, 123, 0xda214e, 0.16, 2750);

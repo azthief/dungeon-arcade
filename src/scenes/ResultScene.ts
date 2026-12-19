@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
 import { STAGE_DEFS } from '../data/stages';
-import { StageId, StageResultData } from '../types/game';
+import { StageDestination, StageId, StageResultData } from '../types/game';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame, hasPortraitTexture } from '../graphics/PortraitUI';
 import { InputManager } from '../systems/InputManager';
@@ -70,7 +70,7 @@ export class ResultScene extends Phaser.Scene {
     const isStage1Clear = victory && stageId === 'stage1';
     const isStage2Clear = victory && (stageId === 'stage2a' || stageId === 'stage2b');
     const isStage3Clear = victory && stageId === 'stage3';
-    const isStage4Clear = victory && stageId === 'stage4';
+    const isStage4Clear = victory && (stageId === 'stage4' || stageId === 'stage4b');
 
     if (this.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
       this.cameras.main.setPostPipeline(ARCADE_PIPELINE_KEY);
@@ -293,7 +293,7 @@ export class ResultScene extends Phaser.Scene {
         })
         .setOrigin(0.5);
       this.add
-        .text(width / 2 - 160, nextY + 19, '암흑 화로 · 낙석 · 보스: 비홀더 오시안 (마법 면역)', {
+        .text(width / 2 - 160, nextY + 19, '암흑 화로 · 낙석 · 네크로맨서 리치', {
           fontSize: '10px',
           color: '#bdd8e6',
         })
@@ -353,7 +353,7 @@ export class ResultScene extends Phaser.Scene {
       this.add.rectangle(width / 2, nextY, 660, 82, 0x0d1b2e, 0.94).setStrokeStyle(1.5, 0x62d8ff);
 
       this.add
-        .text(width / 2, nextY - 22, 'NEXT CHAPTER — 행상인 상점 & STAGE 4 「폭풍의 첨탑 다리」 개방!', {
+        .text(width / 2, nextY - 22, 'NEXT CHAPTER — 행상인 상점 & STAGE 4 갈림길 개방!', {
           fontSize: '12px',
           fontStyle: 'bold',
           color: '#9cf4ff',
@@ -364,7 +364,7 @@ export class ResultScene extends Phaser.Scene {
         .text(
           width / 2,
           nextY + 4,
-          '폭풍 강풍 · 하늘 낙뢰 · 피뢰침 방전 · 비인간형 보스 「폭풍의 해골룡 베스페르」 강림!',
+          '4A 폭풍의 첨탑 다리 · 해골룡 베스페르　　　 4B 마안의 공중 회랑 · 비홀더 오시안',
           {
             fontSize: '11px',
             color: '#e0f4ff',
@@ -375,7 +375,7 @@ export class ResultScene extends Phaser.Scene {
         .text(
           width / 2,
           nextY + 24,
-          '행상인 상점에서 정비한 뒤 폭풍이 몰아치는 첨탑 다리로 진격하세요!',
+          '상점에서 정비한 뒤 알현실로 이어지는 두 길 중 하나를 고르세요.',
           {
             fontSize: '10.5px',
             color: '#ffe082',
@@ -460,10 +460,10 @@ export class ResultScene extends Phaser.Scene {
         btnY,
         290,
         46,
-        '다음 (상점 & Stage 4 첨탑다리)',
-        '▶ 상점 & Stage 4 첨탑다리',
+        '다음 (상점 & Stage 4 갈림길)',
+        '▶ 상점 & Stage 4 갈림길',
         true,
-        () => this.proceedToMerchantAndBranch('stage4', stageId)
+        () => this.proceedToMerchantAndBranch('stage4_branch', stageId)
       );
       this.addActionButton(width / 2 + 58, btnY, 204, 46, 'Stage 3 다시 도전', '▶ Stage 3 다시 도전', false, () =>
         this.startStage('stage3')
@@ -483,7 +483,7 @@ export class ResultScene extends Phaser.Scene {
         () => this.proceedToMerchantAndBranch('stage5', stageId)
       );
       this.addActionButton(width / 2 + 58, btnY, 204, 46, 'Stage 4 다시 도전', '▶ Stage 4 다시 도전', false, () =>
-        this.startStage('stage4')
+        this.startStage(stageId)
       );
       this.addActionButton(width / 2 + 258, btnY, 166, 46, '타이틀 [Esc]', '▶ 타이틀', false, () =>
         this.returnToTitle()
@@ -644,7 +644,7 @@ export class ResultScene extends Phaser.Scene {
   }
 
   private proceedToMerchantAndBranch(
-    nextDestination: 'stage2_branch' | 'stage3' | 'stage4' | 'stage5' = 'stage2_branch',
+    nextDestination: StageDestination = 'stage2_branch',
     fromStageId: StageId = 'stage1'
   ): void {
     if (this.transitioning || coopManager.isGuest()) return;

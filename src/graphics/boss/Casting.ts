@@ -148,6 +148,13 @@ export function casting(d: Ink, p: BossPose) {
       if (state === 'bull_charge_windup') d.at(59, -80, 0, () => sparks(d, t, 48, '#ff9312', true));
       break;
     case 'mimic':
+      if (state === 'swallow') {
+        const pulse = 0.5 - 0.5 * Math.cos(t * 4 * Math.PI);
+        d.glow(2, -47, 52 + 12 * pulse, '#ff184d', 0.4 + pulse * 0.5);
+        d.pair(() => d.at(56 + pulse * 6, -44, 0, () => {
+          d.stroke('M-4 -16 Q10 1 -3 14 M4 -12 Q14 1 5 9', '#ffa68a', 2.2);
+        }));
+      }
       if (state === 'coin_spit') {
         for (let i = 0; i < 6; i++) {
           const a = i * tau / 6 + t * 9;
@@ -179,6 +186,14 @@ export function casting(d: Ink, p: BossPose) {
       }
       break;
     case 'griffin':
+      if (p.enthralled) {
+        d.at(0, -155 + 5 * Math.sin(t * 3), 0, () => {
+          d.glow(0, 0, 39, '#c362ff');
+          d.path('M-21 0Q0 -21 21 0Q0 21 -21 0', '#170728', '#f2ceff');
+          d.oval(0, 0, 8, 8, '#7cffe8', '#9a6cff');
+          d.oval(0, 0, 2.4, 6, '#16102b', null);
+        });
+      }
       if (state === 'thunder_call') storm(d, t, 48, -105, 87, '#51cfff');
       if (state === 'storm_swoop') slipstream(d, t, '#6ee4ff');
       if (state === 'gale_flap') gust(d, t, '#68ceff');

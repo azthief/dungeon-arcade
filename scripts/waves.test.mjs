@@ -82,8 +82,8 @@ test('the second group advances on a fast clear, and zero simulation time freeze
   assert.ok(endTime(0) < endTime(6));
 });
 
-test('all six paths have consecutive 960px fights, reachable doors and stocked boss arenas', () => {
-  const original = { stage1: 3200, stage2a: 3450, stage2b: 3080, stage3: 3360, stage4: 2960, stage5: 2680 };
+test('all seven areas have consecutive 960px fights, reachable doors and stocked boss arenas', () => {
+  const original = { stage1: 3200, stage2a: 3450, stage2b: 3080, stage3: 3360, stage4: 2960, stage4b: 2960, stage5: 2680 };
   for (const [id, width] of Object.entries(original)) {
     const { worldWidth, waves, bossArenaMinX, bossArenaMaxX, props, secretDoors, torches } = STAGE_DEFS[id];
     assert.ok(worldWidth >= width * 1.3 && worldWidth <= width * 1.4, id);
@@ -191,7 +191,7 @@ test('each route teaches a different local attack cycle without changing other m
     assert.equal(nextStageAttack(role, role.cycle.length, 65), role.cycle[0]);
     if (type === 'blood_bat') assert.equal(nextStageAttack(role, 1, 128), 'melee');
   }
-  assert.equal(roles.size, 6);
-  assert.equal(colors.size, 6);
-  assert.equal(rosters.size, 6);
+  assert.equal(roles.size, 7);
+  assert.equal(colors.size, 7);
+  assert.equal(rosters.size, 7);
 });

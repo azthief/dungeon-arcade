@@ -1,6 +1,8 @@
 export type ClassId = 'paladin' | 'mercenary' | 'witchhunter' | 'cleric' | 'mage';
 
-export type StageId = 'stage1' | 'stage2a' | 'stage2b' | 'stage3' | 'stage4' | 'stage5';
+export type StageId = 'stage1' | 'stage2a' | 'stage2b' | 'stage3' | 'stage4' | 'stage4b' | 'stage5';
+
+export type StageDestination = 'stage2_branch' | 'stage3' | 'stage4_branch' | 'stage5';
 
 export type RegularEnemyType =
   | 'skeleton'
@@ -12,9 +14,12 @@ export type RegularEnemyType =
   | 'shadow_thief'
   | 'hellhound'
   | 'blood_bat'
+  | 'weeping_statue'
+  | 'spore_mite'
+  | 'intellect_devourer'
   | 'magma_spider';
 
-export type BossType = 'malakor' | 'ossian' | 'carmilla' | 'ignis' | 'vesper' | 'ashvael';
+export type BossType = 'malakor' | 'lich' | 'ossian' | 'carmilla' | 'ignis' | 'vesper' | 'ashvael';
 
 export type EnemyType = RegularEnemyType | BossType;
 

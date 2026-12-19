@@ -75,6 +75,16 @@
       "horizonY": 318,
       "floorOverlayAlpha": 1
     },
+    "stage4b": {
+      "enabled": true,
+      "path": "assets/backgrounds/bg_stage_spire.png",
+      "parallaxFactor": 0.10,
+      "overlayAlpha": 0.18,
+      "cropTopRatio": 0.03,
+      "cropBottomRatio": 0.25,
+      "horizonY": 318,
+      "floorOverlayAlpha": 1
+    },
     "stage5": {
       "enabled": true,
       "path": "assets/backgrounds/bg_stage4.png",
@@ -519,6 +529,75 @@
         "hurt": { "frames": [10], "frameRate": 1, "repeat": 0 },
         "down": { "frames": [11], "frameRate": 1, "repeat": 0 },
         "magic": { "frames": [6, 7, 8], "frameRate": 11, "repeat": 0 }
+      }
+    },
+    "enemy_weeping_statue": {
+      "enabled": true,
+      "mode": "spritesheet",
+      "path": "assets/monsters/weeping_statue.webp",
+      "frameWidth": 448,
+      "frameHeight": 320,
+      "targetHeight": 160,
+      "visualHeight": 114,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 0.9125,
+      "filter": "LINEAR",
+      "animations": {
+        "idle": { "frames": [0], "frameRate": 3, "repeat": -1 },
+        "walk": { "frames": [1], "frameRate": 6, "repeat": -1 },
+        "attack": { "frames": [1, 2], "frameRate": 6, "repeat": 0 },
+        "attack1": { "frames": [2], "frameRate": 1, "repeat": 0 },
+        "guard": { "frames": [0], "frameRate": 1, "repeat": 0 },
+        "hurt": { "frames": [3], "frameRate": 1, "repeat": 0 },
+        "down": { "frames": [3], "frameRate": 1, "repeat": 0 },
+        "magic": { "frames": [1], "frameRate": 1, "repeat": 0 }
+      }
+    },
+    "enemy_spore_mite": {
+      "enabled": true,
+      "mode": "spritesheet",
+      "path": "assets/monsters/spore_mite.webp",
+      "frameWidth": 448,
+      "frameHeight": 320,
+      "targetHeight": 160,
+      "visualHeight": 70,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 0.9125,
+      "filter": "LINEAR",
+      "animations": {
+        "idle": { "frames": [0], "frameRate": 3, "repeat": -1 },
+        "walk": { "frames": [0, 1], "frameRate": 6, "repeat": -1 },
+        "attack": { "frames": [1, 2], "frameRate": 6, "repeat": 0 },
+        "attack1": { "frames": [2], "frameRate": 1, "repeat": 0 },
+        "guard": { "frames": [0], "frameRate": 1, "repeat": 0 },
+        "hurt": { "frames": [3], "frameRate": 1, "repeat": 0 },
+        "down": { "frames": [3], "frameRate": 1, "repeat": 0 },
+        "magic": { "frames": [2], "frameRate": 1, "repeat": 0 }
+      }
+    },
+    "enemy_intellect_devourer": {
+      "enabled": true,
+      "mode": "spritesheet",
+      "path": "assets/monsters/intellect_devourer.webp",
+      "frameWidth": 448,
+      "frameHeight": 320,
+      "targetHeight": 160,
+      "visualHeight": 90,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 0.9125,
+      "filter": "LINEAR",
+      "animations": {
+        "idle": { "frames": [0, 1], "frameRate": 3, "repeat": -1 },
+        "walk": { "frames": [0, 1], "frameRate": 6, "repeat": -1 },
+        "attack": { "frames": [1, 2], "frameRate": 6, "repeat": 0 },
+        "attack1": { "frames": [2], "frameRate": 1, "repeat": 0 },
+        "guard": { "frames": [0], "frameRate": 1, "repeat": 0 },
+        "hurt": { "frames": [3], "frameRate": 1, "repeat": 0 },
+        "down": { "frames": [3], "frameRate": 1, "repeat": 0 },
+        "magic": { "frames": [2], "frameRate": 1, "repeat": 0 }
       }
     },
     "enemy_malakor": {

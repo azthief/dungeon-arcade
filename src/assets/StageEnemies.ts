@@ -21,10 +21,14 @@ export function laterEnemies(stage: StageDefinition): Set<EnemyType> {
   for (const route of Object.values(junctions[stage.id]).flat()) {
     for (const enemy of route.challenge?.enemies ?? []) kinds.add(enemy);
   }
-  if (stage.bossType === 'ossian') {
+  if (stage.bossType === 'lich') {
+    kinds.add('skeleton');
     kinds.add('ghoul');
-    kinds.add('wraith');
-    kinds.add('blood_bat');
+  }
+  if (stage.bossType === 'ossian') {
+    kinds.add('weeping_statue');
+    kinds.add('spore_mite');
+    kinds.add('intellect_devourer');
   }
   if (stage.bossType === 'carmilla') kinds.add('blood_bat');
   if (stage.bossType === 'ashvael') kinds.add('wraith');

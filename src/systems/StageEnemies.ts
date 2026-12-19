@@ -17,6 +17,7 @@ const stageEnemies: Record<StageId, StageEnemy> = {
   stage2b: { type: 'crimson_knight', color: 0xff5281, cycle: ['guard', 'heavy_slam', 'melee'] },
   stage3:  { type: 'magma_spider',   color: 0xffb13b, cycle: ['wide_web', 'narrow_web'] },
   stage4:  { type: 'blood_bat',      color: 0x87e7ff, cycle: ['melee', 'sonic'] },
+  stage4b: { type: 'weeping_statue', color: 0xbd96ff, cycle: ['melee', 'heavy_slam'] },
   stage5:  { type: 'cultist',        color: 0xde8bff, cycle: ['ranged', 'curse', 'ranged'] },
 };
 
