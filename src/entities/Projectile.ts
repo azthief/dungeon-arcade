@@ -9,6 +9,7 @@ export type ProjectileKind =
   | 'holy_orb'
   | 'holy_flask'
   | 'cultist_orb'
+  | 'cultist_soul'
   | 'boss_shockwave'
   | 'soul_orb'
   | 'blood_wave'
@@ -40,6 +41,10 @@ export class Projectile {
   public reflected = false;
   public ownerPlayer?: import('./Player').Player;
   public hitSet = new Set<object>();
+
+  public get isMagic(): boolean {
+    return this.kind !== 'dagger' && this.kind !== 'silver_bolt';
+  }
 
   public get inflictsBurn(): boolean {
     // Venom uses the same projectile shape as a magma web.

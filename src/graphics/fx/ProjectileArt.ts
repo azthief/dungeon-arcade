@@ -5,6 +5,7 @@ import { Ink, gold, ink, steel } from '../boss/Ink';
 // The opaque head stays on the gameplay coordinate. Its translucent wake pivots
 // separately, so a spinning flask or an angled shot never sweeps the trail around.
 type Design = ProjectileKind | 'venom_web';
+const soulColors: [string, string, string] = ['#004db0', '#1cf5e5', '#eeffff'];
 const palette: Record<Design, [string, string, string]> = {
   dagger: ['#3162a8', '#8fc8ef', '#fff6c1'],
   silver_bolt: ['#2746cf', '#26caff', '#f2ffff'],
@@ -12,7 +13,8 @@ const palette: Record<Design, [string, string, string]> = {
   holy_orb: ['#7425ce', '#d080ff', '#ffec87'],
   cultist_orb: ['#600642', '#ff1452', '#ffbb66'],
   boss_shockwave: ['#ad310c', '#ff9418', '#fff5b0'],
-  soul_orb: ['#004db0', '#1cf5e5', '#eeffff'],
+  cultist_soul: soulColors,
+  soul_orb: soulColors,
   blood_wave: ['#800028', '#ff1045', '#ffdab1'],
   magma_web: ['#b22e0f', '#ff8b16', '#fff5b9'],
   venom_web: ['#237638', '#78ff13', '#f0ff89'],
@@ -262,6 +264,7 @@ function head(d: Ink, kind: Design) {
       return relic(d);
     case 'cultist_orb':
       return eye(d);
+    case 'cultist_soul':
     case 'soul_orb':
       return skull(d);
     case 'magma_orb':
@@ -282,6 +285,18 @@ function head(d: Ink, kind: Design) {
 
 function wake(d: Ink, kind: Design, phase: number) {
   const [rim, mid, hot] = palette[kind];
+  if (kind === 'cultist_orb' || kind === 'cultist_soul') {
+    // Keep both trails on axis. Animate the glints along the shot, not across its lane.
+    const streak = d.grad(-70, 0, 70, 0, [rim + '00', mid + '98', hot]);
+    d.at(-16, 0, 0, () => d.glow(0, 0, 16, mid, 0.65), 2.6, 0.8);
+    d.path('M-70 0L-5 -8V8Z', streak, null);
+    d.stroke('M-70 0H-4M-47 -7H-8M-47 7H-8', streak, 1.5);
+    for (let i = -1; i <= 1; i++) {
+      const u = (phase + (i + 1) / 3) % 1;
+      star(d, -11 - u * 47, i * 7, 3 * Math.sin(u * Math.PI), hot);
+    }
+    return;
+  }
   const low = kind === 'boss_shockwave' || kind === 'lava_wave';
   const slash = kind === 'eclipse_slash' || kind === 'blood_wave';
   const narrow = kind === 'dagger' || kind === 'silver_bolt';
@@ -313,7 +328,7 @@ function wake(d: Ink, kind: Design, phase: number) {
       }
     });
   }
-  if (kind === 'holy_orb' || kind === 'magma_orb' || kind === 'cultist_orb' || kind === 'soul_orb') {
+  if (kind === 'holy_orb' || kind === 'magma_orb' || kind === 'soul_orb') {
     for (let i = 0; i < 3; i++) {
       d.at(0, 0, turn * (phase / 3 + i / 3), () => {
         d.path('M-21 2Q-23 -13 -4 -19Q-18 -13 -21 2', mid, null);

@@ -65,9 +65,9 @@ export function battleGuide(
   row(left, -118, 'J  /  Z', '연속 공격     ·     황금색 J에 맞춰 절명타');
   row(left, -92, 'K  /  X  /  Space', '점프     ·     빠르게 두 번 눌러 백점프');
   row(left, -66, 'I  /  F', '슬라이딩     ·     상단 공격과 함정 회피');
-  row(left, -40, 'L  /  C', '가드     ·     금색 느낌표에 맞춰 저스트 가드');
-  row(left, -14, 'L + J', '가까운 적을 방향키 쪽으로 던지기');
-  row(left, 12, 'U  /  V  /  ↓→ J', cls.specialNameKo + '   ·   직업 특수기');
+  row(left, -40, 'L  /  C', '가드 · 저스트 가드   /   마법 방어는 레오니스만');
+  row(left, -14, 'V', '가까운 적을 좌우로 던지기   ·   가드 중에도 가능');
+  row(left, 12, 'U  /  ↓→ J', cls.specialNameKo + '   ·   직업 특수기');
   row(left, 38, 'J + K', cls.megaCrashNameKo + '   ·   피격 중 탈출   HP −' + player.getMegaCrashHpCost());
   const mage = cls.id === 'mage';
   category(left, 73, mage ? '주문과 탐색' : '장비와 탐색');

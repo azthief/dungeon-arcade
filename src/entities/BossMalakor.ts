@@ -3,6 +3,9 @@ import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
+import { chooseBossMove } from '../systems/BossTactics';
+
+type MalakorMove = 'cleave' | 'slam' | 'charge' | 'lightning';
 
 type BossState =
   | 'intro'
@@ -29,7 +32,7 @@ export class BossMalakor extends BossBase {
   private state: BossState = 'intro';
   private stateTimer = 1100;
   private attackCooldown = 900;
-  private patternIndex = 0;
+  private lastMove?: MalakorMove;
   private hitTriggered = false;
   private chargeDir: 1 | -1 = -1;
   private callbacks: BossCallbacks;
@@ -46,8 +49,8 @@ export class BossMalakor extends BossBase {
   }
 
   public override getArtPose(): BossPose | undefined {
-    if (this.phase < 2) return;
-    return { kind: 'malakor', t: this.auraTime, phase: this.phase, state: this.state, flash: false };
+    if (this.phase < 2 && !this.guardMs) return;
+    return { kind: 'malakor', t: this.auraTime, phase: this.phase, state: this.guardMs ? 'guard' : this.state, flash: false };
   }
 
   public isInvulnerable(): boolean {
@@ -56,6 +59,7 @@ export class BossMalakor extends BossBase {
 
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number): boolean {
     if (this.isInvulnerable()) return false;
+    this.guardMs = 0;
     const prevHp = this.hp;
     this.hp = Math.max(0, this.hp - amount);
     this.recordDamageTrailHit(prevHp);
@@ -96,6 +100,10 @@ export class BossMalakor extends BossBase {
     if (!this.alive) return;
     const dtMs = dtSec * 1000;
     this.auraTime += dtSec;
+    if (this.updateGuard(dtMs, player, this.state === 'stalk')) {
+      this.updateBasePhysics(dtSec, minX, maxX);
+      return;
+    }
 
     if (this.attackCooldown > 0) {
       this.attackCooldown -= dtMs;
@@ -304,20 +312,15 @@ export class BossMalakor extends BossBase {
     this.updateBasePhysics(dtSec, minX, maxX);
   }
 
-  private chooseNextPattern(absX: number, absY: number): void {
-    const seq: Array<'cleave' | 'slam' | 'charge' | 'lightning'> =
-      this.phase === 2
-        ? ['slam', 'lightning', 'charge', 'cleave', 'lightning']
-        : ['cleave', 'slam', 'charge', 'slam', 'lightning'];
-
-    let chosen = seq[this.patternIndex % seq.length];
-    this.patternIndex++;
-
-    if (absX > 270 && chosen === 'cleave') {
-      chosen = 'charge';
-    } else if (absX < 105 && absY < 38 && chosen === 'charge') {
-      chosen = 'cleave';
-    }
+  private chooseNextPattern(absX: number, absY: number, preview?: MalakorMove): void {
+    const aligned = absY <= 38;
+    const chosen = preview ?? chooseBossMove({
+      cleave: absX <= 152 && aligned ? 6 : 0,
+      slam: absX < 195 ? 4 : 2,
+      charge: absX < 105 ? 0 : aligned ? 6 : 1,
+      lightning: !aligned || absX > 350 ? 6 : this.phase === 2 ? 3 : 1,
+    }, this.lastMove);
+    this.lastMove = chosen;
 
     if (chosen === 'cleave') {
       this.state = 'cleave_windup';

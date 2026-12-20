@@ -7,7 +7,6 @@ import type { StageGimmickType, HazardType } from '../types/game';
 const frames = {
   arch: ['cathedral', 3, 0, 625, 590],
   bell: ['cathedral', 665, 0, 1218, 618],
-  boulder: ['cathedral', 26, 646, 602, 1222],
   brazier: ['cathedral', 682, 656, 1203, 1225],
   altar: ['mechanisms', 15, 6, 405, 409],
   ruby: ['mechanisms', 520, 5, 734, 411],

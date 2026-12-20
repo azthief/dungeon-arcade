@@ -293,7 +293,7 @@ export class ResultScene extends Phaser.Scene {
         })
         .setOrigin(0.5);
       this.add
-        .text(width / 2 - 160, nextY + 19, '암흑 화로 · 낙석 · 네크로맨서 리치', {
+        .text(width / 2 - 160, nextY + 19, '성화 화로 · 뼈 무더기 · 네크로맨서 리치', {
           fontSize: '10px',
           color: '#bdd8e6',
         })

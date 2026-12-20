@@ -484,7 +484,7 @@ export class Fighter {
     this.isExternalSprite = resolved.isExternal;
     this.isSingleFrameSprite = resolved.isSingleFrame;
     this.displayHeightPx = resolved.displayHeight;
-    this.isFloatingSprite = textureKey === 'enemy_wraith' || textureKey === 'enemy_blood_bat';
+    this.isFloatingSprite = textureKey === 'enemy_wraith' || textureKey === 'enemy_blood_bat' || textureKey === 'enemy_flaming_sword';
     this.isQuadrupedSprite = textureKey === 'enemy_hellhound' || textureKey === 'enemy_magma_spider';
     this.x = x;
     this.groundY = groundY;
@@ -509,10 +509,10 @@ export class Fighter {
     return this.alive && this.burnRemainingMs > 0;
   }
 
-  public applyBurn(damagePerTick = 3): void {
+  public applyBurn(damagePerTick = 3, ticks = 4): void {
     if (!this.alive || damagePerTick <= 0) return;
     // Repeated flame contact refreshes duration without postponing the next tick.
-    this.burnRemainingMs = 3000;
+    this.burnRemainingMs = Math.max(this.burnRemainingMs, ticks * 750);
     this.burnDamage = Math.max(this.burnDamage, damagePerTick);
   }
 

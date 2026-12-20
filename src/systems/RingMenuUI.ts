@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import { ClassId, RingItemId, RingSlotState, WeaponId } from '../types/game';
-import { getWeaponDisplayName, WEAPON_MAP } from '../data/weapons';
+import { getWeapon } from '../data/weapons';
 import { soundEngine } from '../audio/SoundEngine';
 import { getIconRenderScale } from '../assets/AssetManifest';
-import { MAGE_SPELLS, spellTime } from '../data/mageSpells';
+import { MAGE_SPELLS, spellCooldown, spellTime } from '../data/mageSpells';
 import { spellImage } from '../graphics/fx/SpellArt';
 
 export class RingMenuUI {
@@ -29,6 +29,7 @@ export class RingMenuUI {
   private openedBy: 'tab' | 'q' | 'e' | null = null;
   private openGuardFrames = 0;
   private daggerTenths = 0;
+  private classId: ClassId = 'paladin';
   private spellCooldowns: readonly number[] = [];
   private spellTenths: number[] = [];
   private animAngle = 0;
@@ -78,13 +79,14 @@ export class RingMenuUI {
   }
 
   public syncWeapons(ownedWeapons: WeaponId[], equippedWeaponId: WeaponId, classId: ClassId): void {
+    this.classId = classId;
     const prevSelectedId = this.slots[this.selectedIndex]?.id;
     const uniqueWeapons: WeaponId[] = ownedWeapons.includes('iron_default')
       ? [...new Set(ownedWeapons)]
       : ['iron_default', ...new Set(ownedWeapons)];
 
     this.weaponSlots = uniqueWeapons.map((wId) => {
-      const def = WEAPON_MAP[wId] ?? WEAPON_MAP.iron_default;
+      const def = getWeapon(wId, classId);
       const equipped = wId === equippedWeaponId;
       return {
         id: wId,
@@ -92,7 +94,7 @@ export class RingMenuUI {
         weaponId: wId,
         equipped,
         rarityHex: def.rarityHex,
-        nameKo: getWeaponDisplayName(wId, classId),
+        nameKo: def.nameKo,
         nameEn: def.nameEn,
         shortDescKo: def.shortDescKo,
         count: 1,
@@ -146,7 +148,7 @@ export class RingMenuUI {
         if (spell.id === 'frost') icon.setTint(spell.tint);
       } else {
         const resolvedIcon = getIconRenderScale(this.scene, slot.iconKey, 29, 0.95);
-        icon = this.scene.add.image(0, -2, resolvedIcon.key).setScale(resolvedIcon.scale);
+        icon = this.scene.add.image(0, -2, resolvedIcon.key, resolvedIcon.frame).setScale(resolvedIcon.scale);
       }
       const countText = this.scene.add
         .text(13, 12, '', {
@@ -270,7 +272,7 @@ export class RingMenuUI {
         node.countText.setText(ms > 0 ? String(Math.ceil(ms / 1000)) : '◆').setColor(ms > 0 ? '#f7c1b7' : '#ffe8a8');
         node.icon.setAlpha(ms > 0 ? 0.35 : 1);
       } else if (slot.kind === 'weapon') {
-        const wDef = slot.weaponId ? WEAPON_MAP[slot.weaponId] : WEAPON_MAP.iron_default;
+        const wDef = getWeapon(slot.weaponId ?? 'iron_default', this.classId);
         node.countText.setText(slot.equipped ? 'E' : wDef.atkBonus > 0 ? `+${wDef.atkBonus}` : 'W');
         node.countText.setColor(slot.equipped ? '#7effa8' : wDef.rarityHex);
         node.icon.setAlpha(1);
@@ -285,16 +287,16 @@ export class RingMenuUI {
       if (cur.spellSlot) {
         const ms = this.spellCooldowns[cur.spellSlot - 1] ?? 0;
         const spell = MAGE_SPELLS[cur.spellSlot - 1];
-        const status = ms > 0 ? '남은 시간 ' + spellTime(ms) : '재사용 ' + spellTime(spell.cooldownMs);
+        const staff = this.weaponSlots.find(slot => slot.equipped)?.weaponId ?? 'iron_default';
+        const cooldown = spellCooldown(spell, getWeapon(staff, this.classId));
+        const status = ms > 0 ? '남은 시간 ' + spellTime(ms) : '재사용 ' + spellTime(cooldown);
         this.titleText.setText(`[${cur.spellSlot}] ${cur.nameKo} · ${status}`).setColor(ms > 0 ? '#ffc78c' : '#ffe39e');
         this.descText.setText(cur.shortDescKo);
       } else if (cur.kind === 'weapon') {
         this.titleText
           .setText(`[무기] ${cur.nameKo}${cur.equipped ? ' (장착 중)' : ''}`)
           .setColor(cur.rarityHex ?? '#ffe39e');
-        this.descText.setText(
-          cur.equipped ? `${cur.shortDescKo} (현재 장착)` : `${cur.shortDescKo} [J/Enter 장착]`
-        );
+        this.descText.setText(cur.shortDescKo);
       } else if (cur.id === 'dagger' && this.daggerTenths > 0) {
         this.titleText.setText(`${cur.nameKo} (${cur.count}/${cur.maxCount})`).setColor('#ffc78c');
         this.descText.setText(`재사용까지 ${(this.daggerTenths / 10).toFixed(1)}초`);

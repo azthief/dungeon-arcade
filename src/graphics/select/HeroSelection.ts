@@ -248,7 +248,7 @@ export class HeroSelection {
       ['연속기', hero.combatTraitKo],
       ['기술', 'U  ' + hero.specialNameKo + '　 /　 J + K  ' + hero.megaCrashNameKo +
         (hero.id === 'mage' ? '' : '　 /　 마법  ' + hero.magicNameKo)],
-      ['조작', 'J  공격　 K  점프　 L  방어　 Shift  대시　 L + J  던지기'],
+      ['조작', 'J  공격　 K  점프　 L  방어　 Shift  대시　 V  던지기'],
       ['일식', 'R  섬광 돌파　　 L + R  일식 해방'],
     ];
     if (hero.id === 'mage') {

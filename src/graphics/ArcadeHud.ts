@@ -81,7 +81,7 @@ export class ArcadeHud {
     this.lastCombo = count;
     this.prompt.setVisible(canFinish || canThrow);
     if (this.prompt.visible) {
-      const label = canFinish ? '◆ J  절명타' : 'J  던지기';
+      const label = canFinish ? '◆ J  절명타' : 'V  던지기';
       if (this.prompt.text !== label) this.prompt.setText(label).setColor(canFinish ? '#ffdc6b' : '#91f5ff');
       const x = Phaser.Math.Clamp(hero.x - this.scene.cameras.main.scrollX, 55, this.scene.scale.width - 55);
       this.prompt.setPosition(

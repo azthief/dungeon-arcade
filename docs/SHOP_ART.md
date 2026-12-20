@@ -45,6 +45,8 @@ Sera, a dignified, otherworldly adult elven stargazer in a gothic tower observat
 
 `ledger.webp`는 상품판 배경입니다. `wares.webp`와 `relics.webp`는 640×640 크기로 저장하며, 4행 4열로 나누어 사용합니다. `src/graphics/shop/ShopArt.ts`에서 상품별 위치를 정합니다.
 
+무기 상품은 전투와 같은 [영웅별 무기 시트](../public/assets/icons/armory.webp)를 씁니다. 256×256 크기의 다섯 열은 대검, 도끼, 세검, 철퇴, 지팡이 순입니다. 네 행은 기본, 성화, 뇌전, 일식 순입니다. 기존 `relics.webp`의 마지막 행은 보급품에 계속 사용합니다.
+
 ### ledger.webp
 
 ```text

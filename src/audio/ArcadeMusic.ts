@@ -74,6 +74,40 @@ export class ArcadeMusic {
     return this.activeTrack;
   }
 
+  // A one-shot on the effects bus. Use the audio clock so the answer lands
+  // with the title reveal even when the battle clock has stopped.
+  public playFate(awakened: boolean, dest: AudioNode): void {
+    if (this.muted || this.ctx.state !== 'running') return;
+    const start = this.ctx.currentTime + 0.012;
+    const step = 0.085;
+    const tone = (voice: Instrument, pitch: number, at: number, length: number, gain: number) =>
+      this.note({ voice, pitch, length, gain, channel: 'center', offset: 0 }, start + at * step, step, dest);
+    this.drum('kick', 0.33, 1.12, start, dest);
+    this.drum('anvil', 0.14, 1, start, dest);
+    [69, 74, 81].forEach((pitch, i) => tone('bell', pitch, i, 2.3, 0.19));
+    if (!awakened) {
+      // The same call settles into D minor when the hero falls.
+      tone('reed', 77, 3, 1.6, 0.14);
+      tone('bell', 74, 5, 4.8, 0.17);
+      tone('bass', 50, 5, 4, 0.16);
+      return;
+    }
+
+    // On awakening, lift the third and answer with a syncopated brass fanfare.
+    this.drum('snare', 0.17, 1.15, start + step * 4, dest);
+    this.drum('kick', 0.3, 1, start + step * 6, dest);
+    this.drum('crash', 0.12, 1.1, start + step * 10, dest);
+    for (const [at, pitch, length] of [[3, 78, 1.6], [5, 81, 0.85], [6, 83, 1.7], [8, 81, 1.6], [10, 86, 5.2]]) {
+      tone('brass', pitch - 12, at, length, 0.17);
+      tone('bell', pitch, at, length + 0.9, 0.16);
+    }
+    tone('bass', 43, 6, 1.75, 0.15);
+    tone('bass', 45, 8, 1.75, 0.15);
+    tone('bass', 50, 10, 5, 0.18);
+    tone('reed', 66, 10, 4.5, 0.095);
+    tone('bell', 93, 11.5, 5.2, 0.075);
+  }
+
   // Each scene gets an isolated output so stopping the theme can also silence
   // notes scheduled ahead, including any lingering room reflections.
   public stop(): void {

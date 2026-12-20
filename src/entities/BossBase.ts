@@ -21,7 +21,8 @@ export interface BossCallbacks {
   clipEyeBeam?: (beam: Extract<Beam, { kind: 'eye' }>) => Extract<Beam, { kind: 'eye' }>;
   onPhase2Awaken: (boss: BossBase) => void;
   onPhase3Awaken?: (boss: BossBase) => void;
-  onBossMeleeHit: (damage: number, knockbackX: number, launchZ: number) => void;
+  onBossMeleeHit: (damage: number, knockbackX: number, launchZ: number, magic?: boolean) => void;
+  onBossTargetHit?: (hero: Player, damage: number, knockbackX: number, launchZ: number, sourceX: number) => void;
   onSpawnProjectile: (
     kind: ProjectileKind,
     x: number,
@@ -70,7 +71,7 @@ export interface BossCallbacks {
 }
 
 const markerHeight: Partial<Record<BossPose['kind'], number>> = {
-  archdemon: 245, ignis: 285, mimic: 126, vesper: 210, arachne: 145, lich: 198,
+  archdemon: 245, ignis: 285, mimic: 126, vesper: 253, arachne: 145, lich: 198,
   minotaur: 181, gargoyle: 173, griffin: 181, chimera: 177, corona: 186, malakor: 180,
 };
 
@@ -92,6 +93,9 @@ export abstract class BossBase extends Fighter {
   public magicImmune = false;
   protected stunGfx: Phaser.GameObjects.Graphics;
   protected stunOrbitTime = 0;
+  protected static readonly GUARD_DURATION_MS = 440;
+  protected guardMs = 0;
+  protected guardCooldownMs = 0;
 
   constructor(
     scene: Phaser.Scene,
@@ -128,9 +132,46 @@ export abstract class BossBase extends Fighter {
 
   public applyStun(durationMs: number): boolean {
     if (this.isInvulnerable()) return false;
+    this.guardMs = 0;
     this.stunTimer = Math.max(this.stunTimer, durationMs);
     this.playAnim('hurt', false);
     return true;
+  }
+
+  // Decide before contact, once per reaction window. Turning or striking the
+  // exposed back is possible because facing stays locked for the whole guard.
+  protected updateGuard(dtMs: number, player: Player, canBrace: boolean): boolean {
+    this.guardCooldownMs = Math.max(0, this.guardCooldownMs - dtMs);
+    this.guardMs = Math.max(0, this.guardMs - dtMs);
+    if (!canBrace || this.stunTimer > 0 || this.hurtTimer > 0) {
+      this.guardMs = 0;
+      return false;
+    }
+    if (this.guardMs > 0) return true;
+    const dx = player.x - this.x;
+    if (this.guardCooldownMs || Math.abs(dx) > 285 || Math.abs(player.groundY - this.groundY) > 52) return false;
+    const attacking = player.attackTimer > 0 && !player.attackHitFired && dx * player.facing < 0;
+    this.guardCooldownMs = 850;
+    if (Math.random() >= (attacking ? 0.42 : 0.16)) return false;
+    this.guardCooldownMs = 3200;
+    this.guardMs = BossBase.GUARD_DURATION_MS;
+    this.vx = this.vy = 0;
+    this.facing = dx >= 0 ? 1 : -1;
+    this.playAnim('guard', false);
+    return true;
+  }
+
+  public get guarding(): boolean {
+    return this.guardMs > 0;
+  }
+
+  public get countering(): boolean {
+    return false;
+  }
+
+  public tryGuard(hitDirX: number, _melee: boolean): 'guard' | 'perfect' | undefined {
+    if (!this.guardMs || this.stunTimer > 0 || this.hurtTimer > 0 || this.isInvulnerable()) return;
+    if (hitDirX * this.facing < 0) return 'guard';
   }
 
   // Track the visible head rather than the transparent margins for weapons and wings.

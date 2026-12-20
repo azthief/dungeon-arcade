@@ -1,3 +1,5 @@
+import { VESPER_BREATH } from '../data/vesper';
+
 type Target = { x: number; groundY: number; z: number };
 
 export type Beam =
@@ -36,7 +38,8 @@ function touches(beam: Beam, p: Target): boolean {
   const forward = (p.x - beam.x) * beam.facing;
   const offset = Math.abs(p.groundY - beam.lane);
   return beam.kind === 'breath'
-    ? forward >= -18 && forward <= 425 && offset <= 44 && p.z < 58
+    ? forward >= VESPER_BREATH.near && forward <= VESPER_BREATH.reach &&
+      offset <= VESPER_BREATH.halfWidth && p.z < VESPER_BREATH.clearHeight
     : forward >= 12 && offset <= 34 && p.z < 80;
 }
 

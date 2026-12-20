@@ -175,7 +175,7 @@ export const CLASS_LIST: ClassDefinition[] = [
     roleKo: '원소 마법 · 별빛 수호',
     jumpTraitKo: '완만한 낙하 · 공중 지팡이 강타',
     passiveNameKo: '별의 서고',
-    passiveSummaryKo: '다섯 주문이 각각 충전됩니다. 보급품을 주우면 재사용 시간이 줄어듭니다.',
+    passiveSummaryKo: '유일하게 마법을 가드합니다. 보급품을 주우면 다섯 주문의 재사용 시간이 줄어듭니다.',
     combatTraitKo: '지팡이 3타에 마력 폭발   ·   특수기로 전방에 별빛 세례 3회',
     specialNameKo: '별의 심판',
     specialNameEn: 'Astral Verdict',

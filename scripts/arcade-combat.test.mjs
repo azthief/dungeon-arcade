@@ -10,7 +10,7 @@ const {
 } = await runnerImport('./src/systems/ArenaTrial.ts');
 
 const {
-  module: { charmBonuses },
+  module: { CHARMS, DAWN_SHARD, charmBonuses },
 } = await runnerImport('./src/data/charms.ts');
 
 test('grab chooses the requested side, then the closest reachable target in the lane', () => {
@@ -120,6 +120,7 @@ test('route charms stack with later areas and reset on a new run', () => {
   assert.equal(abbey.spellSupplySeconds, 0);
   assert.equal(abbey.specialCooldown, 0.8);
   assert.deepEqual(charmBonuses([]), {
+    attackMultiplier: 1,
     finishBonusMs: 0,
     potionRatio: 0.45,
     spellSupplySeconds: 0,
@@ -127,6 +128,17 @@ test('route charms stack with later areas and reset on a new run', () => {
     throwDamage: 1,
     lightCharge: 'light',
   });
+});
+
+test('the Dawn Shard is a secret reward and is never stocked by a merchant', async () => {
+  const { module: { MERCHANT_STAGES, shopCatalog } } = await runnerImport('./src/data/merchant.ts');
+  const shard = CHARMS[DAWN_SHARD];
+  assert.equal(shard.price, 0);
+  assert.equal(charmBonuses([DAWN_SHARD, DAWN_SHARD]).attackMultiplier, 1.1);
+  for (const stage of MERCHANT_STAGES) {
+    const offers = Object.values(shopCatalog(stage, 'paladin')).flat();
+    assert.ok(!offers.some(offer => offer.iconKey === shard.iconKey || offer.stageId === DAWN_SHARD));
+  }
 });
 
 test('team goals use consecutive hits, remember damage and pay one award per wave', () => {

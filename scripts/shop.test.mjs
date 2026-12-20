@@ -9,6 +9,7 @@ const {
     MERCHANTS,
     shopCatalog,
     merchantStage,
+    talkToMerchant,
     previewMerchant,
     nextStall,
     prepareShopState,
@@ -18,7 +19,7 @@ const {
   },
 } = await runnerImport('./src/data/merchant.ts');
 const {
-  module: { CHARMS },
+  module: { CHARMS, DAWN_SHARD },
 } = await runnerImport('./src/data/charms.ts');
 const {
   module: { CLASS_LIST },
@@ -30,7 +31,7 @@ const {
   module: { getClassSkill },
 } = await runnerImport('./src/data/skills.ts');
 const {
-  module: { getWeaponDisplayName },
+  module: { getWeapon, getWeaponDisplayName, weaponFrame, ARMORY_URL },
 } = await runnerImport('./src/data/weapons.ts');
 
 function hero(patch = {}) {
@@ -52,6 +53,52 @@ function hero(patch = {}) {
     ...patch,
   };
 }
+
+test('each merchant tells a distinct story and leaves the inventory alone until the gift', () => {
+  const original = hero();
+  const lines = new Set();
+  for (const stage of MERCHANT_STAGES) {
+    const first = talkToMerchant(stage, 0, original);
+    assert.ok(first.total > 1);
+    for (let i = 0; i < first.total; i++) {
+      const reply = talkToMerchant(stage, i, original);
+      assert.equal(reply.turn, i + 1);
+      assert.ok(reply.text.trim());
+      assert.ok(!lines.has(reply.text));
+      lines.add(reply.text);
+      if (stage !== 'stage4' || i < 9) {
+        assert.equal(reply.state, original);
+        assert.equal(reply.grant, false);
+      }
+    }
+    if (stage === 'stage4') assert.equal(first.total, 10);
+    else assert.deepEqual(talkToMerchant(stage, first.total, original), first);
+  }
+  assert.equal(original.charms, undefined);
+});
+
+test('both paths to Sera give one free shard per hero after ten uninterrupted interactions', () => {
+  for (const route of ['stage4', 'stage4b']) {
+    const stage = merchantStage(route);
+    const before = hero({ charms: ['stage1', 'stage4'], gold: 0 });
+    let state = before;
+    for (const length of [9, 10, 10]) {
+      let turn = 0;
+      for (let i = 1; i <= length; i++) {
+        const reply = talkToMerchant(stage, turn, state);
+        turn = reply.turn;
+        assert.equal(reply.grant, i === 10 && state === before);
+        state = reply.state;
+      }
+      if (length === 9) assert.equal(state, before);
+      else assert.deepEqual(state, { ...before, charms: ['stage1', 'stage4', DAWN_SHARD] });
+    }
+    assert.deepEqual(before.charms, ['stage1', 'stage4']);
+    const revisit = prepareShopState(nextStall(stage, 1, state).carryover);
+    assert.equal(talkToMerchant(stage, 9, revisit).grant, false);
+    assert.deepEqual(revisit.charms, state.charms);
+  }
+});
 
 test('the title has a default stall and each route has its own stock, charm and departure', () => {
   assert.equal(merchantStage(), 'stage1');
@@ -109,6 +156,7 @@ test('all classes see their own skills and equipment, and unlocks survive subseq
       const gear = combat.filter((o) => o.kind === 'weapon');
       for (const offer of gear) {
         assert.equal(offer.titleKo, getWeaponDisplayName(offer.weaponId, cls.id));
+        assert.equal(offer.descKo, getWeapon(offer.weaponId, cls.id).shortDescKo);
         const result = purchaseOffer(state, offer);
         assert.equal(result.ok, true);
         assert.equal(result.state.gold, state.gold - offer.price);
@@ -269,7 +317,44 @@ test('shop links open only real merchants and every painting is packed', () => {
   }
 });
 
-test('the two inventory sheets cover every class and merchant without sharing weapon or charm art', async () => {
+test('each hero gets distinct weapons while sharing the same saved tier and price', async () => {
+  const { default: sharp } = await import('sharp');
+  const sheet = await sharp('public/' + ARMORY_URL).metadata();
+  assert.equal(sheet.width, 5 * 256);
+  assert.equal(sheet.height, 4 * 256);
+  assert.ok(sheet.hasAlpha);
+  const frames = new Set(), names = new Set();
+  for (const tier of ['iron_default', 'crimson_flame', 'silver_storm', 'eclipse_relic']) {
+    const gear = CLASS_LIST.map(c => getWeapon(tier, c.id));
+    assert.equal(new Set(gear.map(w => w.price)).size, 1);
+    for (const { id } of CLASS_LIST) {
+      const w = getWeapon(tier, id);
+      assert.equal(w.id, tier);
+      names.add(w.nameKo);
+      frames.add(weaponFrame(tier, id));
+      assert.equal(w.burnDamage > 0, tier === 'crimson_flame');
+      assert.equal(w.lightningEffect, tier === 'silver_storm');
+      assert.equal(w.critChance > 0, tier === 'eclipse_relic');
+    }
+    if (tier === 'iron_default') {
+      assert.ok(gear.every(w => w.atkBonus === 0 && w.spellCooldownMult === 1));
+      continue;
+    }
+    assert.equal(new Set(gear.map(w => w.shortDescKo)).size, 5);
+    for (const [key, hero, select] of [
+      ['rangeBonus', 'paladin', Math.max], ['atkBonus', 'mercenary', Math.max],
+      ['speedMult', 'witchhunter', Math.min], ['undeadBonusAdd', 'cleric', Math.max],
+      ['spellCooldownMult', 'mage', Math.min],
+    ]) {
+      const best = select(...gear.map(w => w[key]));
+      assert.deepEqual(gear.filter(w => w[key] === best), [getWeapon(tier, hero)]);
+    }
+  }
+  assert.equal(names.size, 20);
+  assert.deepEqual([...frames].sort((a, b) => a - b), Array.from({ length: 20 }, (_, i) => i));
+});
+
+test('inventory sheets cover every class and merchant without sharing weapon or charm art', async () => {
   const {
     module: { shopFrame },
   } = await runnerImport('./src/graphics/shop/ShopArt.ts');
@@ -281,10 +366,11 @@ test('the two inventory sheets cover every class and merchant without sharing we
       const { combat, supply } = shopCatalog(stage, id);
       for (const offer of [...combat, ...supply]) {
         const [sheet, frame] = shopFrame(offer, stage, id);
-        assert.ok(Number.isInteger(frame) && frame >= 0 && frame < 16);
+        assert.ok(Number.isInteger(frame) && frame >= 0 && frame < (sheet === 'armory' ? 20 : 16));
         if (offer.kind === 'weapon') {
-          assert.equal(sheet, 'relics');
-          assert.ok(frame < 12);
+          assert.equal(sheet, 'armory');
+          assert.equal(frame, weaponFrame(offer.weaponId, id));
+          assert.ok(frame >= 5);
           weapons.add(frame);
         } else if (offer.kind === 'charm') {
           assert.equal(sheet, 'wares');
@@ -296,7 +382,7 @@ test('the two inventory sheets cover every class and merchant without sharing we
       }
     }
   }
-  assert.equal(weapons.size, 12);
+  assert.equal(weapons.size, 15);
   assert.equal(bundles.size, 5);
   assert.equal(charms.size, 5);
   assert.equal(new Set([...bundles, ...charms]).size, 10);

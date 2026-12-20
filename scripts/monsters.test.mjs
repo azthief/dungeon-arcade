@@ -12,6 +12,7 @@ const gallery = ['weeping_statue', 'spore_mite', 'intellect_devourer'];
 const regular = [
   ...gallery,
   'skeleton',
+  'giant_skeleton',
   'cultist',
   'wraith',
   'ghoul',
@@ -20,17 +21,19 @@ const regular = [
   'mirror_knight',
   'blood_bat',
   'magma_spider',
+  'fire_serpent',
+  'flaming_sword',
   'hellhound',
 ];
 const humanoids = ['malakor', 'carmilla', 'ashvael'];
 
 test('every enemy animation and encounter form fits its deployed transparent atlas', () => {
   const ids = [...regular, ...humanoids, ...Object.keys(layouts)];
-  assert.equal(new Set(ids).size, 28);
+  assert.equal(new Set(ids).size, 31);
   let total = 0;
   for (const id of ids) {
     const config = json('scripts/monsters/' + id + '.json');
-    const count = gallery.includes(id) || id === 'ignis' ? 4 : regular.includes(id) ? 12 : humanoids.includes(id) ? 15 : 9;
+    const count = gallery.includes(id) || id === 'ignis' ? 4 : id === 'ghoul' ? 16 : regular.includes(id) ? 12 : humanoids.includes(id) ? 15 : 9;
     const frames = Array.from({ length: count }, (_, i) => i);
     const source = config.sheets.flatMap((page) => {
       assert.equal(page.frames.length, page.cols * page.rows, id);
@@ -72,7 +75,7 @@ test('every enemy animation and encounter form fits its deployed transparent atl
     assert.equal(file.readUIntLE(24, 3) + 1, grid.width * grid.columns, id);
     assert.equal(file.readUIntLE(27, 3) + 1, grid.height * Math.ceil(count / grid.columns), id);
   }
-  assert.equal(total, 280);
+  assert.equal(total, 320);
 });
 
 test('special forms show the attack, petrification and exposed core on the host and guest clocks', () => {

@@ -1,8 +1,9 @@
-import { CHARMS, charmBonuses, charmDescription } from './charms';
+import { CHARMS, DAWN_SHARD, charmBonuses, charmDescription } from './charms';
+import { MERCHANT_STORIES, SERA_FAREWELL } from './merchantStories';
 import { CLASS_LIST, CLASS_MAP } from './classes';
 import { createInitialRingSlots } from './items';
 import { getClassSkill } from './skills';
-import { WEAPON_MAP, getWeaponDisplayName } from './weapons';
+import { getWeapon } from './weapons';
 import type { CarryoverState, ClassId, RingItemId, SkillId, StageDestination, StageId, WeaponId } from '../types/game';
 
 export const MERCHANT_STAGES = ['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4'] as const;
@@ -191,6 +192,19 @@ export function nextStall(current: MerchantStage, direction: number, carryover: 
   return { preview, carryover };
 }
 
+// A conversation belongs to this visit. Only the gift travels with the hero.
+export function talkToMerchant(stage: MerchantStage, previousTurn: number, state: CarryoverState) {
+  const lines = MERCHANT_STORIES[stage];
+  const turn = (previousTurn % lines.length) + 1;
+  const farewell = stage === 'stage4' && turn === 10;
+  const grant = farewell && !state.charms?.includes(DAWN_SHARD);
+  return {
+    turn, total: lines.length, grant,
+    text: farewell && !grant ? SERA_FAREWELL : lines[turn - 1],
+    state: grant ? { ...state, charms: [...(state.charms ?? []), DAWN_SHARD] } : state,
+  };
+}
+
 interface Listing {
   id: string;
   titleKo: string;
@@ -275,13 +289,13 @@ export function shopCatalog(stage: MerchantStage, classId: ClassId): Record<Shop
   };
   for (const id of ['crimson_flame', 'silver_storm', 'eclipse_relic'] as const) {
     if (id === omitted[stage]) continue;
-    const weapon = WEAPON_MAP[id];
+    const weapon = getWeapon(id, classId);
     combat.push({
       id: 'weapon_' + id,
       kind: 'weapon',
       weaponId: id,
-      titleKo: getWeaponDisplayName(id, classId),
-      descKo: weapon.shopDescKo,
+      titleKo: weapon.nameKo,
+      descKo: weapon.shortDescKo,
       iconKey: weapon.iconKey,
       ...deal(id, weapon.price),
     });

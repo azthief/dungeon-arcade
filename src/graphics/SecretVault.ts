@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type { StageId } from '../types/game';
-import { getExternalBackgroundKey, hasExternalBackground } from '../assets/AssetManifest';
+import { getExternalBackgroundKey, hasExternalBackground, resolvePublicAssetUrl } from '../assets/AssetManifest';
 import { Ink, ink } from './boss/Ink';
 
 interface VaultArt {
@@ -223,7 +223,25 @@ function paving(d: Ink, id: StageId, art: VaultArt, source: CanvasImageSource) {
   c.fillRect(0, 494, 960, 1);
 }
 
+const minotaurVault = 'minotaur-vault';
+
+export function preloadSecretVault(scene: Phaser.Scene, id: StageId): void {
+  if (id === 'stage1' && !scene.textures.exists(minotaurVault)) {
+    scene.load.image(minotaurVault, resolvePublicAssetUrl('assets/backgrounds/minotaur-vault.webp'));
+  }
+}
+
 export function mountSecretVault(scene: Phaser.Scene, id: StageId): Phaser.GameObjects.Sprite[] {
+  if (id === 'stage1' && scene.textures.exists(minotaurVault)) {
+    // Match the walk lane at y = 318 while keeping the horns below the HUD.
+    const wall = scene.add.image(0, 0, minotaurVault).setOrigin(0).setDepth(-40);
+    const floor = scene.add.image(0, 540, minotaurVault).setOrigin(0, 1).setDepth(-40);
+    const horizon = Math.round(wall.height * 0.63);
+    wall.setDisplaySize(960, 318 * wall.height / horizon).setCrop(0, 0, wall.width, horizon);
+    floor.setDisplaySize(960, 222 * floor.height / (floor.height - horizon))
+      .setCrop(0, horizon, floor.width, floor.height - horizon);
+    return vaultLights(scene, vaults[id], [[188, 177], [522, 174], [848, 177]]);
+  }
   function painting(stage: StageId) {
     if (!hasExternalBackground(scene, stage)) return;
     const source = scene.textures.get(getExternalBackgroundKey(stage)).getSourceImage();
@@ -259,10 +277,13 @@ export function mountSecretVault(scene: Phaser.Scene, id: StageId): Phaser.GameO
       if (scene.textures.exists(key)) scene.textures.remove(key);
     });
 
+  return vaultLights(scene, art, [[270, 199], [480, 192], [690, 199]]);
+}
+
+function vaultLights(scene: Phaser.Scene, art: VaultArt, positions: [number, number][]) {
   const color = parseInt(art.glow.slice(1), 16);
-  return [270, 480, 690].map((x, i) => {
+  return positions.map(([x, y], i) => {
     const glass = i === 1;
-    const y = glass ? 192 : 199;
     const size = glass ? 250 : 116;
     const halo = scene.add
       .image(x, y, 'fx_soft_glow')

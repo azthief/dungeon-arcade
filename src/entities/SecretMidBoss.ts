@@ -4,6 +4,7 @@ import { StageId } from '../types/game';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
+import { chooseBossMove } from '../systems/BossTactics';
 
 export type SecretMidBossArchetype =
   | 'minotaur'
@@ -191,7 +192,8 @@ export class SecretMidBoss extends BossBase {
   private state: MidBossAction = 'intro';
   private stateTimer = 820;
   private attackCooldown = 620;
-  private patternIndex = 0;
+  private lastMove?: string;
+  private readonly chargeHits = new Set<Player>();
   private hitTriggered = false;
   private subStep = 0;
   private subTimerMs = 0;
@@ -228,7 +230,7 @@ export class SecretMidBoss extends BossBase {
     if (this.archetype === 'gargoyle') {
       // Let the first statue finish its opening attack before the second breaks free.
       this.enterStoneGuard(azure ? 6150 : 2850);
-      this.patternIndex = 1;
+      this.lastMove = 'stone';
     }
     if (!azure) soundEngine.playBossRoar();
   }
@@ -261,8 +263,8 @@ export class SecretMidBoss extends BossBase {
     this.clearBurn();
   }
 
-  public override applyBurn(damagePerTick?: number): void {
-    if (!this.isStoneGuarding()) super.applyBurn(damagePerTick);
+  public override applyBurn(damagePerTick?: number, ticks?: number): void {
+    if (!this.isStoneGuarding()) super.applyBurn(damagePerTick, ticks);
   }
 
   private releaseVictim(): void {
@@ -383,7 +385,7 @@ export class SecretMidBoss extends BossBase {
         if (this.stateTimer <= 0) {
           this.state = 'bull_charge';
           this.stateTimer = 1100;
-          this.hitTriggered = false;
+          this.chargeHits.clear();
           soundEngine.playBossRoar();
           soundEngine.playDash();
         }
@@ -392,12 +394,21 @@ export class SecretMidBoss extends BossBase {
       case 'bull_charge': {
         this.vx = this.chargeDir * (this.phase === 2 ? 600 : 490);
         this.vy = 0;
-        if (!this.hitTriggered && player.alive && Math.abs(player.x - this.x) <= 72 && Math.abs(player.groundY - this.groundY) <= 38 && player.z < 52) {
-          this.hitTriggered = true;
-          this.callbacks.onBossMeleeHit(this.phase === 2 ? 23 : 18, 310, 220);
+        const seconds = (dtMs + Math.min(0, this.stateTimer)) / 1000;
+        const wall = this.chargeDir > 0 ? maxX - 52 : minX + 52;
+        const travel = Math.max(0, Math.min((wall - this.x) * this.chargeDir, Math.abs(this.vx) * seconds));
+        const endX = this.x + this.chargeDir * travel;
+        // Sweep the full distance before physics advances the body. A hero
+        // already contacted cannot be hit again during this pass.
+        for (const hero of this.callbacks.getAliveHeroes?.() ?? [player]) {
+          if (!hero.alive || this.chargeHits.has(hero) || hero.z >= 52 || Math.abs(hero.groundY - this.groundY) > 38) continue;
+          if (hero.x < Math.min(this.x, endX) - 72 || hero.x > Math.max(this.x, endX) + 72) continue;
+          this.chargeHits.add(hero);
+          this.callbacks.onBossTargetHit?.(hero, this.phase === 2 ? 23 : 18, 310, 220, this.x);
         }
-        const hitWall = (this.chargeDir > 0 && this.x >= maxX - 52) || (this.chargeDir < 0 && this.x <= minX + 52);
+        const hitWall = (wall - endX) * this.chargeDir <= 0;
         if (hitWall || this.stateTimer <= 0) {
+          this.x = endX;
           this.vx = 0;
           if (hitWall) {
             // Crashing into the wall shakes loose 2 ceiling rocks & briefly dazes Minotaur!
@@ -569,7 +580,7 @@ export class SecretMidBoss extends BossBase {
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(170, 0.008);
           this.callbacks.onBossMeleeHit(16, 240, 180);
-          // Counterattack as the stone shell opens. Each twin starts with a different move.
+          // Counterattack as the stone shell opens.
           this.chooseNextUniquePattern(player, minX, maxX);
         }
         break;
@@ -765,7 +776,7 @@ export class SecretMidBoss extends BossBase {
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(260, 0.012);
           if (player.alive && Math.abs(player.x - this.x) <= 118 && Math.abs(player.groundY - this.groundY) <= 52 && player.z < 52) {
-            this.callbacks.onBossMeleeHit(23, 300, 215);
+            this.callbacks.onBossMeleeHit(23, 300, 215, true);
           }
           this.callbacks.onSpawnProjectile('eclipse_slash', this.x + 36, this.groundY, 22, 330, 0, 18, 1500);
           this.callbacks.onSpawnProjectile('eclipse_slash', this.x - 36, this.groundY, 22, -330, 0, 18, 1500);
@@ -863,17 +874,24 @@ export class SecretMidBoss extends BossBase {
     this.hitTriggered = false;
     this.subStep = 0;
     this.subTimerMs = 0;
-    const pat = this.patternIndex % 3;
-    this.patternIndex++;
+    const dx = Math.abs(player.x - this.x);
+    const dy = Math.abs(player.groundY - this.groundY);
+    const close = dx <= 140 && dy <= 50;
 
     if (this.archetype === 'minotaur') {
-      if (pat === 0) {
+      const room = this.facing > 0 ? maxX - this.x : this.x - minX;
+      this.lastMove = chooseBossMove({
+        charge: room < 100 ? 0 : dy <= 38 && dx > 95 ? 6 : 2,
+        whirlwind: close ? 6 : dx < 280 ? 2 : 0,
+        cleave: dy <= 42 ? 4 : 2,
+      }, this.lastMove);
+      if (this.lastMove === 'charge') {
         this.chargeDir = this.facing;
         this.state = 'bull_charge_windup';
         this.stateTimer = 600;
         soundEngine.playTrapTelegraph();
         this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '황소 광란 돌진!', '#ffb84d');
-      } else if (pat === 1) {
+      } else if (this.lastMove === 'whirlwind') {
         this.state = 'axe_whirlwind';
         this.stateTimer = 1280;
         this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '대도끼 휠윈드!', '#ffe066');
@@ -883,11 +901,16 @@ export class SecretMidBoss extends BossBase {
         soundEngine.playTrapTelegraph();
       }
     } else if (this.archetype === 'mimic') {
-      if (pat === 0) {
+      this.lastMove = chooseBossMove({
+        tongue: dx <= 268 && dy <= 32 && player.z <= 40 ? 6 : 0,
+        coins: dx > 240 ? 5 : 2,
+        hop: !close && dy > 32 ? 5 : 2,
+      }, this.lastMove);
+      if (this.lastMove === 'tongue') {
         this.state = 'tongue_windup';
         this.stateTimer = 540;
         soundEngine.playTrapTelegraph();
-      } else if (pat === 1) {
+      } else if (this.lastMove === 'coins') {
         this.state = 'coin_spit';
         this.stateTimer = 520;
         this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '저주 보물 난사!', '#7ef4ff');
@@ -897,11 +920,16 @@ export class SecretMidBoss extends BossBase {
         this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '미믹 연속 압사!', '#ffe066');
       }
     } else if (this.archetype === 'gargoyle') {
-      if (pat === 0) {
+      this.lastMove = chooseBossMove({
+        stone: this.state === 'stone_break' ? 0 : close ? 3 : 1,
+        dive: dx > 210 || !this.azure ? 5 : 2,
+        cross: this.azure || close ? 5 : 2,
+      }, this.lastMove);
+      if (this.lastMove === 'stone') {
         this.enterStoneGuard(3000);
         soundEngine.playGuard(true);
         this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '석화 방어 태세!', '#c8d6e5');
-      } else if (pat === (this.azure ? 2 : 1)) {
+      } else if (this.lastMove === 'dive') {
         this.state = 'sky_dive_rise';
         this.stateTimer = 680;
         soundEngine.playJump();
@@ -911,11 +939,16 @@ export class SecretMidBoss extends BossBase {
         this.stateTimer = 860;
       }
     } else if (this.archetype === 'cerberus') {
-      if (pat === 0) {
+      this.lastMove = chooseBossMove({
+        fire: dy < 32 ? 5 : 2,
+        pounce: dx > 170 ? 5 : 2,
+        eruption: close || dy > 52 ? 5 : 2,
+      }, this.lastMove);
+      if (this.lastMove === 'fire') {
         this.state = 'tri_breath';
         this.stateTimer = 860;
         this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '삼두 화염 브레스!', '#ff8c2e');
-      } else if (pat === 1) {
+      } else if (this.lastMove === 'pounce') {
         this.state = 'hound_pounce';
         this.stateTimer = 1500;
       } else {
@@ -924,11 +957,16 @@ export class SecretMidBoss extends BossBase {
         this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '용암 지면 폭발!', '#ffae42');
       }
     } else if (this.archetype === 'griffin') {
-      if (pat === 0) {
+      this.lastMove = chooseBossMove({
+        gust: close ? 6 : 2,
+        swoop: dx >= 230 ? 5 : 3,
+        thunder: dy > 32 || player.guarding ? 6 : 2,
+      }, this.lastMove);
+      if (this.lastMove === 'gust') {
         this.state = 'gale_flap';
         this.stateTimer = 760;
         this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '폭풍 날개 돌풍!', '#9cf4ff');
-      } else if (pat === 1) {
+      } else if (this.lastMove === 'swoop') {
         this.chargeDir = this.x > (minX + maxX) * 0.5 ? -1 : 1;
         this.targetY = Phaser.Math.Clamp(player.groundY, 355, 456);
         this.state = 'storm_swoop_rise';
@@ -941,11 +979,16 @@ export class SecretMidBoss extends BossBase {
       }
     } else {
       // Chimera (Stage 5)
-      if (pat === 0) {
+      this.lastMove = chooseBossMove({
+        roar: close ? 6 : 1,
+        venom: dy < 32 && !close ? 5 : 2,
+        blink: dx >= 230 || player.guarding ? 6 : 2,
+      }, this.lastMove);
+      if (this.lastMove === 'roar') {
         this.state = 'lion_roar_windup';
         this.stateTimer = 560;
         soundEngine.playTrapTelegraph();
-      } else if (pat === 1) {
+      } else if (this.lastMove === 'venom') {
         this.state = 'serpent_venom';
         this.stateTimer = 560;
       } else {

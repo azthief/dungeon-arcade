@@ -1,4 +1,5 @@
 import type { SpellArt } from '../graphics/fx/SpellArt';
+import type { WeaponDefinition } from './weapons';
 
 export type SpellSlot = 1 | 2 | 3 | 4 | 5;
 
@@ -41,6 +42,10 @@ export const MAGE_SPELLS = [
 }[];
 
 export type MageSpell = (typeof MAGE_SPELLS)[number];
+
+export function spellCooldown(spell: MageSpell, staff: WeaponDefinition): number {
+  return Math.round(spell.cooldownMs * staff.spellCooldownMult);
+}
 
 export function spellTime(ms: number): string {
   return (Math.ceil(ms / 100) / 10).toFixed(1) + '초';

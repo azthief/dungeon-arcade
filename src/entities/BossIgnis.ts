@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
+import { chooseBossMove } from '../systems/BossTactics';
 
 type HandState = 'hover' | 'windup' | 'slamming' | 'embedded' | 'sweep_windup' | 'sweeping' | 'broken';
 
@@ -43,14 +44,14 @@ export class BossIgnis extends BossBase {
 
   private introTimerMs = 1150;
   private coreActionTimerMs = 1800;
-  private corePatternIdx = 0;
+  private lastCoreMove?: 'fan' | 'waves' | 'slag';
   private coreExposedMs = 0;
   private coreFlashMs = 0;
   private closedHintCooldownMs = 0;
   private animTime = 0;
   private arenaMinX = 2400;
   private arenaMaxX = 3360;
-  private handTurnIdx = 0;
+  private lastHandMove?: 'sweep' | 'slam';
   private handCooldownMs = 900;
 
   private leftHand: BehemothHand;
@@ -279,12 +280,15 @@ export class BossIgnis extends BossBase {
     // Trigger next hand attack when cooldown ready
     this.handCooldownMs -= dtMs;
     if (this.handCooldownMs <= 0) {
-      const candidate = this.handTurnIdx % 2 === 0 ? this.leftHand : this.rightHand;
-      const other = candidate === this.leftHand ? this.rightHand : this.leftHand;
-      const chosen = candidate.state === 'hover' ? candidate : other.state === 'hover' ? other : null;
+      const ready = [this.leftHand, this.rightHand].filter(hand => hand.state === 'hover');
+      const favorLeft = player.groundY < 405;
+      const chosen = ready.length === 2 && Math.random() >= (favorLeft ? 0.75 : 0.25) ? ready[1] : ready[0];
       if (chosen) {
-        this.handTurnIdx++;
-        const doSweep = this.handTurnIdx % 3 === 0;
+        this.lastHandMove = chooseBossMove({
+          sweep: player.x < this.x - 255 ? 5 : 2,
+          slam: 5,
+        }, this.lastHandMove);
+        const doSweep = this.lastHandMove === 'sweep';
         chosen.timerMs = this.handWindupMs(doSweep);
         if (doSweep) {
           chosen.state = 'sweep_windup';
@@ -404,10 +408,15 @@ export class BossIgnis extends BossBase {
   }
 
   private fireCorePattern(player: Player): void {
-    const pat = this.corePatternIdx % 3;
-    this.corePatternIdx++;
+    const onLavaLane = Math.abs(player.groundY - 372) < 28 || Math.abs(player.groundY - 444) < 28;
+    const move = chooseBossMove({
+      fan: this.x - player.x > 275 ? 5 : 2,
+      waves: onLavaLane && player.z < 30 ? 5 : 1,
+      slag: this.x - player.x < 200 ? 5 : 2,
+    }, this.lastCoreMove);
+    this.lastCoreMove = move;
 
-    if (pat === 0) {
+    if (move === 'fan') {
       // Magma Orb Fan Barrage from central furnace mouth
       soundEngine.playMagic();
       const vyList = this.phase === 2 ? [-95, -45, 0, 45, 95] : [-60, 0, 60];
@@ -423,7 +432,7 @@ export class BossIgnis extends BossBase {
           2100
         );
       }
-    } else if (pat === 1) {
+    } else if (move === 'waves') {
       // Rolling Lava Waves along 2 lanes
       soundEngine.playBossSlam();
       this.callbacks.onSpawnProjectile('lava_wave', this.x - 86, 372, 10, -275, 0, 18, 2200);

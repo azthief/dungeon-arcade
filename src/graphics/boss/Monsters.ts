@@ -171,7 +171,8 @@ export function vesper(d: Ink, p: BossPose): void {
     roar = breath || state === 'phase2_roar';
   const rise = state === 'swoop_rise';
   const tailLift = state === 'tail_windup';
-  const flap = rest ? 0.8 : rush ? -0.55 : rise ? 1 : Math.sin(t * (state === 'wing_buffet' ? 18 : 7.5));
+  const flap = rest ? 0.8 : rush ? -0.55 : rise || state === 'wing_windup' ? 1 :
+    state === 'wing_flap' ? -1 : Math.sin(t * (state === 'wing_buffet' ? 18 : 7.5));
   const y = rest ? -39 : -58 + Math.sin(t * 5) * 3;
   d.at(0, y, 0, () => {
     d.at(6, -20, -0.29, () => wing(d, 1.08, flap, glow, frost, true));

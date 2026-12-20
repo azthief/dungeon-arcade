@@ -23,16 +23,17 @@ for (const facing of [-1, 1]) {
 
   test(`Vesper breath facing ${facing} hits the distant hero independently of the nearest hero`, () => {
     const hits = new BeamHits();
-    const beam = { kind: 'breath', x: 500 + 72 * facing, facing, lane: 400 };
+    const beam = { kind: 'breath', x: 500 + 90 * facing, facing, lane: 400 };
     const near = hero(500 + 100 * facing, 465);
-    const far = hero(500 + 424 * facing);
+    const far = hero(beam.x + 540 * facing, 336);
     assert.equal(hits.contact(beam, near, 0), false);
     assert.equal(hits.contact(beam, far, 0), true);
     near.groundY = 400;
     assert.equal(hits.contact(beam, near, 10), true);
     assert.equal(hits.contact(beam, far, 439), false);
     assert.equal(hits.contact(beam, far, 440), true);
-    assert.equal(hits.contact(beam, hero(500 + 498 * facing), 441), false);
+    assert.equal(hits.contact(beam, hero(beam.x + 541 * facing), 441), false);
+    assert.equal(hits.contact(beam, hero(beam.x - 19 * facing), 441), false);
     assert.equal(hits.contact(beam, hero(far.x, 400, 58), 441), false);
   });
 

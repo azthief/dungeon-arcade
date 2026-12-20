@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CLASS_LIST } from '../data/classes';
-import { ClassId, StageId } from '../types/game';
+import type { ClassId, StageId, WeaponId } from '../types/game';
+import { WEAPON_MAP, weaponFrame } from '../data/weapons';
 import type { BgmTrack } from '../audio/SoundEngine';
 
 export type BackgroundSlotId = StageId | 'ending_dawn' | 'stillcut_ashvael_demon';
@@ -146,6 +147,7 @@ export interface ResolvedFighterSprite {
 
 export interface ResolvedPropSprite {
   textureKey: string;
+  frame?: number;
   isExternal: boolean;
   scale: number;
   originX: number;
@@ -291,12 +293,22 @@ export function hasExternalIcon(scene: Phaser.Scene, slotId: IconSlotId): boolea
   return isTextureUsable(scene, getExternalIconKey(slotId));
 }
 
+interface ResolvedIcon {
+  key: string;
+  frame?: number;
+  isExternal: boolean;
+}
+
 export function resolveIconTexture(
   scene: Phaser.Scene,
   proceduralOrSlotKey: string
-): { key: string; isExternal: boolean } {
+): ResolvedIcon {
   const slotId = PROCEDURAL_ICON_TO_SLOT[proceduralOrSlotKey];
   if (slotId) {
+    if (slotId in WEAPON_MAP && isTextureUsable(scene, 'armory')) {
+      const hero: ClassId | undefined = scene.data.get('armoryHero');
+      if (hero) return { key: 'armory', frame: weaponFrame(slotId as WeaponId, hero), isExternal: true };
+    }
     const extKey = getExternalIconKey(slotId);
     if (isTextureUsable(scene, extKey)) {
       return { key: extKey, isExternal: true };
@@ -321,18 +333,17 @@ export function getIconRenderScale(
   proceduralOrSlotKey: string,
   targetPx: number,
   proceduralScale = 1.0
-): { key: string; scale: number; isExternal: boolean } {
+): ResolvedIcon & { scale: number } {
   const resolved = resolveIconTexture(scene, proceduralOrSlotKey);
   if (!resolved.isExternal) {
     return { key: resolved.key, scale: proceduralScale, isExternal: false };
   }
   const tex = scene.textures.get(resolved.key);
-  const src = tex?.source?.[0];
+  const src = tex.get(resolved.frame);
   const maxDim = Math.max(1, src?.width ?? 128, src?.height ?? 128);
   return {
-    key: resolved.key,
+    ...resolved,
     scale: targetPx / maxDim,
-    isExternal: true,
   };
 }
 
@@ -346,9 +357,9 @@ export function applyIconToImage(
   targetPx: number,
   proceduralScale = 1.0
 ): boolean {
-  const { key, scale, isExternal } = getIconRenderScale(scene, proceduralOrSlotKey, targetPx, proceduralScale);
-  if (image.texture.key !== key) {
-    image.setTexture(key);
+  const { key, frame, scale, isExternal } = getIconRenderScale(scene, proceduralOrSlotKey, targetPx, proceduralScale);
+  if (image.texture.key !== key || (frame !== undefined && Number(image.frame.name) !== frame)) {
+    image.setTexture(key, frame);
   }
   image.setScale(scale);
   return isExternal;
@@ -430,6 +441,11 @@ export function resolveFighterSprite(scene: Phaser.Scene, baseTextureKey: string
       defaultFacing,
       displayHeight,
     };
+  }
+  if (baseTextureKey === 'enemy_giant_skeleton') {
+    // Preserve the giant's silhouette if the dedicated atlas fails to load.
+    const skeleton = resolveFighterSprite(scene, 'enemy_skeleton');
+    return { ...skeleton, scale: skeleton.scale * 138 / skeleton.displayHeight, displayHeight: 138 };
   }
   const isBoss =
     baseTextureKey === 'enemy_malakor' ||
@@ -581,10 +597,11 @@ export function resolvePickupVisual(
   const weaponResolved = resolveIconTexture(scene, fallbackTextureKey);
   if (weaponResolved.isExternal) {
     const tex = scene.textures.get(weaponResolved.key);
-    const srcH = Math.max(1, tex?.source?.[0]?.height ?? 128);
+    const srcH = Math.max(1, tex.get(weaponResolved.frame).height);
     const targetH = 40;
     return {
       textureKey: weaponResolved.key,
+      frame: weaponResolved.frame,
       isExternal: true,
       scale: targetH / srcH,
       originX: 0.5,

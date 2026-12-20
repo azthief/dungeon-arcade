@@ -1,10 +1,10 @@
 import { AWAKENING_CHANCE, awakenings, type LastStand } from '../systems/Awakening';
 import { charmBonuses, type CharmId } from '../data/charms';
-import { MAGE_SPELLS, type MageSpell } from '../data/mageSpells';
+import { MAGE_SPELLS, spellCooldown, type MageSpell } from '../data/mageSpells';
 import { FinishWindow } from '../systems/ArcadeCombat';
 import Phaser from 'phaser';
 import { ClassDefinition, SkillId, WeaponId } from '../types/game';
-import { WEAPON_MAP, WeaponDefinition } from '../data/weapons';
+import { getWeapon, WEAPON_MAP, type WeaponDefinition } from '../data/weapons';
 import { getClassSkill } from '../data/skills';
 import { EclipseGauge, EclipseAction, EclipseBlock } from '../systems/EclipseGauge';
 import { InputSnapshot } from '../systems/InputManager';
@@ -330,6 +330,19 @@ export class Player extends Fighter {
     return this.capture?.remainingMs ?? 0;
   }
 
+  public get ghoulBiting(): boolean {
+    return this.capture?.kind === 'ghoul' && this.capture.untilBiteMs <= 100;
+  }
+
+  // The hurt pose leans back from the hero's foot anchor.
+  public get biteShoulderX(): number {
+    return this.x - this.facing * (this.isExternalSprite ? 17 : 0);
+  }
+
+  public get biteShoulderHeight(): number {
+    return this.getDisplayHeight() * 0.76;
+  }
+
   public isCapturedBy(source: Fighter): boolean {
     return this.capture?.source === source;
   }
@@ -337,7 +350,7 @@ export class Player extends Fighter {
   public tryCapture(source: Fighter, kind: CaptureKind): boolean {
     if (!source.alive || !this.alive || this.capture || this.isKnockedDown() || this.knockdownTimer > 0 ||
         this.invulnTimer > 0 || this.isEvadeInvuln() || this.z > 40 ||
-        (this.guarding && (source.x - this.x) * this.facing >= 0)) return false;
+        (kind === 'mimic' && this.canGuard(source.x))) return false;
     this.capture = {
       source, kind, remainingMs: kind === 'mimic' ? 3000 : 1000, untilBiteMs: kind === 'mimic' ? 500 : 250,
     };
@@ -434,6 +447,20 @@ export class Player extends Fighter {
 
   public isKnockedDown(): boolean {
     return this.knockdownPhase !== 'none';
+  }
+
+  // Shared by the local and guest prompts and the action itself. A connected
+  // light swing can lead into a throw before the normal recovery ends.
+  public canThrow(): boolean {
+    if (!this.alive || this.throwCooldown > 0 || this.z !== 0 || this.vz !== 0 ||
+        this.capture || this.stunTimer > 0 || this.sleepTimerMs > 0 || this.hurtTimer > 0 ||
+        this.isKnockedDown() || this.knockdownTimer > 0 || this.magicCastTimer > 0 ||
+        this.megaCrashTimer > 0 || this.whirlwindTimer > 0 || this.slideTimer > 0 || this.isBackhopping) {
+      return false;
+    }
+    return this.attackTimer <= 0 || (this.attackHitFired && this.comboStep > 0 &&
+      this.comboStep < this.classDef.maxCombo && !this.isDashAttack && !this.isJumpAttack &&
+      !this.isRisingLauncher && !this.isStunStrike);
   }
 
   public clearKnockdownState(): void {
@@ -552,7 +579,7 @@ export class Player extends Fighter {
   }
 
   public getEquippedWeapon(): WeaponDefinition {
-    return WEAPON_MAP[this.equippedWeaponId] ?? WEAPON_MAP.iron_default;
+    return getWeapon(this.equippedWeaponId, this.classDef.id);
   }
 
   public lastStand: LastStand = 'ready';
@@ -607,7 +634,8 @@ export class Player extends Fighter {
   public getEffectiveAtk(): number {
     const raw = (this.classDef.stats.atk + this.getEquippedWeapon().atkBonus) * this.eclipse.attackMultiplier;
     const passive = this.isHolyEmpowered() ? 1.25 : 1 + this.getBloodRageBonusRatio();
-    return this.scaleAwakenedAttack(Math.round(raw * passive));
+    const attack = this.scaleAwakenedAttack(Math.round(raw * passive));
+    return Math.round(attack * this.bonuses.attackMultiplier);
   }
 
   public scaleAwakenedAttack(baseDamage: number): number {
@@ -621,6 +649,11 @@ export class Player extends Fighter {
 
   public getMegaCrashHpCost(): number {
     return Math.max(1, Math.round(this.maxHp * Player.MEGA_CRASH_HP_RATIO));
+  }
+
+  public getMegaCrashDamage(undead: boolean): number {
+    const fullHit = Math.round(this.getEffectiveAtk() * 2.4);
+    return Math.round(Math.round(fullHit * (undead ? this.classDef.undeadBonus : 1)) / 4);
   }
 
   public heal(amount: number): number {
@@ -694,7 +727,7 @@ export class Player extends Fighter {
     if (this.classDef.id !== 'mage' || !this.alive || this.capture || this.stunTimer > 0 || this.isSleeping() || this.isKnockedDown() ||
       this.z > 2 || this.knockdownTimer > 0 || this.hurtTimer > 0 || this.magicCastTimer > 0 ||
       this.megaCrashTimer > 0 || this.spellCooldownsMs[spell.slot - 1] > 0) return false;
-    this.spellCooldownsMs[spell.slot - 1] = spell.cooldownMs;
+    this.spellCooldownsMs[spell.slot - 1] = spellCooldown(spell, this.getEquippedWeapon());
     // Ordinary spell casts leave the caster vulnerable. Only the ward grants protection.
     this.startMagicPose(spell.id === 'meteor' ? 470 : 270, 0);
     return true;
@@ -735,20 +768,24 @@ export class Player extends Fighter {
     }
   }
 
+  public canGuard(sourceX: number, magic = false): boolean {
+    return this.guarding && (!magic || this.classDef.id === 'mage') && (sourceX - this.x) * this.facing >= 0;
+  }
+
   public takeDamage(
     rawDamage: number,
     sourceX: number,
     knockbackX = 140,
-    launchZ = 0
+    launchZ = 0,
+    magic = false
   ): 'hit' | 'guarded' | 'parried' | 'evaded' | 'armor' | 'ignored' {
     if (!this.alive || this.capture || this.invulnTimer > 0 || this.knockdownPhase !== 'none') return 'ignored';
     if (this.evadeInvulnTimer > 0) return 'evaded';
 
-    const incomingFromFront = (sourceX >= this.x && this.facing === 1) || (sourceX <= this.x && this.facing === -1);
     const now = this.scene.time.now;
     const dir: 1 | -1 = sourceX > this.x ? -1 : 1;
 
-    if (this.guarding && incomingFromFront) {
+    if (this.canGuard(sourceX, magic)) {
       const guardElapsed = now - this.guardStartTime;
       // Just Guard / Parry window (260ms for Paladin, 175ms for others)
       const parryWindow = this.parryWindowMs;
@@ -1225,13 +1262,7 @@ export class Player extends Fighter {
       return;
     }
 
-    // Can cancel a normal attack into a step, but never bypass a hurt, cast,
-    // knockdown or movement lock. A rejected action leaves normal input intact.
-    // Guard + attack can cancel a connected light swing, but never interrupt a special.
-    if (input.throwPressed && this.throwCooldown <= 0 && this.z === 0 && this.vz === 0 &&
-        (this.attackTimer <= 0 || (this.attackHitFired && this.comboStep > 0 &&
-         this.comboStep < this.classDef.maxCombo && !this.isDashAttack && !this.isJumpAttack &&
-         !this.isRisingLauncher && !this.isStunStrike))) {
+    if (input.throwPressed && this.canThrow()) {
       const dir = input.moveX === 0 ? this.facing : input.moveX > 0 ? 1 : -1;
       if (this.callbacks.onThrow(this, dir)) {
         this.throwCooldown = 1020;
@@ -1248,6 +1279,7 @@ export class Player extends Fighter {
       }
     }
 
+    // A rejected step leaves normal input intact.
     if ((input.eclipseAction === 'step' || input.eclipseAction === 'release') &&
         this.z === 0 && this.vz === 0 && !(this.attackTimer > 0 && (this.isStunStrike || this.isRisingLauncher)) &&
         this.tryEclipse(input.eclipseAction, input.moveX, minX, maxX)) {
@@ -1281,7 +1313,7 @@ export class Player extends Fighter {
       return;
     }
 
-    // Priority 1C: Class Special Skill Trigger (Command ↓↘→ / ↓→ + Attack OR U / V shortcut)
+    // Priority 1C: Class Special Skill Trigger (Command ↓↘→ / ↓→ + Attack OR U shortcut)
     const specialTriggered = input.specialPressed || input.specialCommandDir !== 0;
     if (specialTriggered && this.specialCooldownTimer <= 0 && this.z <= 12) {
       if (input.specialCommandDir !== 0) {
@@ -1443,7 +1475,7 @@ export class Player extends Fighter {
 
     // Guarding (only on ground)
     const noGuard = this.awakened && this.classDef.id === 'witchhunter';
-    if (!noGuard && (input.guardHeld || input.guardPressed || input.throwPressed) && this.z === 0) {
+    if (!noGuard && (input.guardHeld || input.guardPressed) && this.z === 0) {
       this.dashDir = 0;
       if (!this.guarding) {
         this.guarding = true;

@@ -26,11 +26,20 @@ const {
   module: { Player },
 } = await runnerImport('./src/entities/Player.ts', config);
 const {
+  module: { Enemy },
+} = await runnerImport('./src/entities/Enemy.ts', config);
+const {
   module: { InputManager, createEmptyInputSnapshot, mergeCombatPresses },
 } = await runnerImport('./src/systems/InputManager.ts', config);
 const {
   module: { CLASS_LIST },
 } = await runnerImport('./src/data/classes.ts');
+const {
+  module: { MAGE_SPELLS },
+} = await runnerImport('./src/data/mageSpells.ts');
+const {
+  module: { DAWN_SHARD },
+} = await runnerImport('./src/data/charms.ts');
 globalThis.window = {}; // No AudioContext.
 Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => [] }, configurable: true });
 
@@ -73,6 +82,56 @@ function actor(hero = CLASS_LIST[0]) {
     p.updatePlayer(dt, { ...createEmptyInputSnapshot(), ...input }, -5000, 5000, locked);
   return { p, step, starts: () => starts, fates };
 }
+
+test('the same storm reward changes each hero’s actual attack or spell cast', () => {
+  function strike(hero, id) {
+    const { p, step } = actor(hero);
+    let hit;
+    p.callbacks.onMeleeHitbox = evt => { hit = evt; };
+    p.equipWeapon(id);
+    step({ attackPressed: true });
+    const duration = p.attackTotalMs;
+    for (let i = 0; i < 20 && !hit; i++) step({});
+    assert.ok(hit);
+    return { ...hit, duration };
+  }
+  for (const hero of CLASS_LIST) {
+    const basic = strike(hero, 'iron_default');
+    const storm = strike(hero, 'silver_storm');
+    assert.ok(storm.damage > basic.damage);
+    if (hero.id === 'paladin') assert.equal(storm.rangeX, basic.rangeX + 22);
+    if (hero.id === 'mercenary') assert.equal(storm.damage, Math.round((hero.stats.atk + 13) * hero.comboMultipliers[0]));
+    if (hero.id === 'witchhunter') assert.ok(storm.duration <= basic.duration * 0.81);
+    if (hero.id === 'cleric') assert.equal(storm.undeadBonus, basic.undeadBonus + 0.45);
+    if (hero.id === 'mage') {
+      const { p } = actor(hero);
+      p.equipWeapon('silver_storm');
+      assert.ok(p.beginSpell(MAGE_SPELLS[0]));
+      assert.equal(p.spellCooldownsMs[0], 2080);
+      p.equipWeapon('iron_default');
+      assert.equal(p.spellCooldownsMs[0], 2080, 'a weapon swap preserves the active timer');
+      p.rechargeSpells(2080);
+      assert.equal(p.spellCooldownsMs[0], 0);
+    }
+  }
+});
+
+test('the Dawn Shard boosts every hero’s equipped attack once, including after awakening', () => {
+  for (const hero of CLASS_LIST) {
+    const { p } = actor(hero);
+    p.equipWeapon('silver_storm');
+    for (const state of ['ready', 'active']) {
+      p.lastStand = state;
+      const attack = p.getEffectiveAtk();
+      p.equipCharms(['stage3', DAWN_SHARD, DAWN_SHARD]);
+      assert.deepEqual(p.charms, ['stage3', DAWN_SHARD]);
+      assert.equal(p.getEffectiveAtk(), Math.round(attack * 1.1), hero.id);
+      assert.equal(p.bonuses.throwDamage, 1.35);
+      p.equipCharms();
+      assert.equal(p.getEffectiveAtk(), attack);
+    }
+  }
+});
 
 test('double tap runs for as long as the direction is held, with one takeoff and a clean stop', () => {
   for (const hero of CLASS_LIST) {
@@ -157,6 +216,76 @@ test('dash attack remains available after a long run and releasing first restore
   }
 });
 
+test('V throws toward the requested side, with or without guard, and survives co-op buffering', () => {
+  for (const guard of [[], ['L']]) {
+    const sample = keyboard();
+    const { p, step } = actor();
+    const throws = [];
+    p.callbacks.onThrow = (_, dir) => {
+      throws.push(dir);
+      return true;
+    };
+    step(sample(0, ...guard));
+    assert.equal(p.canThrow(), true);
+    const press = sample(16, ...guard, 'A', 'V');
+    assert.equal(press.throwPressed, true);
+    assert.equal(press.attackPressed || press.specialPressed || press.confirmPressed, false);
+    const host = sample(32, ...guard, 'A', 'V');
+    assert.equal(host.throwPressed, false);
+    mergeCombatPresses(host, press);
+    step(host);
+    assert.deepEqual(throws, [-1]);
+    assert.equal(p.guarding, false);
+    assert.equal(p.canThrow(), false);
+    assert.equal(p.specialCooldownTimer, 0);
+    step(sample(48), 0.4);
+    step(sample(464, 'V'));
+    assert.equal(throws.length, 1);
+  }
+});
+
+test('a missed V leaves movement and guard alone, while J, Z and U retain their roles', () => {
+  const { p, step } = actor();
+  const sample = keyboard();
+  p.callbacks.onThrow = () => false;
+  step(sample(0, 'D', 'V'));
+  assert.equal(p.getAnimState(), 'walk');
+  assert.equal(p.throwCooldown, 0);
+  step(sample(16, 'L'));
+  step(sample(32, 'L', 'V'));
+  assert.equal(p.guarding, true);
+  assert.equal(p.specialCooldownTimer, 0);
+  for (const [guard, attack] of [['L', 'J'], ['C', 'Z']]) {
+    const keys = keyboard();
+    const input = keys(0, guard, attack);
+    assert.equal(input.throwPressed, false);
+    assert.equal(input.attackPressed, true);
+    const { p, step } = actor();
+    step(keyboard()(0, attack));
+    assert.equal(p.comboStep, 1);
+  }
+  const command = keyboard();
+  command(0, 'S');
+  assert.equal(command(50, 'D', 'J').specialCommandDir, 1);
+  step(sample(80, 'U'));
+  assert.ok(p.specialCooldownTimer > 0);
+  assert.equal(p.canThrow(), false);
+});
+
+test('gamepad B + X still throws and Y still uses the class special', t => {
+  const pad = { connected: true, axes: [0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) };
+  t.mock.method(navigator, 'getGamepads', () => [pad]);
+  const sample = keyboard();
+  pad.buttons[1].pressed = true;
+  assert.equal(sample(0, 'J').throwPressed, false);
+  pad.buttons[2].pressed = true;
+  assert.equal(sample(16).throwPressed, true);
+  assert.equal(sample(32).throwPressed, false);
+  pad.buttons[1].pressed = pad.buttons[2].pressed = false;
+  pad.buttons[3].pressed = true;
+  assert.equal(sample(48).specialPressed, true);
+});
+
 test('skills, evasion, guard and locked controls interrupt a held dash without auto-restarting it', () => {
   for (const [action, expected] of [
     [{ stunStrikeDir: 1, attackPressed: true }, 'attack3'],
@@ -180,6 +309,48 @@ test('skills, evasion, guard and locked controls interrupt a held dash without a
   }
 });
 
+test('only Leonis can block and parry frontal magic, and everyone can still parry weapons', () => {
+  for (const hero of CLASS_LIST) {
+    for (const delay of [60, 500]) {
+      for (const [magic, side] of [[true, 1], [true, -1], [false, 1]]) {
+        const { p, step } = actor(hero);
+        step({ guardPressed: true, guardHeld: true });
+        p.scene.time.now += delay;
+        const blockable = side === 1 && (!magic || hero.id === 'mage');
+        const expected = !blockable ? 'hit' : delay === 60 ? 'parried' : 'guarded';
+        const result = p.takeDamage(15, p.x + side * 60, 0, 0, magic);
+        assert.equal(result, expected, hero.id);
+        if (result === 'hit') assert.equal(p.hp, p.maxHp - 15);
+        if (result === 'parried') assert.equal(p.hp, p.maxHp);
+      }
+    }
+  }
+});
+
+test('a ghoul can latch through guard, but cannot latch during an evade', () => {
+  for (const hero of CLASS_LIST) {
+    const { p, step } = actor(hero);
+    const source = { x: p.x + 25, alive: true };
+    step({ guardPressed: true, guardHeld: true });
+    assert.ok(p.guarding);
+    assert.equal(p.tryCapture(source, 'mimic'), false);
+    p.evadeInvulnTimer = 100;
+    assert.equal(p.tryCapture(source, 'ghoul'), false);
+    p.evadeInvulnTimer = 0;
+    assert.ok(p.tryCapture(source, 'ghoul'));
+    assert.equal(p.guarding, false);
+  }
+});
+
+test('Mega Crash quarters the previous damage after applying the undead bonus', () => {
+  for (const hero of CLASS_LIST) {
+    const { p } = actor(hero);
+    const original = Math.round(2.4 * p.getEffectiveAtk());
+    assert.equal(p.getMegaCrashDamage(false), Math.round(original / 4));
+    assert.equal(p.getMegaCrashDamage(true), Math.round(Math.round(original * hero.undeadBonus) / 4));
+  }
+});
+
 test('petrification interrupts an attack and locks movement and inputs for 1.8 seconds', () => {
   const { p, step } = actor();
   step({ attackPressed: true });
@@ -195,6 +366,167 @@ test('petrification interrupts an attack and locks movement and inputs for 1.8 s
   assert.equal(p.stunTimer, 0);
   step({ moveX: 1 });
   assert.ok(p.x > x);
+});
+
+test('a giant telegraphs a fixed landing and only crushes heroes in the footprint on touchdown', () => {
+  const { p } = actor();
+  const hits = [];
+  const giant = new Enemy(p.scene, 'giant_skeleton', 260, 415, {
+    onEnemyMeleeHit: (e, damage) => {
+      hits.push([e.z, e.x, e.groundY, damage, e.canHitHero(p),
+        e.canHitHero({ alive: true, x: -45, groundY: 411, z: 0 }),
+        e.canHitHero({ alive: true, x: 0, groundY: 400, z: 60 })]);
+      return true;
+    },
+  });
+  giant.magic.sync = giant.spawnLandingDustRing = () => {};
+  giant.attackCooldown = 0;
+  const tick = () => giant.updateEnemy(1 / 60, p, -500, 500, []);
+  tick();
+  const mark = giant.getSpellPose();
+  assert.deepEqual([mark.kind, mark.x, mark.y], ['landing', 0, 400]);
+  p.x = 150;
+  for (let i = 0; i < 50; i++) tick();
+  assert.ok(giant.z > 135 && giant.isFlyingHigh());
+  assert.equal(giant.getSpellPose().x, mark.x);
+  assert.equal(hits.length, 0);
+  for (let i = 0; i < 45; i++) tick();
+  assert.deepEqual(hits, [[0, 0, 400, 27, false, true, false]]);
+  assert.equal(giant.getSpellPose(), undefined);
+});
+
+test('cultists fire one level shot on their own lane even when the target sidesteps during windup', () => {
+  for (const stage of ['stage1', 'stage2b', 'stage5']) for (const facing of [-1, 1]) {
+    const { p } = actor();
+    const shots = [];
+    const caster = new Enemy(p.scene, 'cultist', -facing * 250, 400, {
+      onEnemyFireOrb: (x, y, dir, damage, vy, kind, height) => shots.push({ y, dir, vy, kind, height }),
+    });
+    caster.enterFormation(p.x, stage);
+    caster.magic.sync = () => {};
+    caster.state = 'windup';
+    caster.attackVariant = 'ranged';
+    caster.stateTimer = 420;
+    for (let frame = 0; frame < 55; frame++) {
+      if (frame === 14) p.groundY += 65;
+      caster.updateEnemy(1 / 60, p, -500, 500, []);
+    }
+    assert.deepEqual(shots, [{
+      y: 400, dir: facing, vy: 0, kind: stage === 'stage5' ? 'cultist_soul' : 'cultist_orb', height: 51,
+    }]);
+  }
+});
+
+test('a serpent bites nearby targets and fans out fireballs from range', () => {
+  for (const distance of [85, 260]) {
+    const { p } = actor();
+    const orbs = [];
+    const bites = [];
+    const snake = new Enemy(p.scene, 'fire_serpent', distance, 400, {
+      onEnemyFireOrb: (x, y, direction, dmg, vy, kind) => orbs.push([direction, vy, kind]),
+      onEnemyMeleeHit: e => bites.push(e.canHitHero(p)),
+    });
+    snake.magic.sync = () => {};
+    snake.attackCooldown = 0;
+    for (let i = 0; i < 65; i++) snake.updateEnemy(1 / 60, p, -500, 500, []);
+    assert.deepEqual(bites, distance === 85 ? [true] : []);
+    assert.deepEqual(orbs, distance === 85 ? [] : [-82, 0, 82].map(vy => [-1, vy, 'magma_orb']));
+  }
+});
+
+test('the flying sword commits to a lane and passes through a target only once', () => {
+  for (const sidestep of [false, true]) {
+    const { p } = actor();
+    let contacts = 0;
+    const sword = new Enemy(p.scene, 'flaming_sword', 240, 400, {
+      onEnemyMeleeHit(e) {
+        if (!e.canHitHero(p)) return false;
+        contacts++;
+        return true;
+      },
+    });
+    sword.attackCooldown = 0;
+    sword.spawnMotionAfterimage = () => {};
+    for (let i = 0; i < 65; i++) {
+      if (sidestep && i === 30) p.groundY += 55;
+      sword.updateEnemy(1 / 60, p, -500, 500, []);
+      assert.ok(sword.z > 0);
+    }
+    assert.equal(contacts, sidestep ? 0 : 1);
+    assert.ok(sword.x < 0);
+  }
+});
+
+test('a ghoul pounces, hangs from the original hero, bites four times and springs off', () => {
+  const { p, step } = actor();
+  const ally = actor().p;
+  const ghoul = new Enemy(p.scene, 'ghoul', 88, p.groundY, {});
+  ghoul.magic.sync = () => {};
+  ghoul.isExternalSprite = true;
+  ghoul.attackCooldown = 0;
+  const tick = target => ghoul.updateEnemy(1 / 60, target, -500, 500, []);
+  const poses = new Set();
+  for (let i = 0; i < 45 && !p.captureKind; i++) {
+    tick(p);
+    poses.add(ghoul.getAnimState());
+  }
+  assert.ok(poses.has('pounce'));
+  assert.ok(p.isCapturedBy(ghoul));
+  let bites = 0;
+  for (let frame = 0; frame < 60; frame++) {
+    assert.ok(ghoul.z > 0);
+    assert.equal(ghoul.groundY, p.groundY);
+    const before = ghoul.getAnimState();
+    step({ moveX: 1 });
+    tick(ally);
+    if (before === 'cling' && ghoul.getAnimState() === 'gnaw') bites++;
+  }
+  assert.equal(bites, 4);
+  assert.equal(p.hp, p.maxHp - 12);
+  assert.equal(ghoul.getAnimState(), 'release');
+  assert.ok(ghoul.vx > 0);
+});
+
+test('any watching teammate blocks Ossian and interrupts a statue before impact', () => {
+  const { p } = actor();
+  const ally = actor().p;
+  ally.x = 420;
+  ally.facing = -1;
+  p.facing = -1;
+  let hits = 0;
+  const statue = new Enemy(p.scene, 'weeping_statue', 210, p.groundY, {
+    getAliveHeroes: () => [p, ally],
+    onEnemyMeleeHit: enemy => {
+      if (!enemy.canHitHero(p)) return false;
+      hits++;
+      return true;
+    },
+  });
+  statue.attackCooldown = 0;
+  const tick = () => statue.updateEnemy(1 / 60, p, -500, 500, []);
+  statue.awakenStatue(p);
+  assert.ok(statue.isStoneCover());
+  tick();
+  assert.ok(statue.isStoneCover());
+  ally.facing = 1;
+  tick();
+  assert.ok(statue.getStrikeCueMs() > 0);
+  p.facing = 1;
+  tick();
+  assert.ok(statue.isStoneCover());
+  p.facing = -1;
+  for (let i = 0; i < 70 && statue.x > 70; i++) tick();
+  const x = statue.x;
+  assert.ok(x < 210);
+  ally.facing = -1;
+  for (let i = 0; i < 60; i++) tick();
+  assert.equal(statue.x, x);
+  assert.equal(hits, 0);
+  assert.ok(statue.isStoneCover());
+  assert.equal(statue.getStrikeCueMs(), undefined);
+  ally.alive = false;
+  for (let i = 0; i < 60; i++) tick();
+  assert.equal(hits, 1);
 });
 
 test('ghoul bite holds for one second and a killed or interrupted captor releases early', () => {

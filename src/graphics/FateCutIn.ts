@@ -9,12 +9,15 @@ import './fate.css';
 // including simultaneous fatal hits from the same attack.
 export class FateCutIn {
   private queue: FateEvent[] = [];
+  private seenSlots = new Set<number>();
   private overlay?: HTMLElement;
   private timer?: number;
+  private shake?: Animation;
 
   constructor(private scene: Phaser.Scene) {
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       window.clearTimeout(this.timer);
+      this.shake?.cancel();
       this.overlay?.remove();
       this.overlay = undefined;
       this.queue.length = 0;
@@ -26,10 +29,18 @@ export class FateCutIn {
   }
 
   show(event: FateEvent) {
+    // A hero rolls once per stage. A duplicate co-op event must not replay
+    // the music or hold the scene while everyone else resumes.
+    if (this.seenSlots.has(event.slot)) return;
+    this.seenSlots.add(event.slot);
     if (this.playing) {
       this.queue.push(event);
       return;
     }
+    this.present(event);
+  }
+
+  private present(event: FateEvent) {
     if (!this.scene.sys.isPaused()) this.scene.sys.pause();
     const { classId, awakened, slot } = event;
     const hero = CLASS_MAP[classId];
@@ -60,14 +71,20 @@ export class FateCutIn {
     }
     band.append(portrait, text);
     layer.append(band);
-    (document.getElementById('game-shell') ?? document.body).append(layer);
-    if (awakened) soundEngine.playMegaCrash();
-    else soundEngine.playBodyThud();
+    const shell = document.getElementById('game-shell') ?? document.body;
+    shell.append(layer);
+    // A Phaser camera shake would wait for the paused scene to resume.
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.shake = shell.animate({
+        translate: ['0', '-3px 2px', '3px -1px', '-2px 1px', '1px -1px', '0'],
+      }, 180);
+    }
+    soundEngine.playFate(awakened);
     this.timer = window.setTimeout(() => {
       layer.remove();
       this.overlay = undefined;
       const next = this.queue.shift();
-      if (next) this.show(next);
+      if (next) this.present(next);
       else if (this.scene.sys.isPaused()) this.scene.sys.resume();
     }, duration);
   }

@@ -8,7 +8,7 @@ import { FieldPickup } from '../entities/PropAndPickup';
 import { PlayerHitboxEvent } from '../entities/Player';
 import { Projectile } from '../entities/Projectile';
 import { SecretMidBoss } from '../entities/SecretMidBoss';
-import { mountSecretVault } from '../graphics/SecretVault';
+import { mountSecretVault, preloadSecretVault } from '../graphics/SecretVault';
 import { getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
 import { resolvePropSprite, resolveSecretDoorSprite, SecretDoorVisualState } from '../assets/AssetManifest';
@@ -52,6 +52,7 @@ export class SecretRoomScene extends BaseStageScene {
 
   public override init(data?: SecretRoomInitData): void {
     const stageId: StageId = data?.stageId ?? 'stage1';
+    this.exitDoorX = stageId === 'stage1' ? 66 : 128;
     this.parentSceneKey = data?.parentSceneKey ?? 'Stage1Scene';
     this.doorDef = data?.doorDef ?? STAGE_DEFS[stageId].secretDoors[0];
     super.init({
@@ -59,6 +60,11 @@ export class SecretRoomScene extends BaseStageScene {
       classId: data?.carryover?.classId ?? 'paladin',
       carryover: data?.carryover,
     });
+  }
+
+  public override preload(): void {
+    preloadSecretVault(this, this.stageDef.id);
+    super.preload();
   }
 
   protected override buildEnvironment(): void {
@@ -182,7 +188,7 @@ export class SecretRoomScene extends BaseStageScene {
     }
 
     this.lockBanner = this.add
-      .text(this.exitDoorX, doorY - 150, '봉인됨 (중간보스 격파 필요)', {
+      .text(Math.max(82, this.exitDoorX), doorY - 150, '봉인됨 (중간보스 격파 필요)', {
         fontSize: '10.5px',
         fontStyle: 'bold',
         color: '#ff8a9e',
@@ -203,7 +209,7 @@ export class SecretRoomScene extends BaseStageScene {
       })
       .setOrigin(0.5);
     this.exitPrompt = this.add
-      .container(this.exitDoorX, doorY - 158, [promptBg, promptTxt])
+      .container(Math.max(118, this.exitDoorX), doorY - 158, [promptBg, promptTxt])
       .setDepth(4500)
       .setVisible(false);
 
@@ -239,11 +245,14 @@ export class SecretRoomScene extends BaseStageScene {
         this.cameras.main.shake(280, 0.011);
         this.showBanner(b.phase2BannerKo, '#ff8aa0', 1800);
       },
-      onBossMeleeHit: (dmg, knockX, launchZ) => {
+      onBossTargetHit: (hero, damage, knock, launch, sourceX) => {
+        this.applyDamageToPlayer(damage, sourceX, knock, launch, hero);
+      },
+      onBossMeleeHit: (dmg, knockX, launchZ, magic) => {
         if (!this.boss) return;
         for (const m of this.getAlivePartyMembers()) {
           if (Math.abs(m.player.x - this.boss.x) <= 155 && Math.abs(m.player.groundY - this.boss.groundY) <= 64) {
-            this.applyDamageToPlayer(dmg, this.boss.x, knockX, launchZ, m.player);
+            this.applyDamageToPlayer(dmg, this.boss.x, knockX, launchZ, m.player, { magic });
           }
         }
       },

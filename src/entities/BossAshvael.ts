@@ -3,10 +3,15 @@ import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
+import { ASHVAEL_COUNTER, chooseBossMove } from '../systems/BossTactics';
+
+type AshvaelMove = 'combo' | 'wave3' | 'teleport' | 'meteor' | 'beam' | 'summon' | 'chain_dash' | 'nova';
 
 type AshvaelState =
   | 'intro'
   | 'stalk'
+  | 'counter_windup'
+  | 'counter_slash'
   | 'combo_windup'
   | 'combo_hit1'
   | 'combo_hit2'
@@ -27,7 +32,7 @@ type AshvaelState =
   | 'recover';
 
 /**
- * Final Stage 4 Boss: 일식의 군주 아슈바엘 (Ashvael, Sovereign of the Blood Eclipse)
+ * Final Stage Boss: 일식의 군주 아슈바엘 (Ashvael, Sovereign of the Blood Eclipse)
  * 3-Phase Final Boss:
  * - Phase 1 (100%~65%): Abyss Greatsword 2-hit combo, 3-way crimson eclipse waves, shadow teleport ambush
  * - Phase 2 (65%~30%): Eclipse meteor/lightning circle barrage, telegraphed horizontal abyss beam, wraith summon
@@ -48,7 +53,7 @@ export class BossAshvael extends BossBase {
   private state: AshvaelState = 'intro';
   private stateTimer = 1200;
   private attackCooldown = 800;
-  private patternIndex = 0;
+  private lastMove?: AshvaelMove;
   private hitTriggered = false;
   private dashDir: 1 | -1 = -1;
   private chainDashRemaining = 0;
@@ -96,7 +101,8 @@ export class BossAshvael extends BossBase {
     this.state = 'stalk';
     this.stateTimer = 0;
     this.attackCooldown = 360;
-    this.patternIndex = 0;
+    this.lastMove = undefined;
+    this.guardMs = 0;
     this.vx = 0;
     this.vy = 0;
     this.sprite.setVisible(false);
@@ -117,8 +123,27 @@ export class BossAshvael extends BossBase {
     );
   }
 
+  public override get countering(): boolean {
+    return this.state === 'counter_windup';
+  }
+
+  public override tryGuard(hitDirX: number, melee: boolean): 'guard' | 'perfect' | undefined {
+    if (this.round !== 1 || !super.tryGuard(hitDirX, melee)) return;
+    if (!melee || BossBase.GUARD_DURATION_MS - this.guardMs > 110) return 'guard';
+    // The blade stays aimed at the blocked side. A sidestep or an ally's
+    // stun can prevent the reply. Even a miss leaves a full opening.
+    this.guardMs = 0;
+    this.guardCooldownMs = 6000;
+    this.state = 'counter_windup';
+    this.stateTimer = ASHVAEL_COUNTER.windupMs;
+    this.setMotionAction('windup', this.stateTimer);
+    soundEngine.playTrapTelegraph();
+    return 'perfect';
+  }
+
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number): boolean {
     if (this.isInvulnerable()) return false;
+    this.guardMs = 0;
     const prevHp = this.hp;
     this.hp = Math.max(0, this.hp - amount);
     this.recordDamageTrailHit(prevHp);
@@ -212,6 +237,11 @@ export class BossAshvael extends BossBase {
     this.mark = undefined;
     this.ray = undefined;
 
+    if (this.updateGuard(dtMs, player, this.round === 1 && this.state === 'stalk')) {
+      this.updateBasePhysics(dtSec, minX, maxX);
+      return;
+    }
+
     if (
       this.stunTimer > 0 &&
       this.state !== 'intro' &&
@@ -261,8 +291,31 @@ export class BossAshvael extends BossBase {
         this.playAnim(Math.abs(this.vx) > 2 || Math.abs(this.vy) > 2 ? 'walk' : 'idle');
 
         if (this.attackCooldown <= 0) {
-          this.chooseNextPattern(absX, absY, activeMinionCount, player, minX, maxX);
+          this.chooseNextPattern(absX, absY, activeMinionCount, player);
         }
+        break;
+      }
+
+      case 'counter_windup': {
+        this.stateTimer -= dtMs;
+        if (this.stateTimer <= 0) {
+          this.state = 'counter_slash';
+          this.stateTimer = 240;
+          this.playAnim('attack1', false);
+          this.callbacks.onBossAttackSlash?.(this, 'blade', 0xffcb65);
+          soundEngine.playSwing(0.86);
+          const { reach, halfWidth, height } = ASHVAEL_COUNTER;
+          for (const hero of this.callbacks.getAliveHeroes?.() ?? [player]) {
+            const forward = (hero.x - this.x) * this.facing;
+            if (!hero.alive || forward < 0 || forward > reach || Math.abs(hero.groundY - this.groundY) > halfWidth || hero.z >= height) continue;
+            this.callbacks.onBossTargetHit?.(hero, 15, 185, 0, this.x);
+          }
+        }
+        break;
+      }
+      case 'counter_slash': {
+        this.stateTimer -= dtMs;
+        if (this.stateTimer <= 0) this.enterRecover(690);
         break;
       }
 
@@ -513,7 +566,7 @@ export class BossAshvael extends BossBase {
         };
         this.mark = { shape: 'scorch', x: beamX0, y: this.beamLaneY, width: beamW, progress: Math.max(0, fade) };
 
-        // Hit check (dodgeable by stepping out of Y lane, jumping high > 78px, guarding, or sliding i-frames)
+        // Only Leonis can guard magic. Other heroes can change lanes, jump or evade.
         if (this.stateTimer > 120) {
           this.callbacks.onBossBeam?.(
             { kind: 'eclipse', x: this.x, lane: this.beamLaneY, facing: this.facing },
@@ -645,7 +698,7 @@ export class BossAshvael extends BossBase {
 
           // Close-range ground shockwave (jumpable!)
           if (Math.abs(player.x - this.x) <= 185 && absY <= 78 && player.z < 52) {
-            this.callbacks.onBossMeleeHit(28, 340, 230);
+            this.callbacks.onBossMeleeHit(28, 340, 230, true);
           }
 
           // Omnidirectional 8-way eclipse slash waves!
@@ -695,11 +748,11 @@ export class BossAshvael extends BossBase {
   }
 
   public override getArtPose(): BossPose | undefined {
-    if (this.round !== 2 && this.phase < 2 && !this.mark && !this.ray) return;
+    if (this.round !== 2 && this.phase < 2 && !this.mark && !this.ray && !this.guardMs && this.state !== 'counter_windup') return;
     return {
       ray: this.ray,
       mark: this.mark,
-      kind: this.round === 2 ? 'archdemon' : 'corona', t: this.auraTime, state: this.state,
+      kind: this.round === 2 ? 'archdemon' : 'corona', t: this.auraTime, state: this.guardMs ? 'guard' : this.state,
       phase: this.phase, flash: this.demonFlashMs > 0,
     };
   }
@@ -709,30 +762,21 @@ export class BossAshvael extends BossBase {
     absY: number,
     activeMinionCount: number,
     player: Player,
-    _minX: number,
-    _maxX: number
+    preview?: AshvaelMove
   ): void {
-    type PatternKey = 'combo' | 'wave3' | 'teleport' | 'meteor' | 'beam' | 'summon' | 'chain_dash' | 'nova';
-
-    const seq: PatternKey[] =
-      this.phase === 1
-        ? ['combo', 'wave3', 'teleport', 'combo', 'wave3']
-        : this.phase === 2
-          ? ['meteor', 'beam', 'combo', 'summon', 'wave3', 'teleport']
-          : ['chain_dash', 'nova', 'beam', 'meteor', 'teleport', 'chain_dash'];
-
-    let chosen = seq[this.patternIndex % seq.length];
-    this.patternIndex++;
-
-    if (chosen === 'summon' && activeMinionCount >= 2) {
-      chosen = 'meteor';
-    }
-    if (chosen === 'combo' && absX > 220) {
-      chosen = this.phase === 3 ? 'chain_dash' : 'teleport';
-    }
-    if (chosen === 'wave3' && absX < 105 && absY < 40) {
-      chosen = 'combo';
-    }
+    const aligned = absY <= 40;
+    const close = absX <= 150 && aligned;
+    const chosen = preview ?? chooseBossMove({
+      combo: this.phase < 3 && absX <= 220 ? (close ? 7 : 2) : 0,
+      wave3: this.phase < 3 ? (aligned && !close ? 5 : 1) : 0,
+      teleport: !aligned || absX > 320 ? 5 : 2,
+      meteor: this.phase >= 2 ? (close ? 2 : 4) : 0,
+      beam: this.phase >= 2 ? (absX > 240 ? 5 : 2) : 0,
+      summon: this.phase === 2 && activeMinionCount < 2 ? 3 : 0,
+      chain_dash: this.phase === 3 ? (close ? 3 : 6) : 0,
+      nova: this.phase === 3 && absX < 310 ? (close ? 6 : 2) : 0,
+    }, this.lastMove);
+    this.lastMove = chosen;
 
     if (chosen === 'combo') {
       this.state = 'combo_windup';

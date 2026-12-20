@@ -7,11 +7,18 @@ import { registerSpellArt, loadSpellArt } from '../graphics/fx/SpellArt';
 import { registerFixtureArt, loadFixtureArt } from '../graphics/FixtureArt';
 import type { StageDefinition } from '../data/stages';
 import type { ClassId } from '../types/game';
+import { ARMORY_URL } from '../data/weapons';
 
 // The texture manager is shared by every scene. Only queue missing textures,
 // including when resuming the campaign after a secret room or a new run.
 export function loadStageAssets(scene: Phaser.Scene, stage: StageDefinition, heroes: Set<ClassId>) {
   queueManifestPhaserLoads(scene, getAssetManifest(), heroes, stage.id, stageEnemies(stage));
+  if (!scene.textures.exists('armory')) {
+    scene.load.spritesheet('armory', resolvePublicAssetUrl(ARMORY_URL), { frameWidth: 256, frameHeight: 256 });
+  }
+  if (stage.stageMechanic === 'catacombs_darkness' && !scene.textures.exists('rolling_bones')) {
+    scene.load.image('rolling_bones', resolvePublicAssetUrl('assets/monsters/rolling_bones.webp'));
+  }
   loadSpellArt(scene);
   loadFixtureArt(scene);
 }
@@ -33,7 +40,9 @@ export function streamLaterEncounters(scene: Phaser.Scene, stage: StageDefinitio
   scene.load.start();
 }
 
-export function registerStageAssets(scene: Phaser.Scene) {
+export function registerStageAssets(scene: Phaser.Scene, localHero: ClassId) {
+  // A shared chest shows each party member the weapon they can pick up.
+  scene.data.set('armoryHero', localHero);
   finalizeManifestTextures(scene, getAssetManifest());
   registerSpellArt(scene);
   registerFixtureArt(scene);

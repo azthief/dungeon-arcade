@@ -272,12 +272,17 @@
     0 0 0 0.29em #0a0605;
   background: radial-gradient(ellipse at center, #39271f 10%, #0f0908);
 }
+#waystation [data-action='portrait'],
 #waystation .merchant {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  padding: 0;
+}
+#waystation .merchant {
   object-fit: cover;
+  pointer-events: auto;
   animation: shop-lit 0.45s ease-out;
 }
 @keyframes shop-lit {
@@ -291,7 +296,7 @@
   inset: 0;
   pointer-events: none;
   background:
-    linear-gradient(transparent 60%, #0a050435 68%, #080405de 85%, #090606fd),
+    linear-gradient(transparent 48%, #0a05045c 59%, #080405ed 79%, #090606fd),
     radial-gradient(ellipse 66% 73% at 50% 40%, transparent 50%, #0a040687 92%);
   box-shadow: inset 0 0 1.7em 0.7em #090404a1;
 }
@@ -388,9 +393,10 @@
 }
 #waystation .inscription {
   position: absolute;
-  bottom: 1.9em;
+  bottom: 6.05em;
   left: 0;
   width: 100%;
+  pointer-events: none;
   text-align: center;
   display: grid;
   justify-items: center;
@@ -439,9 +445,9 @@
     transform: translateY(0.35em);
   }
 }
-#waystation .booth button {
+#waystation .booth .browse-arrow {
   position: absolute;
-  bottom: 4.35em;
+  bottom: 1.4em;
   left: 3.5em;
   width: 3.6em;
   height: 3.6em;
@@ -459,7 +465,7 @@
   right: 3.5em;
   transform: rotate(180deg);
 }
-#waystation .booth button::before {
+#waystation .browse-arrow::before {
   content: '';
   position: absolute;
   inset: 0.16em;
@@ -467,7 +473,7 @@
   z-index: -1;
   background: linear-gradient(#44261c, #170d0b);
 }
-#waystation .booth button::after {
+#waystation .browse-arrow::after {
   content: '';
   position: absolute;
   width: 0.88em;
@@ -476,8 +482,106 @@
   border: 0.22em solid currentColor;
   border-width: 0.22em 0 0 0.22em;
 }
-#waystation .booth button:hover::before {
+#waystation .browse-arrow:hover::before {
   background: #7a271b;
+}
+
+#waystation .conversation {
+  position: absolute;
+  bottom: 1.4em;
+  inset-inline: 7.5em;
+  display: grid;
+  grid-template-columns: 1fr 13.6em 1fr;
+  align-items: center;
+  text-align: center;
+}
+#waystation .conversation .seal {
+  height: 3.6em;
+  padding: 0;
+  background: var(--brass);
+}
+#waystation .conversation .seal::before {
+  background: linear-gradient(#59351e, #27120f 72%, #3d2116);
+}
+#waystation .conversation strong {
+  font: bold 1.55em var(--book);
+  letter-spacing: 0.07em;
+}
+#waystation .conversation b {
+  font: bold 2em/1 var(--roman);
+}
+#waystation .conversation .page {
+  font: bold 1.48em var(--roman);
+  color: #f6d591;
+}
+#waystation [data-action='end-talk'] {
+  padding: 0.65em 0;
+  font-size: 1.3em;
+  color: #f2cf9d;
+  text-decoration: underline;
+  text-underline-offset: 0.28em;
+}
+#waystation .conversation button:hover,
+#waystation [data-action='portrait']:hover ~ .conversation .seal {
+  filter: brightness(1.38);
+}
+#waystation .conversation button:active {
+  transform: translateY(0.1em);
+}
+#waystation.talking .inscription > div {
+  display: none;
+}
+#waystation.talking .inscription {
+  padding: 5em 2.4em 0;
+  background: linear-gradient(transparent, #0d0709e8 42%, #0b0608);
+  gap: 0.8em;
+}
+#waystation.talking h1 {
+  font-size: 1.98em;
+  color: var(--leaf);
+}
+#waystation.talking .inscription p {
+  max-width: 100%;
+  margin: 0;
+  font-size: 1.62em;
+  line-height: 1.5;
+  white-space: normal;
+  word-break: keep-all;
+  text-wrap: balance;
+  color: #fff3dd;
+}
+#waystation .merchant-gift:not([hidden]) {
+  position: absolute;
+  top: 1.4em;
+  inset-inline: 6.4em;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 1em;
+  padding: 0.7em 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, #100b1aee 15% 85%, transparent);
+  border-block: 1px solid;
+  border-image: linear-gradient(90deg, transparent, #ffcf77, transparent) 1;
+  animation: shop-announce 0.35s ease-out;
+}
+#waystation .merchant-gift svg {
+  width: 4.45em;
+  height: 4.45em;
+  filter: drop-shadow(0 0 0.6em #ffcc5477);
+}
+#waystation .merchant-gift circle {
+  fill: #221331;
+  stroke: #ffca74;
+}
+#waystation .merchant-gift strong {
+  font: bold 1.65em var(--book);
+  color: #ffe49d;
+}
+#waystation .merchant-gift small {
+  display: block;
+  font-size: 1.25em;
+  margin-top: 0.25em;
 }
 
 #waystation .ledger {

@@ -230,6 +230,14 @@ export function casting(d: Ink, p: BossPose) {
       if (p.windup !== undefined) storm(d, t, 84, -168, 21 + p.windup * 37, '#43dfff');
       if (state === 'swoop_rush') slipstream(d, t, '#5be6ff', 188);
       if (state === 'wing_buffet') gust(d, t, '#87efff', 1.35);
+      if (state === 'wing_windup' || state === 'wing_flap') {
+        const release = state === 'wing_flap';
+        const u = p.mark?.progress ?? 0;
+        d.pair(() => d.at(release ? 50 * u : 46, release ? -12 : -38, 0, () => {
+          d.c.globalAlpha *= release ? 1 - 0.6 * u : 0.32 + 0.5 * u;
+          gust(d, t * (release ? 1.4 : 0.65), '#95f5ff', release ? 1.12 : 0.72);
+        }));
+      }
       break;
     case 'ignis':
       if (p.windup !== undefined) {

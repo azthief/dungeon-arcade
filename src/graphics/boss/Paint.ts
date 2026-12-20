@@ -27,6 +27,7 @@ export function paintBoss(d: Ink, p: BossPose, art?: HTMLImageElement): void {
   if (art) return illustrate(d, p, art);
   switch (p.kind) {
     case 'malakor':
+      if (p.phase < 2) return;
       return malakor(d, p);
     case 'minotaur':
       return minotaur(d, p);

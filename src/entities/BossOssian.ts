@@ -4,6 +4,9 @@ import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
 import { STAGE1_CONFIG } from '../data/stage1';
+import { chooseBossMove } from '../systems/BossTactics';
+
+type OssianMove = 'beam' | 'barrage' | 'gaze' | 'awaken' | 'warp' | 'curse';
 
 type OssianState =
   | 'intro'
@@ -43,7 +46,7 @@ export class BossOssian extends BossBase {
   private state: OssianState = 'intro';
   private stateTimer = 1100;
   private attackCooldown = 780;
-  private patternIndex = 0;
+  private lastMove?: OssianMove;
   private hitTriggered = false;
   private teleportTargetX = 0;
   private teleportTargetY = 400;
@@ -183,6 +186,7 @@ export class BossOssian extends BossBase {
         this.vx = 0;
         this.vy = 0;
         if (this.stateTimer <= 0) {
+          this.lastMove = 'beam';
           this.state = 'eyebeam_windup';
           this.stateTimer = 760;
           this.facing = dx >= 0 ? 1 : -1;
@@ -428,36 +432,46 @@ export class BossOssian extends BossBase {
     return this.callbacks.clipEyeBeam?.(beam) ?? beam;
   }
 
-  private chooseNextPattern(player: Player, minX: number, maxX: number, activeMinionCount: number): void {
+  private chooseNextPattern(player: Player, minX: number, maxX: number, activeMinionCount: number, preview?: OssianMove): void {
     this.facing = player.x >= this.x ? 1 : -1;
     this.hitTriggered = false;
     this.mark = undefined;
     this.ray = undefined;
 
-    const pat = this.patternIndex % 5;
-    this.patternIndex++;
+    const distance = Math.abs(player.x - this.x);
+    const aligned = Math.abs(player.groundY - this.groundY) < 38;
+    const watching = (this.callbacks.getAliveHeroes?.() ?? [player]).some(hero => (this.x - hero.x) * hero.facing > 0);
+    const move = preview ?? chooseBossMove({
+      beam: distance < 520 ? 5 : 1,
+      barrage: aligned ? 4 : 2,
+      gaze: watching ? 5 : 1,
+      awaken: activeMinionCount < 2 ? 3 : 0,
+      warp: distance < 155 ? 5 : 1,
+      curse: !aligned || distance > 520 ? 5 : 2,
+    }, this.lastMove);
+    this.lastMove = move;
 
-    if (pat === 0) {
+    if (move === 'beam') {
       this.state = 'eyebeam_windup';
       this.stateTimer = 760;
       this.beamAngle = this.facing > 0 ? -0.4 : Math.PI + 0.4;
       this.beamSweepDir = this.facing > 0 ? 1 : -1;
       soundEngine.playTrapTelegraph();
       this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '심연 마안 광선!', '#7ef4ff');
-    } else if (pat === 1) {
+    } else if (move === 'barrage') {
       this.state = 'barrage_windup';
       this.stateTimer = 520;
       soundEngine.playTrapTelegraph();
-    } else if (pat === 2) {
+    } else if (move === 'gaze') {
       this.state = 'petrify_windup';
       this.stateTimer = 860;
       soundEngine.playTrapTelegraph();
       this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '석화의 시선! (등을 돌려 회피)', '#d8a6ff');
-    } else if (pat === 3 && activeMinionCount < 2) {
+    } else if (move === 'awaken') {
       this.state = 'summon_cast';
       this.stateTimer = 760;
       this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '마안의 부름!', '#8cf2ff');
-    } else if (pat === 4) {
+    } else if (move === 'warp') {
       this.state = 'teleport_fade';
       this.stateTimer = 520;
       const midX = (minX + maxX) * 0.5;

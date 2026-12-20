@@ -201,7 +201,7 @@ export class FieldPickup {
       .setDepth(groundY + 7);
     this.glint = scene.add.image(x, groundY - this.z - 28, 'fx_loot_glint').setDepth(groundY + 9);
     this.sprite = scene.add
-      .image(x, groundY - this.z, resolved.textureKey)
+      .image(x, groundY - this.z, resolved.textureKey, resolved.frame)
       .setOrigin(resolved.originX, resolved.originY)
       .setScale(resolved.scale)
       .setDepth(groundY + 8);

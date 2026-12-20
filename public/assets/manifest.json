@@ -306,6 +306,31 @@
         "magic": { "frames": [6, 7, 8], "frameRate": 10, "repeat": 0 }
       }
     },
+    "enemy_giant_skeleton": {
+      "enabled": true,
+      "mode": "spritesheet",
+      "path": "assets/monsters/giant_skeleton.webp",
+      "frameWidth": 448,
+      "frameHeight": 320,
+      "targetHeight": 160,
+      "visualHeight": 138,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 0.9125,
+      "filter": "LINEAR",
+      "animations": {
+        "idle": { "frames": [0, 1], "frameRate": 4, "repeat": -1 },
+        "walk": { "frames": [2, 3, 4, 5], "frameRate": 9, "repeat": -1 },
+        "attack": { "frames": [6, 7, 9, 8], "frameRate": 5, "repeat": 0 },
+        "attack1": { "frames": [6, 7], "frameRate": 10, "repeat": 0 },
+        "attack2": { "frames": [6, 7], "frameRate": 10, "repeat": 0 },
+        "attack3": { "frames": [9, 8], "frameRate": 10, "repeat": 0 },
+        "guard": { "frames": [6], "frameRate": 1, "repeat": 0 },
+        "hurt": { "frames": [10], "frameRate": 1, "repeat": 0 },
+        "down": { "frames": [11], "frameRate": 1, "repeat": 0 },
+        "magic": { "frames": [9], "frameRate": 1, "repeat": 0 }
+      }
+    },
     "enemy_cultist": {
       "enabled": true,
       "mode": "spritesheet",
@@ -369,6 +394,10 @@
       "originY": 0.9125,
       "filter": "LINEAR",
       "animations": {
+        "pounce": { "frames": [12], "frameRate": 1, "repeat": 0 },
+        "cling": { "frames": [13], "frameRate": 1, "repeat": 0 },
+        "gnaw": { "frames": [14], "frameRate": 1, "repeat": 0 },
+        "release": { "frames": [15], "frameRate": 1, "repeat": 0 },
         "idle": { "frames": [0, 1], "frameRate": 5, "repeat": -1 },
         "walk": { "frames": [2, 3, 4, 5], "frameRate": 11, "repeat": -1 },
         "attack": { "frames": [6, 7, 8], "frameRate": 13, "repeat": 0 },
@@ -504,6 +533,56 @@
         "hurt": { "frames": [10], "frameRate": 1, "repeat": 0 },
         "down": { "frames": [11], "frameRate": 1, "repeat": 0 },
         "magic": { "frames": [6, 7, 8], "frameRate": 12, "repeat": 0 }
+      }
+    },
+    "enemy_fire_serpent": {
+      "enabled": true,
+      "mode": "spritesheet",
+      "path": "assets/monsters/fire_serpent.webp",
+      "frameWidth": 448,
+      "frameHeight": 320,
+      "targetHeight": 160,
+      "visualHeight": 91,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 0.9125,
+      "filter": "LINEAR",
+      "animations": {
+        "idle": { "frames": [0, 1], "frameRate": 4, "repeat": -1 },
+        "walk": { "frames": [2, 3, 4, 5], "frameRate": 7, "repeat": -1 },
+        "attack": { "frames": [9, 6, 7, 8], "frameRate": 5, "repeat": 0 },
+        "attack1": { "frames": [6, 7, 8], "frameRate": 10, "repeat": 0 },
+        "attack2": { "frames": [6, 7, 8], "frameRate": 10, "repeat": 0 },
+        "attack3": { "frames": [9, 8], "frameRate": 10, "repeat": 0 },
+        "guard": { "frames": [6], "frameRate": 1, "repeat": 0 },
+        "hurt": { "frames": [10], "frameRate": 1, "repeat": 0 },
+        "down": { "frames": [11], "frameRate": 1, "repeat": 0 },
+        "magic": { "frames": [9], "frameRate": 1, "repeat": 0 }
+      }
+    },
+    "enemy_flaming_sword": {
+      "enabled": true,
+      "mode": "spritesheet",
+      "path": "assets/monsters/flaming_sword.webp",
+      "frameWidth": 448,
+      "frameHeight": 320,
+      "targetHeight": 160,
+      "visualHeight": 72,
+      "defaultFacing": 1,
+      "originX": 0.5,
+      "originY": 0.9125,
+      "filter": "LINEAR",
+      "animations": {
+        "idle": { "frames": [0, 1], "frameRate": 4, "repeat": -1 },
+        "walk": { "frames": [2, 3, 4, 5], "frameRate": 9, "repeat": -1 },
+        "attack": { "frames": [9, 6, 7, 8], "frameRate": 5, "repeat": 0 },
+        "attack1": { "frames": [7, 7, 7, 8], "frameRate": 10, "repeat": 0 },
+        "attack2": { "frames": [6, 7, 8], "frameRate": 10, "repeat": 0 },
+        "attack3": { "frames": [9, 8], "frameRate": 10, "repeat": 0 },
+        "guard": { "frames": [9], "frameRate": 1, "repeat": 0 },
+        "hurt": { "frames": [10], "frameRate": 1, "repeat": 0 },
+        "down": { "frames": [11], "frameRate": 1, "repeat": 0 },
+        "magic": { "frames": [9], "frameRate": 1, "repeat": 0 }
       }
     },
     "enemy_magma_spider": {

@@ -22,6 +22,7 @@ import {
   purchaseOffer,
   quoteOffer,
   shopCatalog,
+  talkToMerchant,
   type MerchantStage,
   type ShopOffer,
   type ShopTab,
@@ -52,6 +53,7 @@ export class StageTransitionScene extends Phaser.Scene {
   private syncedDecision?: BranchVoteResult;
   private stall!: MerchantStall;
   private toastTimerMs = 0;
+  private talkTurn = 0;
 
   constructor() {
     super('StageTransitionScene');
@@ -92,6 +94,7 @@ export class StageTransitionScene extends Phaser.Scene {
     this.navCooldownMs = 0;
     this.transitioning = false;
     this.toastTimerMs = 0;
+    this.talkTurn = 0;
     this.myReady = false;
     this.myVote = this.defaultVote;
     this.hostMemberStates.clear();
@@ -100,6 +103,9 @@ export class StageTransitionScene extends Phaser.Scene {
 
     if (this.input.keyboard) {
       this.keyR = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.R);
+      const talkKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.T);
+      talkKey.on('down', this.talk, this);
+      this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => talkKey.off('down', this.talk, this));
     }
 
     soundEngine.playBgm('shop');
@@ -110,6 +116,8 @@ export class StageTransitionScene extends Phaser.Scene {
       this.browsing,
       coopManager.isCoop(),
       {
+        talk: () => this.talk(),
+        endTalk: () => this.endTalk(),
         tab: (tab) => this.switchTab(tab),
         browse: (dir) => this.browseMerchant(dir),
         focus: (index) => this.focus(index),
@@ -136,6 +144,28 @@ export class StageTransitionScene extends Phaser.Scene {
     this.stall.hero(this.carryover);
     this.setMode('shop');
     this.refreshCoopBanner();
+  }
+
+  private talk(): void {
+    if (this.transitioning || this.mode !== 'shop') return;
+    this.toastTimerMs = 0;
+    this.stall.notice('');
+    const story = talkToMerchant(this.fromStageId, this.talkTurn, this.carryover);
+    this.talkTurn = story.turn;
+    this.stall.dialogue(story);
+    if (story.grant) {
+      this.carryover = story.state;
+      this.stall.hero(this.carryover, true);
+      soundEngine.playTreasureFanfare();
+      this.syncMyTransitionState();
+    } else if (story.turn === 1) soundEngine.playMenuOpen();
+    else soundEngine.playMenuTick();
+  }
+
+  private endTalk(): void {
+    if (!this.talkTurn) return;
+    this.talkTurn = 0;
+    this.stall.dialogue();
   }
 
   // Keep pointer, keyboard and gamepad on the same selection and purchase path.
@@ -180,6 +210,7 @@ export class StageTransitionScene extends Phaser.Scene {
   }
 
   private switchTab(next: ShopTab): void {
+    this.endTalk();
     if (this.activeTab === next) return;
     this.activeTab = next;
     this.shopFocusIdx = 0;
@@ -188,6 +219,7 @@ export class StageTransitionScene extends Phaser.Scene {
   }
 
   private setMode(next: 'shop' | 'branch'): void {
+    this.endTalk();
     this.mode = next;
     this.toastTimerMs = 0;
     this.stall.notice('');
@@ -205,6 +237,7 @@ export class StageTransitionScene extends Phaser.Scene {
   private buyOffer(idx: number): void {
     const offer = this.getCurrentOffers()[idx];
     if (!offer || this.mode !== 'shop' || this.transitioning) return;
+    this.endTalk();
     const result = purchaseOffer(this.carryover, offer);
     if (!result.ok) {
       soundEngine.playGuard(false);
@@ -324,6 +357,7 @@ export class StageTransitionScene extends Phaser.Scene {
 
   public toggleCoopReady(): void {
     if (!coopManager.isCoop() || this.transitioning) return;
+    this.endTalk();
     this.myReady = !this.myReady;
     soundEngine.playMenuOpen();
     this.showToast(
@@ -426,6 +460,7 @@ export class StageTransitionScene extends Phaser.Scene {
       mode: this.mode,
       merchantStage: this.fromStageId,
       merchant: MERCHANTS[this.fromStageId].name,
+      talkCount: this.talkTurn,
       browsing: this.browsing,
       tab: this.activeTab,
       selected: this.shopFocusIdx,
@@ -481,6 +516,14 @@ export class StageTransitionScene extends Phaser.Scene {
     }
 
     if (this.mode === 'shop') {
+      if (this.talkTurn && (snap.cancelPressed || snap.ringTogglePressed)) {
+        this.endTalk();
+        return;
+      }
+      if (this.talkTurn && snap.confirmPressed) {
+        this.talk();
+        return;
+      }
       if (snap.quickSlotPressed === 1 || snap.ringPrevPressed) {
         this.switchTab('combat');
       } else if (snap.quickSlotPressed === 2 || snap.ringNextPressed) {
@@ -495,6 +538,7 @@ export class StageTransitionScene extends Phaser.Scene {
 
     if (this.navCooldownMs <= 0 && (snap.moveX || snap.moveY)) {
       if (this.mode === 'shop') {
+        this.endTalk();
         if (snap.moveY) {
           const count = this.getCurrentOffers().length + 1;
           this.focus((this.shopFocusIdx + Math.sign(snap.moveY) + count) % count);

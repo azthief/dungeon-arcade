@@ -1,4 +1,6 @@
 import { Ink } from './Ink';
+import { STAGE1_CONFIG } from '../../data/stage1';
+import { VESPER_BREATH } from '../../data/vesper';
 import type { BossPose, BossMark, BossRay } from './Pose';
 
 const tau = Math.PI * 2;
@@ -122,7 +124,7 @@ export function beam(d: Ink, p: BossPose, ray: BossRay) {
       flare(d, 0, 0, r * 0.92, hot, t * 1.3);
       return;
     }
-    const band = eye ? 11 : sky ? 16 : 30;
+    const band = eye ? 11 : 30;
     const r = band * 1.9;
     c.fillStyle = d.grad(0, -r, 0, 2 * r, sky ? ['#184cff00', '#6aeaffcb', '#184cff00'] : [
       rim + '00', rim + '56', flame + 'b8', hot, silver, hot, flame + 'b8', rim + '56', rim + '00',
@@ -130,9 +132,9 @@ export function beam(d: Ink, p: BossPose, ray: BossRay) {
     c.fillRect(0, -r, w, 2 * r);
     if (sky) {
       for (const side of [-1, 1]) {
-        d.at(0, 0, 0, () => crackle(d, t + side * 0.37, w, 22, '#81bcff', 0.8), 1, side);
+        d.at(0, 0, 0, () => crackle(d, t + side * 0.37, w, 35, '#81bcff', 0.9), 1, side);
       }
-      crackle(d, t, w, 23, hot, 1.9);
+      crackle(d, t, w, 31, hot, 2.2);
     } else {
       // Helical caustics for the eye. The emperor's ray tears the outer
       // edges into burning crescents while keeping a bright, continuous core.
@@ -184,6 +186,32 @@ export function beam(d: Ink, p: BossPose, ray: BossRay) {
 
 export const laneWidth = 420;
 
+function vesperLane(d: Ink, p: BossPose, u: number) {
+  const c = d.c;
+  const wings = p.state.startsWith('wing_');
+  const release = p.state === 'wing_flap';
+  const h = wings ? (STAGE1_CONFIG.walkMaxY - STAGE1_CONFIG.walkMinY) / 2 : VESPER_BREATH.halfWidth;
+  const w = laneWidth / 2;
+  c.globalAlpha *= release ? 1 - u : p.state === 'breath_fire' ? 0.55 : 0.5 + 0.5 * u;
+  c.fillStyle = d.grad(0, -h, 0, 2 * h, ['#1d8affe0', '#324ecc42', '#324ecc42', '#1d8affe0']);
+  c.fillRect(-w, -h, 2 * w, 2 * h);
+  c.strokeStyle = wings ? '#b3faff' : '#ffdc7c';
+  c.lineWidth = 1.5;
+  c.strokeRect(-w, -h, 2 * w, 2 * h);
+  const arrows = () => {
+    const count = wings ? 5 : 9;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count + (release ? u : p.t * 0.42)) % 1;
+      d.at(wings ? a * w : (2 * a - 1) * w, 0, 0, () => {
+        c.globalAlpha *= Math.sin(a * Math.PI);
+        d.stroke('M-6 -53 L5 -38 L-6 -23 M-6 23 L5 38 L-6 53', '#d6ffff', 2.2);
+      });
+    }
+  };
+  if (wings) d.pair(arrows);
+  else arrows();
+}
+
 export function tell(d: Ink, p: BossPose, m: BossMark) {
   const { shape, progress: u } = m;
   const { t } = p;
@@ -192,6 +220,7 @@ export function tell(d: Ink, p: BossPose, m: BossMark) {
   const gold = '#ffda68';
   d.at(0, 0, 0, () => {
     c.globalAlpha *= pulse;
+    if (shape === 'lane' && p.kind === 'vesper') return vesperLane(d, p, u);
     if (shape === 'gaze') {
       c.globalAlpha *= 0.68 + 0.32 * u;
       c.fillStyle = d.grad(0, -85, 0, 170, ['#d007ff9a', '#730eff48', '#d38bff65', '#730eff48', '#d007ff9a']);

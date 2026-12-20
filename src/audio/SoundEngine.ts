@@ -810,6 +810,12 @@ class SoundEngine {
     this.playCombat(heavy ? 'land' : 'bounce', undefined, 0.94 + Math.random() * 0.12);
   }
 
+  public playFate(awakened: boolean): void {
+    if (this.muted) return;
+    this.unlock();
+    if (this.sfxGain) this.music?.playFate(awakened, this.sfxGain);
+  }
+
   public preloadVoices(classId: ClassId): void {
     this.unlock();
     this.voices?.preload(classId);

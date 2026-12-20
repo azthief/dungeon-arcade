@@ -3,6 +3,7 @@ import type { SpawnWarning } from '../systems/WaveDirector';
 import type { RegularEnemyType } from '../types/game';
 
 export function entranceColor(type: RegularEnemyType): number {
+  if (type === 'fire_serpent' || type === 'flaming_sword') return 0xffa431;
   if (type === 'shadow_thief') return 0xffcd51;
   if (type === 'blood_bat' || type === 'hellhound' || type === 'ghoul' || type === 'spore_mite') return 0xff754f;
   if (type === 'magma_spider' || type === 'cultist' || type === 'intellect_devourer') return 0x79eeff;

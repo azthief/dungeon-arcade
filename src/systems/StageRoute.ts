@@ -45,7 +45,7 @@ export const junctions: Record<StageId, Record<number, Passage[]>> = {
     ],
   },
   stage2a: {
-    1: [{ direction: 'down', offset: 660, name: '나선 묘도', hint: '낙석 통로로 하강', vista: 'ossuary' }],
+    1: [{ direction: 'down', offset: 660, name: '나선 묘도', hint: '뼈 무더기 통로로 하강', vista: 'ossuary' }],
     3: [{ direction: 'up', offset: 602, name: '망자의 샛길', hint: '묘실로 우회', reverse: true }],
   },
   stage2b: {

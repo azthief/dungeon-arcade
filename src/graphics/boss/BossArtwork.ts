@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { VESPER_SCALE } from '../../data/vesper';
+import { ASHVAEL_COUNTER } from '../../systems/BossTactics';
 import { resolvePublicAssetUrl } from '../../assets/AssetManifest';
 import { Ink } from './Ink';
 import { ironHand } from './Illustrations';
@@ -125,6 +127,7 @@ export class BossArtwork {
       if (!p) return;
       this.kind = p.kind;
       this.body = bodyLayer(this.scene, p.kind);
+      if (p.kind === 'vesper') this.body.image.setScale(this.body.image.scale * VESPER_SCALE);
       this.ground = this.scene.add.graphics().setDepth(310);
       if (p.kind === 'ignis') {
         this.chains = this.scene.add.graphics().setDepth(354);
@@ -145,9 +148,32 @@ export class BossArtwork {
       .setDepth(depth)
       .setFlipX(!giant && actor.facing < 0)
       .setAlpha(alpha);
-    const ground = this.ground.clear().setPosition(x, actor.groundY).setAlpha(alpha);
+    const ground = this.ground.clear().setPosition(x, actor.groundY).setDepth(310).setAlpha(alpha);
     this.syncSpells(p, actor.facing);
     if (hidden) return;
+    if (p.state === 'guard') {
+      // Show the protected side even when the guard and windup use the same cel.
+      const fx = ground.setDepth(actor.groundY + 16);
+      const dx = actor.facing * 49;
+      const cy = -actor.z - 74;
+      const pulse = 0.75 + Math.sin(p.t * 20) * 0.17;
+      fx.fillStyle(0x47c7ff, 0.22).fillEllipse(dx, cy, 34, 111);
+      fx.lineStyle(6, 0x2883c5, 0.46).strokeEllipse(dx, cy, 34, 111);
+      fx.lineStyle(2, 0xb8f8ff, pulse).strokeEllipse(dx, cy, 34, 111);
+      fx.lineStyle(1, 0xe2fcff, 0.85).strokeEllipse(dx, cy, 25, 88);
+      fx.fillStyle(0xd8fbff, pulse).fillTriangle(dx, cy - 22, dx + 7, cy, dx - 7, cy)
+        .fillTriangle(dx, cy + 22, dx + 7, cy, dx - 7, cy);
+    } else if (p.state === 'counter_windup') {
+      const { reach, halfWidth } = ASHVAEL_COUNTER;
+      const left = actor.facing > 0 ? 0 : -reach;
+      ground.fillStyle(0xed481c, 0.27).fillRect(left, -halfWidth, reach, 2 * halfWidth);
+      ground.lineStyle(2, 0xffcd56, 0.85).strokeRect(left, -halfWidth, reach, 2 * halfWidth);
+      for (const ratio of [0.36, 0.63, 0.9]) {
+        const tip = ratio * reach * actor.facing;
+        ground.lineStyle(3, 0xffde8d, 0.8).lineBetween(tip - 12 * actor.facing, -10, tip, 0)
+          .lineBetween(tip - 12 * actor.facing, 10, tip, 0);
+      }
+    }
     if (p.kind === 'arachne' && p.phase > 1 && p.state.startsWith('dive_')) {
       ground.lineStyle(3, 0xaa1734, 0.85).lineBetween(0, -actor.groundY, 0, -actor.z - 70);
       ground.lineStyle(1, 0xffd2ae, 0.78).lineBetween(1, -actor.groundY, 1, -actor.z - 70);
@@ -223,7 +249,7 @@ export class BossArtwork {
         .setPosition(mark.x + (lane ? mark.width / 2 : 0), mark.y)
         .setFlipX(lane && facing < 0)
         .setScale(lane ? mark.width / laneWidth : gaze ? 960 / laneWidth : 1, 1);
-      layer.draw([time, mark.shape].join('/'), false, d => tell(d, p, mark));
+      layer.draw([time, mark.shape, p.state].join('/'), false, d => tell(d, p, mark));
     } else this.mark?.image.setVisible(false);
   }
 

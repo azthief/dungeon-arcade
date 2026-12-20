@@ -1,4 +1,4 @@
-import { inStrikeRange, planApproach, type AttackVariant, type SquadMember } from '../systems/EnemyTactics';
+import { CULTIST_ORB, GIANT_SLAM, SWORD_DASH, inStrikeRange, planApproach, type AttackVariant, type SquadMember } from '../systems/EnemyTactics';
 import { EnemyMagic, spellFrame, type EnemySpellPose } from '../graphics/fx/EnemyMagic';
 import { drawStrikeCue } from '../graphics/StrikeCue';
 import Phaser from 'phaser';
@@ -11,9 +11,10 @@ import { soundEngine } from '../audio/SoundEngine';
 export type EnemySlashStyle = 'blade' | 'claw' | 'heavy' | 'bite';
 
 export interface EnemyCallbacks {
+  getAliveHeroes?: () => Player[];
   // Test all party members at contact time. Swept attacks continue until one intersects.
-  onEnemyMeleeHit: (enemy: Enemy, damage: number, knockbackX: number, launchZ: number) => boolean;
-  onEnemyFireOrb: (x: number, groundY: number, facing: 1 | -1, damage: number, vy?: number, kind?: 'cultist_orb' | 'magma_orb' | 'soul_orb') => void;
+  onEnemyMeleeHit: (enemy: Enemy, damage: number, knockbackX: number, launchZ: number, magic?: boolean) => boolean;
+  onEnemyFireOrb: (x: number, groundY: number, facing: 1 | -1, damage: number, vy?: number, kind?: 'cultist_orb' | 'magma_orb' | 'cultist_soul', height?: number) => void;
   onEnemyFireMagmaWeb?: (x: number, groundY: number, facing: 1 | -1, damage: number, vy?: number) => void;
   onEnemyCastCurse?: (x: number, groundY: number, damage: number) => void;
   onEnemyShockwave?: (x: number, groundY: number, facing: 1 | -1, damage: number) => void;
@@ -40,6 +41,7 @@ export class Enemy extends Fighter {
   private secondHitFired = false;
   private attackVariant: AttackVariant = 'melee';
   private attackStartX = 0;
+  private attackStartY = 0;
   private target?: Player;
   private committedMs = 0;
   private waitingMs = 0;
@@ -76,6 +78,7 @@ export class Enemy extends Fighter {
       RegularEnemyType,
       { name: string; hp: number; spd: number; dmg: number; range: number; score: number; undead: boolean }
     > = {
+      giant_skeleton: { name: '거대 해골', hp: 145, spd: 77, dmg: 19, range: 98, score: 650, undead: true },
       skeleton: { name: '해골 병사', hp: 58, spd: 102, dmg: 12, range: 64, score: 250, undead: true },
       cultist: { name: '적월 광신도', hp: 44, spd: 94, dmg: 13, range: 265, score: 320, undead: false },
       wraith: { name: '갑주 망령', hp: 82, spd: 132, dmg: 16, range: 74, score: 480, undead: true },
@@ -84,6 +87,8 @@ export class Enemy extends Fighter {
       mirror_knight: { name: '거울 방패 기사', hp: 96, spd: 104, dmg: 16, range: 76, score: 580, undead: false },
       shadow_thief: { name: '그림자 도적', hp: 46, spd: 215, dmg: 8, range: 54, score: 750, undead: false },
       hellhound: { name: '지옥 사냥개', hp: 58, spd: 178, dmg: 15, range: 140, score: 380, undead: false },
+      fire_serpent: { name: '화염뱀', hp: 68, spd: 126, dmg: 14, range: 295, score: 460, undead: false },
+      flaming_sword: { name: '불타는 플라잉 소드', hp: 56, spd: 162, dmg: 16, range: 260, score: 500, undead: false },
       blood_bat: { name: '거대 흡혈박쥐', hp: 48, spd: 156, dmg: 14, range: 155, score: 360, undead: false },
       magma_spider: { name: '용암 거미', hp: 72, spd: 142, dmg: 14, range: 230, score: 420, undead: false },
       weeping_statue: { name: '눈물의 석상 가디언', hp: 118, spd: 0, dmg: 19, range: 52, score: 620, undead: false },
@@ -93,7 +98,7 @@ export class Enemy extends Fighter {
     const stats = cfg[enemyType];
 
     const shadowScale =
-      enemyType === 'wraith'
+      enemyType === 'giant_skeleton' ? 1.36 : enemyType === 'wraith'
         ? 0.95
         : enemyType === 'crimson_knight'
           ? 1.12
@@ -114,7 +119,7 @@ export class Enemy extends Fighter {
     this.scoreValue = stats.score;
     this.isUndead = stats.undead;
     this.callbacks = callbacks;
-    this.specialCooldown = 2200 + Math.random() * 1800;
+    this.specialCooldown = enemyType === 'giant_skeleton' ? 0 : 2200 + Math.random() * 1800;
     this.zigzagPhase = Math.random() * Math.PI * 2;
     this.attackCooldown = 450 + Math.random() * 500;
     this.magic = new EnemyMagic(scene);
@@ -122,7 +127,7 @@ export class Enemy extends Fighter {
     this.motionTrailTint =
       enemyType === 'ghoul'
         ? 0x38d9a9
-        : enemyType === 'hellhound'
+        : enemyType === 'hellhound' || enemyType === 'fire_serpent' || enemyType === 'flaming_sword'
           ? 0xff5a26
           : enemyType === 'blood_bat'
             ? 0xe82868
@@ -136,9 +141,8 @@ export class Enemy extends Fighter {
               ? 0xffd066
               : 0xff6e7a;
 
-    // Giant Blood Bat starts hovering airborne above its ground shadow
-    if (enemyType === 'blood_bat') {
-      this.z = 50;
+    if (enemyType === 'blood_bat' || enemyType === 'flaming_sword') {
+      this.z = enemyType === 'blood_bat' ? 50 : 34;
       this.syncVisuals();
     }
 
@@ -193,8 +197,13 @@ export class Enemy extends Fighter {
       this.hurtTimer <= 0 && this.knockdownTimer <= 0 && this.stunTimer <= 0;
   }
 
+  private statueWatched(target: Player): boolean {
+    const heroes = this.callbacks.getAliveHeroes?.() ?? [target];
+    return heroes.some(hero => hero.alive && (this.x - hero.x) * hero.facing >= 0);
+  }
+
   public awakenStatue(target: Player): void {
-    if (!this.isStoneCover()) return;
+    if (!this.isStoneCover() || this.statueWatched(target)) return;
     this.target = target;
     this.facing = target.x >= this.x ? 1 : -1;
     this.diveTargetY = target.groundY;
@@ -249,7 +258,8 @@ export class Enemy extends Fighter {
   }
 
   public isFlyingHigh(): boolean {
-    return this.enemyType === 'blood_bat' && this.z > 36;
+    return (this.enemyType === 'blood_bat' && this.z > 36) ||
+      (this.attackVariant === 'jump_slam' && this.state === 'attack' && this.z > 68);
   }
 
   public isFrontalGuarding(hitDirX: number): boolean {
@@ -271,9 +281,29 @@ export class Enemy extends Fighter {
     return false;
   }
 
+  private holdGhoulBite(player: Player): void {
+    const biting = player.ghoulBiting;
+    this.vx = this.vy = this.vz = 0;
+    this.groundY = player.groundY;
+    // Mouth offsets differ between the curled and open-jaw drawings.
+    this.x = player.biteShoulderX - this.facing * (biting ? 21 : 25);
+    this.z = player.z + Math.max(14, player.biteShoulderHeight - (biting ? 47 : 56));
+    this.playAnim(this.isExternalSprite ? (biting ? 'gnaw' : 'cling') : 'attack1');
+    this.syncVisuals();
+    this.sprite.setDepth(this.groundY + 14);
+    this.shadow.setVisible(false);
+    this.syncHpBar();
+  }
+
+  private detachGhoul(): void {
+    if (this.state !== 'feeding') return;
+    this.target?.releaseCapture(this);
+    this.shadow.setVisible(true);
+  }
+
   public applyStun(durationMs: number): void {
     if (!this.alive) return;
-    if (this.state === 'feeding') this.target?.releaseCapture(this);
+    this.detachGhoul();
     this.stunTimer = Math.max(this.stunTimer, durationMs);
     this.state = 'chase';
     this.stateTimer = 0;
@@ -282,7 +312,7 @@ export class Enemy extends Fighter {
 
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number, stunMs = 0): boolean {
     if (!this.alive) return false;
-    if (this.state === 'feeding') this.target?.releaseCapture(this);
+    this.detachGhoul();
     const prevHp = this.hp;
 
     // Frontal shield guard (Crimson Knight & Skeleton) halves light hits; Crimson Knight counters fast!
@@ -373,6 +403,7 @@ export class Enemy extends Fighter {
 
   public forceVanquish(): void {
     if (!this.alive) return;
+    this.detachGhoul();
     const prevHp = this.hp;
     this.alive = false;
     this.magic.sync(this);
@@ -424,6 +455,18 @@ export class Enemy extends Fighter {
     }
 
     if (this.hurtTimer > 0 || this.knockdownTimer > 0) {
+      this.updateBasePhysics(dtSec, minX, maxX);
+      this.syncHpBar();
+      return;
+    }
+
+    // A returning gaze petrifies a statue even mid-charge, before contact.
+    if (this.enemyType === 'weeping_statue' && this.statueWatched(player)) {
+      this.state = 'chase';
+      this.stateTimer = 0;
+      this.vx = this.vy = 0;
+      this.sprite.clearTint();
+      this.playAnim('guard');
       this.updateBasePhysics(dtSec, minX, maxX);
       this.syncHpBar();
       return;
@@ -489,15 +532,14 @@ export class Enemy extends Fighter {
     }
 
     if (this.state === 'feeding') {
-      this.vx = this.vy = 0;
-      if (!player.isCapturedBy(this)) {
-        this.state = 'recover';
-        this.stateTimer = 360;
-        this.attackCooldown = 900;
-        this.playAnim('idle');
-      } else {
-        this.playAnim('attack1');
-      }
+      if (player.isCapturedBy(this)) return this.holdGhoulBite(player);
+      this.detachGhoul();
+      this.state = 'recover';
+      this.stateTimer = 360;
+      this.attackCooldown = 900;
+      this.vx = -this.facing * 150;
+      this.vz = 65;
+      this.playAnim(this.isExternalSprite ? 'release' : 'idle');
     } else if (this.state === 'special_move') {
       this.stateTimer -= dtMs;
       if (this.specialKind === 'wraith_phase') {
@@ -573,7 +615,7 @@ export class Enemy extends Fighter {
       this.vx = 0;
       this.vy = 0;
       // Lock the final tell. A well-timed dash past a swing should dodge it.
-      if (this.stateTimer > 200) {
+      if (this.stateTimer > 200 && this.attackVariant !== 'jump_slam') {
         this.facing = dx >= 0 ? 1 : -1;
         this.diveTargetY = player.groundY;
       }
@@ -618,19 +660,22 @@ export class Enemy extends Fighter {
         this.secondHitFired = false;
         this.attackStartX = this.x;
         const casting = this.enemyType === 'cultist' || this.enemyType === 'intellect_devourer' ||
-          this.attackVariant === 'spores' || (this.enemyType === 'magma_spider' && this.attackVariant === 'ranged');
-        const attackAnim = casting ? 'magic' :
+          this.attackVariant === 'spores' || (this.attackVariant === 'ranged' &&
+          (this.enemyType === 'magma_spider' || this.enemyType === 'fire_serpent'));
+        const heavyAxe = this.enemyType === 'giant_skeleton' && this.attackVariant === 'heavy_slam';
+        const attackAnim = casting || this.attackVariant === 'jump_slam' ? 'magic' : heavyAxe ? 'attack3' :
           this.enemyType === 'magma_spider' || this.enemyType === 'crimson_knight' ? 'attack3' : 'attack1';
-        this.playAnim(attackAnim, false);
+        this.playAnim(this.attackVariant === 'bite' && this.isExternalSprite ? 'pounce' : attackAnim, false);
 
         if (casting) {
           this.setMotionAction('magic', this.stateTimer);
-        } else if (this.enemyType === 'crimson_knight') {
+        } else if (this.enemyType === 'crimson_knight' || heavyAxe) {
           this.setMotionAction('attack_heavy', this.stateTimer);
         } else if (
           this.enemyType === 'wraith' ||
           this.enemyType === 'ghoul' ||
           this.enemyType === 'hellhound' ||
+          this.enemyType === 'flaming_sword' ||
           this.enemyType === 'blood_bat'
         ) {
           this.setMotionAction('enemy_lunge', this.stateTimer);
@@ -638,11 +683,21 @@ export class Enemy extends Fighter {
           this.setMotionAction('attack_h1', this.stateTimer);
         }
 
-        if (this.enemyType === 'weeping_statue') {
+        if (this.attackVariant === 'jump_slam') {
+          this.attackStartY = this.groundY;
+          soundEngine.playJump();
+        } else if (this.enemyType === 'flaming_sword') {
+          this.vx = this.facing * SWORD_DASH.speed;
+          soundEngine.playDash();
+        } else if (this.enemyType === 'fire_serpent' && !casting) {
+          this.vx = this.facing * 230;
+        } else if (this.enemyType === 'weeping_statue') {
           this.vx = this.facing * (this.attackVariant === 'heavy_slam' ? 640 : 530);
           this.vy = Phaser.Math.Clamp((this.diveTargetY - this.groundY) * 3, -235, 235);
         } else if (this.attackVariant === 'bite') {
-          this.vx = this.facing * 310;
+          const flightSec = (this.attackDurationMs() - this.contactThresholdMs()) / 1000;
+          this.vx = this.facing * Phaser.Math.Clamp((absX - 23) / flightSec, 0, 600);
+          this.vz = 275;
         } else if (this.enemyType === 'skeleton') {
           // Crisp forward slash step so skeleton melee feels weighty and unmistakable
           this.vx = this.facing * 145;
@@ -678,11 +733,11 @@ export class Enemy extends Fighter {
         }
 
         // Emit distinct enemy melee slash / beast claw VFX right as the lunge swings!
-        if (!casting && this.attackVariant !== 'bite') {
+        if (!casting && this.attackVariant !== 'bite' && this.enemyType !== 'giant_skeleton') {
           const slashStyle: EnemySlashStyle =
             this.enemyType === 'crimson_knight'
               ? 'heavy'
-              : this.enemyType === 'magma_spider'
+              : this.enemyType === 'magma_spider' || this.enemyType === 'fire_serpent'
                 ? 'bite'
                 : this.enemyType === 'ghoul' || this.enemyType === 'hellhound' || this.enemyType === 'blood_bat'
                   ? 'claw'
@@ -708,17 +763,51 @@ export class Enemy extends Fighter {
       }
     } else if (this.state === 'attack') {
       this.stateTimer -= dtMs;
-      if (this.attackVariant === 'bite') {
+      if (this.attackVariant === 'jump_slam') {
+        // The landing mark is fixed at windup. Resolve the hit only at touchdown.
+        const t = Math.min(1, 1 - this.stateTimer / GIANT_SLAM.airMs);
+        this.x = this.attackStartX + (this.specialTargetX - this.attackStartX) * t;
+        this.groundY = this.attackStartY + (this.specialTargetY - this.attackStartY) * t;
+        // Leave room for the giant's head under the HUD in the back lane.
+        const apexY = (this.attackStartY + this.specialTargetY) / 2;
+        const peak = Phaser.Math.Clamp(apexY - 250, 84, GIANT_SLAM.peak);
+        this.z = 4 * peak * t * (1 - t);
+        this.vz = 0;
+        if (this.stateTimer <= 115 && this.currentAnimSuffix !== 'attack3') this.playAnim('attack3', false);
+        if (this.stateTimer <= 0) {
+          this.attackFired = true;
+          soundEngine.playBossSlam();
+          this.callbacks.onEnemyAttackSlash?.(this, 'heavy', 0x87ebff);
+          this.callbacks.onEnemyMeleeHit(this, 27, 275, 235);
+        }
+      } else if (this.enemyType === 'flaming_sword') {
+        const t = Math.min(1, 1 - this.stateTimer / this.attackDurationMs());
+        this.z = 34 - 20 * Math.sin(Math.PI * t);
+        if (!this.attackFired) this.attackFired = this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 215, 115);
+      } else if (this.enemyType === 'fire_serpent') {
+        if (this.attackVariant === 'ranged') {
+          if (!this.attackFired && this.stateTimer <= 200) {
+            this.attackFired = true;
+            soundEngine.playMagic();
+            for (const vy of [-82, 0, 82]) {
+              this.callbacks.onEnemyFireOrb(this.x + this.facing * 26, this.groundY, this.facing, 12, vy, 'magma_orb', 65);
+            }
+          }
+        } else {
+          this.vx *= Math.pow(0.015, dtSec);
+          if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
+            this.attackFired = true;
+            this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 170, 85);
+          }
+        }
+      } else if (this.attackVariant === 'bite') {
         if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
           this.attackFired = true;
           this.vx = this.vy = 0;
           if (this.canHitHero(player) && player.tryCapture(this, 'ghoul')) {
             this.state = 'feeding';
-            this.x = Phaser.Math.Clamp(player.x - this.facing * 27, minX, maxX);
-            this.groundY = player.groundY;
-            this.syncVisuals();
-            this.syncHpBar();
-            return;
+            this.setMotionAction('idle', 0);
+            return this.holdGhoulBite(player);
           }
         }
       } else if (this.enemyType === 'weeping_statue') {
@@ -729,7 +818,7 @@ export class Enemy extends Fighter {
       } else if (this.attackVariant === 'spores') {
         if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
           this.attackFired = true;
-          this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 92, 0);
+          this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 92, 0, true);
         }
       } else if (this.enemyType === 'blood_bat') {
         if (this.attackVariant === 'sonic') {
@@ -739,7 +828,7 @@ export class Enemy extends Fighter {
           if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
             this.attackFired = true;
             soundEngine.playTrapTrigger();
-            this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.95), 165, 110);
+            this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 0.95), 165, 110, true);
           }
         } else {
           // Dive swoop trajectory: descend steeply during first half, pull back up on second half
@@ -825,14 +914,17 @@ export class Enemy extends Fighter {
             if (this.attackVariant === 'curse' && this.callbacks.onEnemyCastCurse) {
               this.callbacks.onEnemyCastCurse(player.x, player.groundY, Math.round(this.attackDamage * 1.15));
             } else {
-              // Throne acolytes fire a single, straight soul orb between curses.
-              if (this.role) {
-                this.callbacks.onEnemyFireOrb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, 0, 'soul_orb');
-              } else {
-                this.callbacks.onEnemyFireOrb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, -36);
-                this.callbacks.onEnemyFireOrb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, 36);
-              }
+              // Both casts leave the glowing hand on the caster's lane, even after a blink.
+              this.callbacks.onEnemyFireOrb(
+                this.x + this.facing * CULTIST_ORB.forward, this.groundY, this.facing,
+                this.attackDamage, 0, this.role ? 'cultist_soul' : 'cultist_orb', CULTIST_ORB.height
+              );
             }
+          } else if (this.enemyType === 'giant_skeleton') {
+            const slam = this.attackVariant === 'heavy_slam';
+            if (slam) soundEngine.playBossSlam();
+            this.callbacks.onEnemyAttackSlash?.(this, slam ? 'heavy' : 'blade', 0x87ebff);
+            this.callbacks.onEnemyMeleeHit(this, this.attackDamage + (slam ? 6 : 0), slam ? 260 : 210, slam ? 200 : 90);
           } else if (this.enemyType === 'crimson_knight' && this.attackVariant === 'heavy_slam') {
             soundEngine.playBossSlam();
             this.callbacks.onEnemyShockwave?.(this.x + this.facing * 30, this.groundY, this.facing, this.attackDamage);
@@ -879,10 +971,15 @@ export class Enemy extends Fighter {
                       : this.enemyType === 'crimson_knight'
                         ? 1280
                         : 1200;
-        this.playAnim('idle');
+        if (this.attackVariant === 'jump_slam') {
+          this.stateTimer = 680;
+          this.playAnim('attack3');
+        } else {
+          this.playAnim('idle');
+        }
       }
     } else if (this.state === 'recover') {
-      this.vx = 0;
+      if (this.attackVariant !== 'bite' || this.z <= 0) this.vx = 0;
       this.vy = 0;
       this.stateTimer -= dtMs;
       if (this.enemyType === 'blood_bat') {
@@ -911,10 +1008,44 @@ export class Enemy extends Fighter {
       const canShoot = ready && plan.ranged;
       this.facing = dx >= 0 ? 1 : -1;
 
-      if (this.enemyType === 'weeping_statue') {
+      if (this.enemyType === 'giant_skeleton' && canMelee && this.specialCooldown <= 0 &&
+          absX <= 320 && (absX > 110 || absY > 45 || this.roleStep >= 2)) {
+        this.attackVariant = 'jump_slam';
+        this.specialTargetX = Phaser.Math.Clamp(player.x, minX, maxX);
+        this.specialTargetY = player.groundY;
+        this.specialCooldown = 5600;
+        this.roleStep = 0;
+        this.state = 'windup';
+        this.stateTimer = GIANT_SLAM.windupMs;
+        this.playAnim('guard');
+        this.setMotionAction('windup', this.stateTimer);
+        soundEngine.playTrapTelegraph();
+      } else if (this.enemyType === 'flaming_sword') {
+        this.z += (34 + 6 * Math.sin(this.aiTime * 5) - this.z) * Math.min(1, dtSec * 8);
+        this.vx = absX > 195 ? this.facing * this.speed : absX < 115 ? -this.facing * 85 : 0;
+        this.vy = Phaser.Math.Clamp(dy * 3.5, -112, 112);
+        if (canMelee && absX <= this.preferredRangeX && absY <= 22) {
+          this.attackVariant = 'melee';
+          this.state = 'windup';
+          this.stateTimer = 500;
+          this.playAnim('guard');
+          this.setMotionAction('windup', this.stateTimer);
+        }
+      } else if (this.enemyType === 'fire_serpent') {
+        const near = absX <= 95;
+        this.vx = absX > 220 ? this.facing * this.speed : 0;
+        this.vy = Phaser.Math.Clamp(dy * 3 + Math.sin(this.aiTime * 6 + this.zigzagPhase) * 42, -105, 105);
+        if (absX <= this.preferredRangeX && absY <= 26 && (near ? canMelee : canShoot)) {
+          this.attackVariant = near ? 'melee' : 'ranged';
+          this.state = 'windup';
+          this.stateTimer = near ? 330 : 610;
+          this.playAnim(near ? 'guard' : 'magic');
+          this.setMotionAction('windup', this.stateTimer);
+        }
+      } else if (this.enemyType === 'weeping_statue') {
         this.playAnim('guard');
         this.vx = this.vy = 0;
-        if (canMelee && dx * player.facing > 0) this.awakenStatue(player);
+        if (canMelee) this.awakenStatue(player);
       } else if (this.enemyType === 'intellect_devourer') {
         this.vx = absX > 280 ? this.facing * this.speed : absX < 145 ? -this.facing * this.speed : 0;
         this.vy = Phaser.Math.Clamp(dy, -72, 72);
@@ -1038,7 +1169,7 @@ export class Enemy extends Fighter {
         }
       } else {
         // Tactical flanking chase: enemies split left/right around player instead of stacking!
-        if (canMelee && this.enemyType === 'ghoul' && this.biteCooldown <= 0 && absX <= 79 && absY <= 25) {
+        if (canMelee && this.enemyType === 'ghoul' && this.biteCooldown <= 0 && absX <= 110 && absY <= 25) {
           this.biteCooldown = 4800;
           this.attackVariant = 'bite';
           this.state = 'windup';
@@ -1086,6 +1217,13 @@ export class Enemy extends Fighter {
               this.state = 'guard';
               this.stateTimer = knight ? 540 : 420;
               this.playAnim('guard');
+            } else if (this.enemyType === 'giant_skeleton') {
+              const slam = this.roleStep++ % 2 === 1;
+              this.attackVariant = slam ? 'heavy_slam' : 'melee';
+              this.state = 'windup';
+              this.stateTimer = slam ? 640 : 460;
+              this.playAnim(slam ? 'magic' : 'guard');
+              this.setMotionAction('windup', this.stateTimer);
             } else {
               if (this.enemyType === 'spore_mite') {
                 this.attackVariant = 'spores';
@@ -1125,8 +1263,8 @@ export class Enemy extends Fighter {
       }
     }
 
-    // Preserve Blood Bat's controlled hover altitude against Fighter's downward gravity
-    if (this.enemyType === 'blood_bat') {
+    // Preserve scripted hover altitude against gravity.
+    if (this.enemyType === 'blood_bat' || this.enemyType === 'flaming_sword') {
       const savedZ = this.z;
       this.vz = 0;
       this.updateBasePhysics(dtSec, minX, maxX);
@@ -1143,6 +1281,11 @@ export class Enemy extends Fighter {
   public getSpellPose(): EnemySpellPose | undefined {
     if (!this.alive || this.stunTimer > 0 || this.knockdownTimer > 0 || this.hurtTimer > 0) return;
     const frame = spellFrame((this.aiTime * 1.55) % 1);
+    if (this.attackVariant === 'jump_slam' && (this.state === 'windup' || this.state === 'attack')) {
+      const remaining = this.stateTimer + (this.state === 'windup' ? GIANT_SLAM.airMs : 0);
+      return { kind: 'landing', x: this.specialTargetX, y: this.specialTargetY,
+        frame: spellFrame(1 - remaining / (GIANT_SLAM.windupMs + GIANT_SLAM.airMs)) };
+    }
     if (this.enemyType === 'mirror_knight') return { kind: 'shield', frame };
     if (this.state === 'special_move' && (this.specialKind === 'wraith_phase' || this.specialKind === 'cultist_blink')) {
       return {
@@ -1162,7 +1305,9 @@ export class Enemy extends Fighter {
       return { kind: this.attackVariant === 'curse' ? 'curse' : 'orb', frame: charge };
     }
     if (this.attackVariant === 'ranged') {
-      if (this.enemyType === 'hellhound') return { kind: 'fire', frame: charge };
+      if (this.enemyType === 'hellhound' || this.enemyType === 'fire_serpent') {
+        return { kind: 'fire', frame: charge, raised: this.enemyType === 'fire_serpent' };
+      }
       if (this.enemyType === 'magma_spider') return { kind: 'web', frame: charge };
     }
   }
@@ -1170,6 +1315,9 @@ export class Enemy extends Fighter {
   private attackDurationMs(): number {
     switch (this.enemyType) {
       case 'weeping_statue': return this.attackVariant === 'heavy_slam' ? 620 : 490;
+      case 'giant_skeleton': return this.attackVariant === 'jump_slam' ? GIANT_SLAM.airMs : 370;
+      case 'flaming_sword': return 400;
+      case 'fire_serpent': return this.attackVariant === 'ranged' ? 320 : 270;
       case 'cultist': return 300;
       case 'crimson_knight': return 360;
       case 'hellhound': return this.attackVariant === 'ranged' ? 280 : 330;
@@ -1181,7 +1329,10 @@ export class Enemy extends Fighter {
 
   // The AI counts down. Keep damage timing and the guard cue on the same clock.
   private contactThresholdMs(): number {
+    if (this.attackVariant === 'jump_slam') return 0;
+    if (this.attackVariant === 'bite') return this.attackDurationMs() - 150;
     if (this.enemyType === 'weeping_statue') return this.attackDurationMs() - 35;
+    if (this.enemyType === 'giant_skeleton') return 265;
     if (this.enemyType === 'magma_spider') return 240;
     if (this.enemyType === 'hellhound' || this.attackVariant === 'combo2') return 250;
     if (this.enemyType === 'blood_bat') return this.attackVariant === 'sonic' ? 187 : 273;
@@ -1189,8 +1340,16 @@ export class Enemy extends Fighter {
   }
 
   public getStrikeCueMs(): number | undefined {
+    // Reserve the gold guard cue for attacks any class can parry.
+    if (this.attackVariant === 'bite' || this.attackVariant === 'spores' || this.attackVariant === 'sonic') return;
     if (!this.alive || this.stunTimer > 0 || this.knockdownTimer > 0 || this.hurtTimer > 0 ||
         this.enemyType === 'cultist' || this.attackVariant === 'curse' || this.attackVariant === 'ranged') return;
+    if (this.enemyType === 'flaming_sword' && this.target && (this.state === 'windup' || this.state === 'attack')) {
+      const remaining = (this.target.x - this.x) * this.facing;
+      if (this.state === 'attack' && (this.attackFired || remaining < -SWORD_DASH.reach)) return;
+      const travel = Math.max(0, remaining - SWORD_DASH.reach) * 1000 / SWORD_DASH.speed;
+      return (this.state === 'windup' ? this.stateTimer : 0) + travel;
+    }
     if (this.state === 'windup') return this.stateTimer + this.attackDurationMs() - this.contactThresholdMs();
     if (this.state !== 'attack') return;
     if (this.attackFired) {
@@ -1220,7 +1379,7 @@ export class Enemy extends Fighter {
     const fillW = this.hpBarFill.width;
     const barX = Math.round(this.x);
     const barLeftX = Math.round(this.x - fillW / 2);
-    const yOff = this.isExternalSprite
+    const yOff = this.isExternalSprite || this.enemyType === 'giant_skeleton'
       ? this.displayHeightPx + 12
       : this.enemyType === 'crimson_knight'
         ? 90
@@ -1252,7 +1411,7 @@ export class Enemy extends Fighter {
     if (!this.alive || this.stunTimer <= 0) return;
 
     const cx = Math.round(this.x);
-    const yOff = this.isExternalSprite
+    const yOff = this.isExternalSprite || this.enemyType === 'giant_skeleton'
       ? this.displayHeightPx + 26
       : this.enemyType === 'crimson_knight'
         ? 76
@@ -1279,7 +1438,7 @@ export class Enemy extends Fighter {
   }
 
   public override destroy(): void {
-    if (this.state === 'feeding') this.target?.releaseCapture(this);
+    this.detachGhoul();
     this.hpBarBg.destroy();
     this.hpBarTrail.destroy();
     this.hpBarFill.destroy();

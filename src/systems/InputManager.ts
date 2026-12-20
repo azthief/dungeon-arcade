@@ -124,7 +124,6 @@ export class InputManager {
   private lastAttackJustTime = -9999;
   private lastJumpJustTime = -9999;
   private presses = new Set<string>();
-  private pendingThrow = false;
   private pendingEclipse: EclipseAction | null = null;
 
   constructor(scene: Phaser.Scene) {
@@ -179,14 +178,9 @@ export class InputManager {
         this.keys[name] = kb.addKey(code, true, false);
       }
       // Phaser clears JustDown on key-up, which can precede the next frame.
-      // Latch the chord on its first down event, before either key is released.
+      // Keep short taps until the next sample.
       for (const name of ['J', 'Z', 'L', 'C', 'K', 'X', 'SPACE', 'U', 'V', 'I', 'F', 'SHIFT']) {
-        this.keys[name].on('down', () => {
-          this.presses.add(name);
-          if ((name === 'J' || name === 'Z') && (this.isDown('L') || this.isDown('C'))) {
-            this.pendingThrow = true;
-          }
-        });
+        this.keys[name].on('down', () => this.presses.add(name));
       }
       this.keys.R.on('down', (key: Phaser.Input.Keyboard.Key) => {
         if (key.ctrlKey || key.metaKey || key.altKey) return;
@@ -494,9 +488,9 @@ export class InputManager {
     const eclipseAction = this.pendingEclipse ?? (pad.btnJustDown[11] ? (guardHeld ? 'release' : 'step') : null);
     this.pendingEclipse = null;
     const guardPressed = this.justDown('L') || this.justDown('C') || !!pad.btnJustDown[1];
-    const throwPressed = attackPressed && (guardHeld || guardPressed || this.pendingThrow);
-    this.pendingThrow = false;
-    const specialPressed = this.justDown('U') || this.justDown('V') || !!pad.btnJustDown[3];
+    // Only the gamepad uses the B + X chord. Keyboard throws have their own key.
+    const throwPressed = this.justDown('V') || (attackPressed && !!pad.btnDown[1] && !!pad.btnJustDown[2]);
+    const specialPressed = this.justDown('U') || !!pad.btnJustDown[3];
     const ringTogglePressed = this.justDown('TAB') || !!pad.btnJustDown[5];
     const ringPrevPressed = this.justDown('Q') || !!pad.btnJustDown[4];
     const ringNextPressed = this.justDown('E');

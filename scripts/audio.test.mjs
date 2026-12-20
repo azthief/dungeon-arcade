@@ -70,6 +70,38 @@ test('strike bursts allow stronger accents and do not flood the mix', () => {
   assert.equal(combat.accept('combo'), true);
 });
 
+test('Death’s Door shares a pickup and saves the rising fanfare for awakening', t => {
+  const ctx = { currentTime: 3, state: 'running' };
+  const music = new ArcadeMusic(ctx, {});
+  const effects = {};
+  const notes = [], drums = [];
+  t.mock.method(music, 'note', (note, at, step, bus) => {
+    assert.equal(bus, effects);
+    notes.push({ pitch: note.pitch, voice: note.voice, at, end: at + note.length * step });
+  });
+  t.mock.method(music, 'drum', (drum, _gain, _speed, _at, bus) => {
+    assert.equal(bus, effects);
+    drums.push(drum);
+  });
+  music.playFate(false, effects);
+  const fallen = notes.splice(0);
+  assert.ok(fallen.length > 3 && fallen.every(note => note.end < ctx.currentTime + 1.3));
+  assert.ok(!fallen.some(note => note.voice === 'brass'));
+  music.playFate(true, effects);
+  assert.deepEqual(notes.slice(0, 3), fallen.slice(0, 3));
+  const brass = notes.filter(note => note.voice === 'brass');
+  assert.ok(brass.at(-1).pitch > brass[0].pitch);
+  assert.ok(notes.every(note => note.at >= ctx.currentTime && note.end < ctx.currentTime + 2.5));
+  assert.ok(drums.includes('crash'));
+  notes.length = drums.length = 0;
+  music.muted = true;
+  music.playFate(true, effects);
+  music.muted = false;
+  ctx.state = 'suspended';
+  music.playFate(false, effects);
+  assert.equal(notes.length + drums.length, 0);
+});
+
 test('the audio clock survives suspension, background stalls, mute, stop and victory', (t) => {
   const timers = new Set(),
     starts = [];

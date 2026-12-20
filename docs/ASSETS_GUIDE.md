@@ -29,7 +29,8 @@ public/assets/
 │   ├── bg_stage3.png             # Stage 3: 피의 용광로
 │   ├── bg_stage4.png             # Stage 4: 심연의 알현실
 │   └── bg_ending_dawn.png        # True Ending: 해방된 성채의 여명
-├── icons/                        # 무기 4종 + 도구 4종 투명 PNG 아이콘 (기본 활성화)
+├── icons/                        # 영웅별 무기, 공용 예비 무기와 도구 아이콘
+│   ├── armory.webp               # 영웅 5명 × 무기 4등급
 │   ├── iron_default.png          # 강철 기본 무장
 │   ├── crimson_flame.png         # 성화의 불꽃 무기
 │   ├── silver_storm.png          # 은빛 뇌전 룬 무기
@@ -129,6 +130,10 @@ public/assets/
 
 ### 4-3. 무기 & 도구 아이콘 (`icons`)
 
+전투 HUD, 링 메뉴, 필드 보상과 상점은 `icons/armory.webp`에서 영웅별 무기를 읽습니다. 1280×1024 투명 WebP에 256×256 크기로 배치합니다. 왼쪽부터 대검, 도끼, 세검, 철퇴, 지팡이 순이며 위부터 기본, 성화, 뇌전, 일식 순입니다.
+
+아래 규격은 도구와 전투용 예비 아이콘에 적용됩니다.
+
 | 항목 | 권장 규격 |
 | --- | --- |
 | 해상도 / 비율 | **128×128** (1:1 정사각형, 중앙 정렬 + 여백 8~10% 권장) |
@@ -142,7 +147,7 @@ public/assets/
 적용 위치:
 - `QuickslotBarUI` (화면 상단 중앙 1~5 숫자 퀵슬롯 바)
 - `RingMenuUI` (Tab / Q / E 링 메뉴)
-- `StageTransitionScene` (행상인 상점 무기·보급품 카드)
+- `FieldPickup` (필드에 떨어진 무기와 보급품)
 - `BaseStageScene` HUD (좌상단 영웅 패널 장착 무기 아이콘)
 
 ---

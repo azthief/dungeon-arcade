@@ -6,6 +6,7 @@ export type StageDestination = 'stage2_branch' | 'stage3' | 'stage4_branch' | 's
 
 export type RegularEnemyType =
   | 'skeleton'
+  | 'giant_skeleton'
   | 'cultist'
   | 'wraith'
   | 'ghoul'
@@ -13,6 +14,8 @@ export type RegularEnemyType =
   | 'mirror_knight'
   | 'shadow_thief'
   | 'hellhound'
+  | 'fire_serpent'
+  | 'flaming_sword'
   | 'blood_bat'
   | 'weeping_statue'
   | 'spore_mite'
@@ -60,7 +63,7 @@ export type StageMechanicType =
   | 'blood_eclipse_pulse';
 
 export type WaveGimmickEvent =
-  | 'rolling_boulders'
+  | 'rolling_bones'
   | 'destroy_altars'
   | 'foundry_conveyor'
   | 'storm_gauntlet';

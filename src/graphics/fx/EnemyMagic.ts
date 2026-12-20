@@ -1,10 +1,12 @@
 import type Phaser from 'phaser';
+import { CULTIST_ORB, GIANT_SLAM } from '../../systems/EnemyTactics';
 import { Ink } from '../boss/Ink';
 import { flare, wheel } from '../boss/Spells';
 
 export type EnemySpellPose = { frame: number } & (
-  | { kind: 'blink' | 'phase'; x: number; y: number }
-  | { kind: 'shield' | 'orb' | 'curse' | 'fire' | 'web' | 'screech' | 'spores' | 'bite' }
+  | { kind: 'blink' | 'phase' | 'landing'; x: number; y: number }
+  | { kind: 'fire'; raised: boolean }
+  | { kind: 'shield' | 'orb' | 'curse' | 'web' | 'screech' | 'spores' | 'bite' }
 );
 type Kind = EnemySpellPose['kind'];
 type Actor = { x: number; groundY: number; z: number; facing: number };
@@ -19,6 +21,16 @@ export function spellFrame(progress: number) {
 
 function paint(d: Ink, kind: Kind, u: number) {
   const a = u * tau;
+  if (kind === 'landing') {
+    const r = 44;
+    d.oval(0, 0, r, r, '#fa472950', '#411527', 3);
+    d.oval(0, 0, r, r, null, '#ffae57', 1.6);
+    d.oval(0, 0, r * u, r * u, '#ff762a4d', '#ffe399', 1.6);
+    for (let i = 0; i < 8; i++) {
+      d.at(0, 0, i * tau / 8, () => d.path('M-3 -43L0 -35L3 -43Z', '#ffe2a1', '#bf4029', 0.9));
+    }
+    return;
+  }
   if (kind === 'spores') {
     d.glow(0, 0, 45, '#a0ef45', 0.45);
     d.oval(0, 0, 45, 45, '#80ff4622', '#dbff8c', 1.2);
@@ -142,6 +154,7 @@ export class EnemyMagic {
     fx.setTexture(key, String(frame)).setVisible(true).setAlpha(1).setScale(1);
     if ('x' in pose) {
       fx.setPosition(pose.x, pose.y).setDepth(308);
+      if (kind === 'landing') fx.setScale(GIANT_SLAM.rx / 44, GIANT_SLAM.ry / 44);
       return;
     }
     const { x, groundY, z, facing } = actor;
@@ -155,8 +168,9 @@ export class EnemyMagic {
       return;
     }
     const caster = kind === 'curse' || kind === 'orb';
-    const dx = kind === 'shield' ? 24 : caster ? 29 : 35;
-    const dy = kind === 'shield' ? 38 : caster ? 51 : 34;
+    const raised = kind === 'fire' && pose.raised;
+    const dx = raised ? 26 : kind === 'shield' ? 24 : caster ? CULTIST_ORB.forward : 35;
+    const dy = raised ? 65 : kind === 'shield' ? 38 : caster ? CULTIST_ORB.height : 34;
     fx.setPosition(x + facing * dx, groundY - z - dy).setDepth(groundY + 11);
     if (kind !== 'shield') fx.setScale(0.63 + u * 0.43).setAlpha(0.65 + u * 0.35);
   }

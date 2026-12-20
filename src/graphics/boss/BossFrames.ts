@@ -93,6 +93,8 @@ export function bossFrame(p: BossPose): number {
       if (state === 'breath_windup' || state === 'swoop_rise') return 3;
       if (state === 'breath_fire') return 4;
       if (state === 'swoop_rush') return 5;
+      if (state === 'wing_windup') return 0;
+      if (state === 'wing_flap') return (p.mark?.progress ?? 0) < 0.18 ? 1 : 2;
       if (state.startsWith('tail_')) return 6;
       if (state === 'phase2_roar' || state === 'storm_call') return 7;
       return [0, 1, 2, 1][Math.floor(t * (state === 'wing_buffet' ? 12 : 7)) % 4];

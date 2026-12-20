@@ -6,7 +6,10 @@ interface Position {
   groundY: number;
 }
 
-export type AttackVariant = 'melee' | 'ranged' | 'heavy_slam' | 'curse' | 'sonic' | 'combo2' | 'bite' | 'spores';
+export type AttackVariant = 'melee' | 'ranged' | 'heavy_slam' | 'curse' | 'sonic' | 'combo2' | 'bite' | 'spores' | 'jump_slam';
+export const GIANT_SLAM = { windupMs: 400, airMs: 820, peak: 148, rx: 92, ry: 46 } as const;
+export const SWORD_DASH = { speed: 780, reach: 56 } as const;
+export const CULTIST_ORB = { forward: 29, height: 51 } as const;
 export type Pressure = 'melee' | 'ranged';
 
 export interface SquadMember extends Position {
@@ -22,7 +25,7 @@ export interface SquadMember extends Position {
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const isFrontLine = (type: RegularEnemyType) =>
-  type === 'skeleton' || type === 'crimson_knight' || type === 'mirror_knight' || type === 'ghoul' || type === 'wraith';
+  type === 'skeleton' || type === 'giant_skeleton' || type === 'crimson_knight' || type === 'mirror_knight' || type === 'ghoul' || type === 'wraith';
 
 // An enemy already attacking holds the lane. Give the next place to a ready
 // fighter before a closer ally who has just spent its attack.
@@ -112,13 +115,21 @@ export function inStrikeRange(
   if (type === 'cultist' || variant === 'ranged' || variant === 'curse') return false;
   const dx = Math.abs(hero.x - attacker.x);
   const dy = Math.abs(hero.groundY - attacker.groundY);
+  if (variant === 'jump_slam') return Math.hypot(dx / GIANT_SLAM.rx, dy / GIANT_SLAM.ry) <= 1 && hero.z < 48;
   if (variant === 'spores') return Math.hypot(dx, dy * 2) <= 96 && hero.z < 60;
   if (variant === 'sonic') return dx <= 84 && dy <= 40;
   if ((hero.x - startX) * attacker.facing < -8) return false;
+  if (type === 'giant_skeleton') {
+    return variant === 'heavy_slam'
+      ? dx <= 128 && dy <= 31 && hero.z < 54
+      : dx <= 110 && dy <= 44 && hero.z < 42;
+  }
   if (variant === 'bite') return dx <= 55 && dy <= 26 && hero.z < 40;
   if (type === 'weeping_statue') return dx <= 52 && dy <= 31 && hero.z < 54;
   if (type === 'blood_bat') return dx <= 68 && dy <= 34 && hero.z < 58;
   if (type === 'hellhound') return dx <= 74 && dy <= 34 && hero.z < 50;
+  if (type === 'fire_serpent') return dx <= 83 && dy <= 32 && hero.z < 46;
+  if (type === 'flaming_sword') return dx <= SWORD_DASH.reach && dy <= 26 && hero.z < 57;
   if (type === 'magma_spider') return dx <= (followUp ? 82 : 78) && dy <= 32 && hero.z < 44;
   if (hero.z >= 48) return false;
   if (variant === 'combo2') return dx <= range + (followUp ? 30 : 24) && dy <= (followUp ? 34 : 32);

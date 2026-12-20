@@ -1,6 +1,7 @@
 import type { ClassId, StageId } from '../types/game';
 
-export type CharmId = Exclude<StageId, 'stage4b' | 'stage5'>;
+export const DAWN_SHARD = 'dawn_shard' as const;
+export type CharmId = Exclude<StageId, 'stage4b' | 'stage5'> | typeof DAWN_SHARD;
 export interface Charm {
   nameKo: string;
   descKo: string;
@@ -10,7 +11,7 @@ export interface Charm {
   symbol: string;
 }
 
-// One keepsake per merchant. Owned charms work together for the rest of this run.
+// Shops stock the charm keyed by their stage. The Dawn Shard is a secret reward.
 export const CHARMS: Record<CharmId, Charm> = {
   stage1: {
     nameKo: '여우꼬리 매듭',
@@ -52,6 +53,14 @@ export const CHARMS: Record<CharmId, Charm> = {
     gem: '#64bdff',
     symbol: 'M0 -12L3 -3L11 0L3 3L0 12L-3 3L-11 0L-3 -3Z',
   },
+  dawn_shard: {
+    nameKo: '여명의 별조각',
+    descKo: '공격력이 10% 증가합니다.',
+    price: 0,
+    iconKey: 'charm_dawn_shard',
+    gem: '#ffda63',
+    symbol: 'M0 -13L3 -5L8 -8L5 -3L13 -1L4 2L7 7L2.7 5L0 14L-2.7 5L-7 7L-4 2L-13 -1L-5 -3L-8 -8L-3 -5Z M0 -6L-2.5 -1L0 6L2.5 -1Z',
+  },
 };
 
 export function charmDescription(id: CharmId, hero: ClassId): string {
@@ -61,6 +70,7 @@ export function charmDescription(id: CharmId, hero: ClassId): string {
 
 export function charmBonuses(ids: readonly CharmId[]) {
   return {
+    attackMultiplier: ids.includes(DAWN_SHARD) ? 1.1 : 1,
     finishBonusMs: ids.includes('stage1') ? 100 : 0,
     potionRatio: ids.includes('stage2a') ? 0.65 : 0.45,
     spellSupplySeconds: ids.includes('stage2a') ? 2 : 0,

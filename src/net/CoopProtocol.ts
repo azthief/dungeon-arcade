@@ -234,8 +234,8 @@ export interface NetHazardState {
 }
 
 export interface NetRockfall {
-  warning?: { y: number; progress: number };
-  stones: Array<{ x: number; y: number }>;
+  warning?: { y: number; dir: 1 | -1; progress: number };
+  stones: Array<{ x: number; y: number; dir: 1 | -1 }>;
 }
 
 export interface NetGimmickState {

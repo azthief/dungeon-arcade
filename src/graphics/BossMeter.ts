@@ -10,6 +10,8 @@ export interface BossCaption {
 }
 
 export function bossCaption(boss: BossBase, name: string): BossCaption {
+  if (boss.countering) return { name, phaseLabel: '반격 임박!', color: 0xffad42 };
+  if (boss.guarding) return { name, phaseLabel: '정면 가드', color: 0x8dd8ff };
   if (boss instanceof SecretMidBoss && boss.archetype === 'gargoyle') {
     const state = boss.getCurrentPatternName();
     const phaseLabel = state === 'stone_guard' ? '석화 · 타격당 1' : state === 'stone_break' ? '균열!' :

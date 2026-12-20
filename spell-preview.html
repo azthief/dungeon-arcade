@@ -281,7 +281,7 @@
         ['저주 낙뢰', '적월 광신도', 'Stage2BScene', '발밑의 표식이 사라지는 순간 저주가 내리칩니다.'],
         ['용암 거미줄', '용암 거미', 'Stage3Scene', '두 갈래로 갈라지는 용암 거미줄을 발사합니다.'],
         ['진홍 낙뢰', '말라코르', 'Stage1Scene', '기사의 검이 번쩍이면 전장 곳곳에 붉은 번개가 떨어집니다.'],
-        ['마안 광선', '오시안', 'Stage2AScene', '거대한 눈에서 뿜어져 나온 광선이 전장을 가로지릅니다.'],
+        ['마안 광선', '오시안', 'Stage4BScene', '거대한 눈에서 뿜어져 나온 광선이 전장을 가로지릅니다.'],
         ['생명 흡수', '카밀라', 'Stage2BScene', '핏빛 마법진으로 적의 생명력을 흡수합니다.'],
         ['뇌전 숨결', '베스페르', 'Stage4Scene', '공중에서 번개를 머금은 숨결을 내뿜습니다.'],
         ['일식 광선', '아슈바엘', 'Stage5Scene', '대악마가 전방을 향해 일직선으로 마력을 방출합니다.'],
@@ -482,17 +482,15 @@
         const dx = Math.abs(player.x - boss.x);
         const dy = Math.abs(player.groundY - boss.groundY);
         if (n === 2) {
-          boss.patternIndex = 1;
-          boss.chooseNextPattern(dx, dy);
-        } else if (n === 3 || n === 5) {
-          boss.patternIndex = 0;
-          boss.chooseNextPattern(player, arenaMinX, arenaMaxX, 0);
+          boss.chooseNextPattern(dx, dy, 'lightning');
+        } else if (n === 3) {
+          boss.chooseNextPattern(player, arenaMinX, arenaMaxX, 0, 'beam');
         } else if (n === 4) {
-          boss.patternIndex = 3;
-          boss.chooseNextPattern(player);
+          boss.chooseNextPattern(player, 'siphon');
+        } else if (n === 5) {
+          boss.chooseNextPattern(player, arenaMinX, arenaMaxX, 'breath');
         } else {
-          boss.patternIndex = n === 6 ? 2 : 3;
-          boss.chooseNextPattern(dx, dy, 0, player, arenaMinX, arenaMaxX);
+          boss.chooseNextPattern(dx, dy, 0, player, n === 6 ? 'beam' : 'meteor');
         }
       }
 
@@ -555,10 +553,12 @@
           await new Promise((resolve, reject) => {
             const timer = setTimeout(() => reject(Error('Stage timed out: ' + key)), 20000);
             scene.events.once('create', () => {
-              clearTimeout(timer);
               scene.helpOpen = true;
               scene.inputMgr.sample = () => scene.partyMembers[0].remoteInput;
-              resolve();
+              // The gallery enters the boss arena before normal wave streaming finishes.
+              const ready = () => { clearTimeout(timer); resolve(); };
+              if (scene.load.isLoading()) scene.load.once('complete', ready);
+              else ready();
             });
             const classId = enemy ? 'paladin' : heroes[actor][0];
             game.scene.getScenes(true)[0].scene.start(key, { classId });

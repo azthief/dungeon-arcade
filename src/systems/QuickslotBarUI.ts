@@ -147,7 +147,7 @@ export class QuickslotBarUI {
       .setOrigin(0, 0);
 
     const resolvedWIcon = getIconRenderScale(scene, WEAPON_MAP.iron_default.iconKey, 23, 0.7);
-    const wIcon = scene.add.image(wx + 1, cy - 3, resolvedWIcon.key).setScale(resolvedWIcon.scale);
+    const wIcon = scene.add.image(wx + 1, cy - 3, resolvedWIcon.key, resolvedWIcon.frame).setScale(resolvedWIcon.scale);
     const wLabel = scene.add
       .text(wx - slotW / 2 + 4, cy + slotH / 2 - 2, '무기', {
         fontFamily: UI_FONT, resolution: 2, fontSize: '10px',

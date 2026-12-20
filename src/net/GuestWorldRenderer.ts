@@ -609,7 +609,8 @@ export class GuestWorldRenderer {
       }
       e.magic.sync(e, e.spell);
       if (e.spin !== undefined) spinBody(e.sprite, e.spin);
-      e.sprite.setDepth(e.groundY + (e.spin !== undefined ? 20 : 10));
+      const clinging = e.animSuffix === 'cling' || e.animSuffix === 'gnaw';
+      e.sprite.setDepth(e.groundY + (e.spin !== undefined ? 20 : clinging ? 14 : 10));
 
       if (!e.knockdown && !e.isFloating && e.z <= 2 && e.motionAction === 'walk' && speedPx > 38) {
         e.dustTimer -= dtMs;
@@ -914,7 +915,7 @@ export class GuestWorldRenderer {
         const trailTint =
           es.type === 'ghoul'
             ? 0x38d9a9
-            : es.type === 'hellhound'
+            : es.type === 'hellhound' || es.type === 'fire_serpent' || es.type === 'flaming_sword'
               ? 0xff5a26
               : es.type === 'blood_bat'
                 ? 0xe82868
@@ -936,7 +937,7 @@ export class GuestWorldRenderer {
           isSingleFrame: resolvedEnemy.isSingleFrame,
           defaultFacing: resolvedEnemy.defaultFacing,
           displayHeight: resolvedEnemy.displayHeight,
-          isFloating: es.type === 'wraith' || es.type === 'blood_bat',
+          isFloating: es.type === 'wraith' || es.type === 'blood_bat' || es.type === 'flaming_sword',
           isQuadruped: es.type === 'hellhound' || es.type === 'magma_spider',
           animSuffix: 'idle',
           motionAction: 'idle',
@@ -977,6 +978,7 @@ export class GuestWorldRenderer {
       puppet.burning = es.burning;
       puppet.knockdown = es.knockdown;
       puppet.animSuffix = es.animState ?? this.extractAnimSuffix(es.animKey);
+      if (es.type === 'ghoul') puppet.shadow.setVisible(puppet.animSuffix !== 'cling' && puppet.animSuffix !== 'gnaw');
       const nextEnemyMotion = this.resolveMotionAction(puppet.animSuffix, es.motion);
       if (
         nextEnemyMotion !== puppet.motionAction ||

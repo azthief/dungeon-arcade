@@ -3,6 +3,9 @@ import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
+import { chooseBossMove } from '../systems/BossTactics';
+
+type CarmillaMove = 'dash' | 'wave' | 'dive' | 'siphon';
 
 type CarmillaState =
   | 'intro'
@@ -37,7 +40,7 @@ export class BossCarmilla extends BossBase {
   private state: CarmillaState = 'intro';
   private stateTimer = 1100;
   private attackCooldown = 780;
-  private patternIndex = 0;
+  private lastMove?: CarmillaMove;
   private hitTriggered = false;
   private dashDir: 1 | -1 = -1;
   private dashRemainingChains = 0;
@@ -79,6 +82,7 @@ export class BossCarmilla extends BossBase {
 
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number): boolean {
     if (this.isInvulnerable()) return false;
+    this.guardMs = 0;
     const prevHp = this.hp;
     this.hp = Math.max(0, this.hp - amount);
     this.recordDamageTrailHit(prevHp);
@@ -127,6 +131,10 @@ export class BossCarmilla extends BossBase {
     const dtMs = dtSec * 1000;
     this.auraTime += dtSec;
     if (this.spiderFlashMs > 0) this.spiderFlashMs = Math.max(0, this.spiderFlashMs - dtMs);
+    if (this.updateGuard(dtMs, player, this.state === 'stalk' && this.phase === 1)) {
+      this.updateBasePhysics(dtSec, minX, maxX);
+      return;
+    }
 
     if (this.attackCooldown > 0) {
       this.attackCooldown -= dtMs;
@@ -417,19 +425,21 @@ export class BossCarmilla extends BossBase {
 
   public override getArtPose(): BossPose {
     return {
-      kind: 'arachne', t: this.auraTime, state: this.state, phase: this.phase,
+      kind: 'arachne', t: this.auraTime, state: this.guardMs ? 'guard' : this.state, phase: this.phase,
       flash: this.spiderFlashMs > 0, moving: Math.abs(this.vx) + Math.abs(this.vy) > 5,
     };
   }
 
-  private chooseNextPattern(player: Player): void {
-    const seq: Array<'dash' | 'wave' | 'dive' | 'siphon'> =
-      this.phase === 2
-        ? ['dash', 'siphon', 'dive', 'wave', 'dash', 'siphon']
-        : ['dash', 'wave', 'dive', 'siphon', 'wave'];
-
-    const chosen = seq[this.patternIndex % seq.length];
-    this.patternIndex++;
+  private chooseNextPattern(player: Player, preview?: CarmillaMove): void {
+    const aligned = Math.abs(this.groundY - player.groundY) <= 34;
+    const close = Math.abs(this.x - player.x) < 145;
+    const chosen = preview ?? chooseBossMove({
+      dash: aligned && close ? 6 : this.phase === 2 ? 3 : 1,
+      wave: aligned && !close ? 5 : 1,
+      dive: !aligned ? 5 : close ? 2 : 3,
+      siphon: this.hp < this.maxHp * 0.7 ? 4 : 1,
+    }, this.lastMove);
+    this.lastMove = chosen;
 
     if (chosen === 'dash') {
       this.dashDir = player.x >= this.x ? 1 : -1;

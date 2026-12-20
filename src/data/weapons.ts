@@ -1,16 +1,10 @@
-import { ClassId, WeaponId } from '../types/game';
+import type { ClassId, WeaponId } from '../types/game';
 
-export interface WeaponDefinition {
+// Loot, saves and party messages carry the tier. Its wielder determines the
+// actual equipment, so everyone can use the same chest or merchant stock.
+interface WeaponTier {
   id: WeaponId;
-  nameKo: string;
-  nameEn: string;
-  classNamesKo: Record<ClassId, string>;
-  shortDescKo: string;
-  shopDescKo: string;
-  atkBonus: number;
-  speedMult: number; // < 1.0 means faster swings
-  rangeBonus: number;
-  undeadBonusAdd: number;
+  row: number;
   burnDamage: number;
   lightningEffect: boolean;
   critChance: number;
@@ -24,133 +18,116 @@ export interface WeaponDefinition {
   price: number;
 }
 
-export const WEAPON_LIST: WeaponDefinition[] = [
-  {
-    id: 'iron_default',
-    nameKo: '강철 기본 무장',
-    nameEn: 'Tempered Steel',
-    classNamesKo: {
-      paladin: '강철 성흔 대검',
-      mercenary: '강철 처형인 도끼',
-      witchhunter: '강철 은세검',
-      cleric: '강철 성철퇴',
-      mage: '천구의 지팡이',
-    },
-    shortDescKo: 'ATK +0 · 균형 잡힌 기본 무장',
-    shopDescKo: '기본 지급되는 강철 무장',
-    atkBonus: 0,
-    speedMult: 1.0,
-    rangeBonus: 0,
-    undeadBonusAdd: 0,
-    burnDamage: 0,
-    lightningEffect: false,
-    critChance: 0,
-    critMult: 1.0,
-    slashColor: 0xfff0b3,
-    slashGlow: 0xdce6f2,
-    rarityHex: '#d8e4f0',
-    rarityColor: 0xaab8c8,
-    rarityLabel: 'COMMON',
+export const WEAPON_MAP: Record<WeaponId, WeaponTier> = {
+  iron_default: {
+    id: 'iron_default', row: 0, price: 0,
+    burnDamage: 0, lightningEffect: false, critChance: 0, critMult: 1,
+    slashColor: 0xfff0b3, slashGlow: 0xdce6f2,
+    rarityHex: '#d8e4f0', rarityColor: 0xaab8c8, rarityLabel: 'COMMON',
     iconKey: 'icon_weapon_iron',
-    price: 0,
   },
-  {
-    id: 'crimson_flame',
-    nameKo: '성화의 불꽃 무기',
-    nameEn: 'Sacred Flame Armament',
-    classNamesKo: {
-      paladin: '성화의 불꽃 대검',
-      mercenary: '성화의 화염 도끼',
-      witchhunter: '성화의 화염 세검',
-      cleric: '성화의 불꽃 철퇴',
-      mage: '성화의 불꽃 지팡이',
-    },
-    shortDescKo: 'ATK +6 · 화염 검기 & 화상 추가 피해',
-    shopDescKo: '공격 +6 · 불꽃이 튀며 적에게 화상 피해',
-    atkBonus: 6,
-    speedMult: 0.98,
-    rangeBonus: 4,
-    undeadBonusAdd: 0.05,
-    burnDamage: 5,
-    lightningEffect: false,
-    critChance: 0,
-    critMult: 1.0,
-    slashColor: 0xff7b2e,
-    slashGlow: 0xffd266,
-    rarityHex: '#ff9b54',
-    rarityColor: 0xff7b2e,
-    rarityLabel: 'RARE',
+  crimson_flame: {
+    id: 'crimson_flame', row: 1, price: 220,
+    burnDamage: 5, lightningEffect: false, critChance: 0, critMult: 1,
+    slashColor: 0xff7b2e, slashGlow: 0xffd266,
+    rarityHex: '#ff9b54', rarityColor: 0xff7b2e, rarityLabel: 'RARE',
     iconKey: 'icon_weapon_flame',
-    price: 220,
   },
-  {
-    id: 'silver_storm',
-    nameKo: '은빛 뇌전 룬 무기',
-    nameEn: 'Silver Storm Rune',
-    classNamesKo: {
-      paladin: '은빛 뇌전 룬 대검',
-      mercenary: '은빛 뇌전 룬 도끼',
-      witchhunter: '은빛 뇌전 룬 세검',
-      cleric: '은빛 뇌전 룬 철퇴',
-      mage: '은빛 뇌전 룬 지팡이',
-    },
-    shortDescKo: 'ATK +9 · 공속/리치↑ · 뇌전 · 언데드 +25%',
-    shopDescKo: '공격 +9 · 공격 속도와 사거리 증가 · 언데드 +25%',
-    atkBonus: 9,
-    speedMult: 0.9,
-    rangeBonus: 12,
-    undeadBonusAdd: 0.25,
-    burnDamage: 0,
-    lightningEffect: true,
-    critChance: 0,
-    critMult: 1.0,
-    slashColor: 0x7ef2ff,
-    slashGlow: 0xe6fbff,
-    rarityHex: '#7ef2ff',
-    rarityColor: 0x4de6ff,
-    rarityLabel: 'EPIC',
+  silver_storm: {
+    id: 'silver_storm', row: 2, price: 320,
+    burnDamage: 0, lightningEffect: true, critChance: 0, critMult: 1,
+    slashColor: 0x7ef2ff, slashGlow: 0xe6fbff,
+    rarityHex: '#7ef2ff', rarityColor: 0x4de6ff, rarityLabel: 'EPIC',
     iconKey: 'icon_weapon_storm',
-    price: 320,
   },
-  {
-    id: 'eclipse_relic',
-    nameKo: '붉은 일식의 성유물',
-    nameEn: 'Blood Eclipse Relic',
-    classNamesKo: {
-      paladin: '붉은 일식의 성유물 대검',
-      mercenary: '붉은 일식의 성유물 도끼',
-      witchhunter: '붉은 일식의 성유물 세검',
-      cleric: '붉은 일식의 성유물 철퇴',
-      mage: '붉은 일식의 성유물 지팡이',
-    },
-    shortDescKo: 'ATK +13 · 진홍/보라 검기 · 치명타 25%',
-    shopDescKo: '공격 +13 · 진홍빛 검기 · 치명타 확률 25%',
-    atkBonus: 13,
-    speedMult: 0.94,
-    rangeBonus: 10,
-    undeadBonusAdd: 0.1,
-    burnDamage: 0,
-    lightningEffect: false,
-    critChance: 0.25,
-    critMult: 1.55,
-    slashColor: 0xff2e68,
-    slashGlow: 0xb85cff,
-    rarityHex: '#ff70aa',
-    rarityColor: 0xe83878,
-    rarityLabel: 'RELIC',
+  eclipse_relic: {
+    id: 'eclipse_relic', row: 3, price: 460,
+    burnDamage: 0, lightningEffect: false, critChance: 0.25, critMult: 1.55,
+    slashColor: 0xff2e68, slashGlow: 0xb85cff,
+    rarityHex: '#ff70aa', rarityColor: 0xe83878, rarityLabel: 'RELIC',
     iconKey: 'icon_weapon_eclipse',
-    price: 460,
   },
-];
-
-export const WEAPON_MAP: Record<WeaponId, WeaponDefinition> = {
-  iron_default: WEAPON_LIST[0],
-  crimson_flame: WEAPON_LIST[1],
-  silver_storm: WEAPON_LIST[2],
-  eclipse_relic: WEAPON_LIST[3],
 };
 
-export function getWeaponDisplayName(weaponId: WeaponId, classId: ClassId): string {
-  const def = WEAPON_MAP[weaponId] ?? WEAPON_MAP.iron_default;
-  return def.classNamesKo[classId] ?? def.nameKo;
+export const ARMORY_URL = 'assets/icons/armory.webp';
+const column: Record<ClassId, number> = { paladin: 0, mercenary: 1, witchhunter: 2, cleric: 3, mage: 4 };
+export const ARMORY_COLUMNS = Object.keys(column).length;
+
+export function weaponFrame(id: WeaponId, hero: ClassId): number {
+  return WEAPON_MAP[id].row * ARMORY_COLUMNS + column[hero];
+}
+
+interface WeaponStats {
+  atkBonus: number;
+  speedMult: number; // Attack duration multiplier, smaller is faster.
+  rangeBonus: number;
+  undeadBonusAdd: number;
+  spellCooldownMult: number;
+}
+
+export interface WeaponDefinition extends WeaponTier, WeaponStats {
+  nameKo: string;
+  nameEn: string;
+  shortDescKo: string;
+}
+
+function weapon(
+  id: WeaponId, nameKo: string, nameEn: string, atkBonus = 0,
+  { speedMult = 1, rangeBonus = 0, undeadBonusAdd = 0, spellCooldownMult = 1 }: Partial<Omit<WeaponStats, 'atkBonus'>> = {}
+): WeaponDefinition {
+  const tier = WEAPON_MAP[id];
+  const effects = [`공격 +${atkBonus}`];
+  if (rangeBonus) effects.push(`사거리 +${rangeBonus}`);
+  if (speedMult < 1) effects.push(`공격 간격 −${Math.round(100 * (1 - speedMult))}%`);
+  if (undeadBonusAdd) effects.push(`언데드 +${Math.round(100 * undeadBonusAdd)}%`);
+  if (spellCooldownMult < 1) effects.push(`주문 대기 −${Math.round(100 * (1 - spellCooldownMult))}%`);
+  if (tier.burnDamage) effects.push(`화상 ${tier.burnDamage}×4`);
+  if (tier.lightningEffect) effects.push('뇌전');
+  if (tier.critChance) effects.push(`치명타 ${tier.critChance * 100}%`);
+  if (!atkBonus) effects.push('기본 무장');
+  return {
+    ...tier, nameKo, nameEn, atkBonus, speedMult, rangeBonus, undeadBonusAdd, spellCooldownMult,
+    shortDescKo: effects.join(' · '),
+  };
+}
+
+const armory: Record<ClassId, Record<WeaponId, WeaponDefinition>> = {
+  paladin: {
+    iron_default: weapon('iron_default', '성흔 대검', 'Branded Greatsword'),
+    crimson_flame: weapon('crimson_flame', '성화의 맹세 대검', 'Oathfire Greatsword', 6, { rangeBonus: 12 }),
+    silver_storm: weapon('silver_storm', '뇌전의 심판 대검', 'Judgment Greatsword', 9, { rangeBonus: 22, speedMult: 0.92 }),
+    eclipse_relic: weapon('eclipse_relic', '일식의 수호 대검', 'Eclipse Greatsword', 13, { rangeBonus: 18 }),
+  },
+  mercenary: {
+    iron_default: weapon('iron_default', '처형인의 양손 도끼', 'Executioner’s Greataxe'),
+    crimson_flame: weapon('crimson_flame', '성화의 분노 도끼', 'Emberfury Axe', 9),
+    silver_storm: weapon('silver_storm', '뇌전의 파쇄 도끼', 'Thunderbreaker Axe', 13, { speedMult: 0.92 }),
+    eclipse_relic: weapon('eclipse_relic', '일식의 참수 도끼', 'Eclipse Headsman', 18),
+  },
+  witchhunter: {
+    iron_default: weapon('iron_default', '은세검', 'Silver Rapier'),
+    crimson_flame: weapon('crimson_flame', '성화의 가시 세검', 'Flamethorn Rapier', 5, { speedMult: 0.90 }),
+    silver_storm: weapon('silver_storm', '뇌전의 섬광 세검', 'Flashbolt Rapier', 8, { speedMult: 0.80 }),
+    eclipse_relic: weapon('eclipse_relic', '일식의 그림자 세검', 'Umbral Rapier', 11, { speedMult: 0.85 }),
+  },
+  cleric: {
+    iron_default: weapon('iron_default', '성철퇴', 'Consecrated Mace'),
+    crimson_flame: weapon('crimson_flame', '성화의 정화 철퇴', 'Purifying Mace', 6, { undeadBonusAdd: 0.20 }),
+    silver_storm: weapon('silver_storm', '뇌전의 퇴마 철퇴', 'Exorcist’s Mace', 9, { undeadBonusAdd: 0.45, speedMult: 0.92 }),
+    eclipse_relic: weapon('eclipse_relic', '일식의 진혼 철퇴', 'Requiem Mace', 13, { undeadBonusAdd: 0.35 }),
+  },
+  mage: {
+    iron_default: weapon('iron_default', '천구의 지팡이', 'Celestial Staff'),
+    crimson_flame: weapon('crimson_flame', '성화의 유성 지팡이', 'Meteor Staff', 5, { spellCooldownMult: 0.92 }),
+    silver_storm: weapon('silver_storm', '뇌전의 성운 지팡이', 'Tempest Staff', 8, { spellCooldownMult: 0.80 }),
+    eclipse_relic: weapon('eclipse_relic', '일식의 천공 지팡이', 'Eclipse Staff', 12, { spellCooldownMult: 0.85 }),
+  },
+};
+
+export function getWeapon(id: WeaponId, hero: ClassId): WeaponDefinition {
+  return armory[hero][id] ?? armory[hero].iron_default;
+}
+
+export function getWeaponDisplayName(id: WeaponId, hero: ClassId): string {
+  return getWeapon(id, hero).nameKo;
 }

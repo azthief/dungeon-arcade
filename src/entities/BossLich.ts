@@ -3,6 +3,7 @@ import { soundEngine } from '../audio/SoundEngine';
 import type { BossPose } from '../graphics/boss/Pose';
 import { BossBase, type BossCallbacks } from './BossBase';
 import type { Player } from './Player';
+import { chooseBossMove } from '../systems/BossTactics';
 
 type Spell = 'raise_dead' | 'soul_volley' | 'grave_curse';
 type LichState = Spell | 'intro' | 'stalk' | 'recover' | 'phase2_roar';
@@ -25,7 +26,7 @@ export class BossLich extends BossBase {
   private state: LichState = 'intro';
   private stateTimer = 1000;
   private raiseTimer = 0;
-  private nextSpell: Spell = 'soul_volley';
+  private lastSpell?: Spell;
   private animTime = 0;
 
   constructor(scene: Phaser.Scene, x: number, groundY: number, private readonly callbacks: BossCallbacks) {
@@ -43,6 +44,7 @@ export class BossLich extends BossBase {
 
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number): boolean {
     if (this.isInvulnerable()) return false;
+    this.guardMs = 0;
     const before = this.hp;
     this.hp = Math.max(0, before - amount);
     this.recordDamageTrailHit(before);
@@ -70,7 +72,7 @@ export class BossLich extends BossBase {
   public override getArtPose(): BossPose {
     const moving = this.state === 'stalk' && (this.vx !== 0 || this.vy !== 0);
     return {
-      kind: 'lich', t: this.animTime, state: this.state, phase: this.phase, flash: this.hitFlashTimer > 0,
+      kind: 'lich', t: this.animTime, state: this.guardMs ? 'guard' : this.state, phase: this.phase, flash: this.hitFlashTimer > 0,
       drift: moving ? (this.vx * this.facing < 0 ? 'retreat' : 'advance') : undefined,
       windup: this.state === 'raise_dead' || this.state === 'soul_volley' || this.state === 'grave_curse'
         ? 1 - this.stateTimer / castTime[this.state] : 0,
@@ -81,7 +83,8 @@ export class BossLich extends BossBase {
     if (!this.alive) return;
     this.animTime += dtSec;
     const dtMs = dtSec * 1000;
-    if (this.stunTimer <= 0 && this.hurtTimer <= 0) {
+    const bracing = this.updateGuard(dtMs, player, this.state === 'stalk');
+    if (!bracing && this.stunTimer <= 0 && this.hurtTimer <= 0) {
       this.stateTimer -= dtMs;
       this.raiseTimer -= dtMs;
       this.vx = this.vy = 0;
@@ -105,7 +108,15 @@ export class BossLich extends BossBase {
           if (Math.abs(dy) > 12) this.vy = Math.sign(dy) * speed * 0.75;
           if (this.stateTimer <= 0) {
             this.vx = this.vy = 0;
-            this.state = this.raiseTimer <= 0 && activeMinionCount < 3 ? 'raise_dead' : this.nextSpell;
+            // Preserve the resurrection cooldown. At other times, punish
+            // staying in the firing lane or moving away from the volley.
+            this.state = this.raiseTimer <= 0 && activeMinionCount < 3
+              ? 'raise_dead'
+              : chooseBossMove({
+                soul_volley: Math.abs(dy) < 30 ? 5 : 2,
+                grave_curse: Math.abs(dy) >= 30 || Math.abs(dx) < 100 ? 5 : 2,
+              }, this.lastSpell === 'raise_dead' ? undefined : this.lastSpell);
+            this.lastSpell = this.state;
             this.stateTimer = castTime[this.state];
             soundEngine.playTrapTelegraph();
             if (this.state === 'raise_dead') {
@@ -141,7 +152,6 @@ export class BossLich extends BossBase {
         this.callbacks.onSpawnProjectile('soul_orb', this.x + this.facing * 42, this.groundY, 44,
           this.facing * (enraged ? 330 : 285), vy, enraged ? 17 : 14, 2400);
       }
-      this.nextSpell = 'grave_curse';
     } else {
       for (const offset of [0, -135, 135]) {
         if (offset > 0 && !enraged) break;
@@ -149,7 +159,6 @@ export class BossLich extends BossBase {
         const y = offset === 0 ? player.groundY : player.groundY < 405 ? 446 : 365;
         this.callbacks.onSpawnTelegraphStrike(x, y, enraged ? 21 : 17, 'cursed_bolt', 900, 51, 30);
       }
-      this.nextSpell = 'soul_volley';
     }
   }
 }

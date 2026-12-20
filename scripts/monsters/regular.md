@@ -13,14 +13,17 @@ The three Gallery of Eyes enemies share one source image, `art/gallery.webp`. Ea
 | Enemy | Reference height in game pixels | Registration and design |
 | --- | ---: | --- |
 | `skeleton` | 100 | The exposed rib cage and short orange scarf keep the buckler and sword readable. The extended thrust leads the hips. |
+| `giant_skeleton` | 138 | The crown, turquoise cape and double-bladed axe distinguish the giant from the smaller shield bearer. Align the planted foot for the sweep and overhead chop. |
 | `cultist` | 102 | The leading palm carries a ruby orb through the cast. The split robe exposes the passing foot. |
 | `wraith` | 113 | The hem floats above the baseline as the torso tilts forward. The recoil uses a separate drawing so the scythe stays in hand. |
-| `ghoul` | 83 | Broken wrist chains follow the long claws. Separate crops isolate the raised hand and leaping foot in neighboring drawings. |
+| `ghoul` | 83 | Broken wrist chains follow the long claws. Separate crops isolate the raised hand and leaping foot in neighboring drawings. The second sheet adds a pounce, two hanging bite poses and a dismount. |
 | `crimson_knight` | 119 | The red plume and high halberd leave room for a broad horizontal strike. The shield covers the torso in guard. |
 | `mirror_knight` | 117 | The blue mirror face and diagonal reflection stay visible during the advance and the block. |
 | `shadow_thief` | 94 | A bright scarf and belt pouch follow the running stride. The free hand reaches ahead of the hook. |
 | `hellhound` | 80 | The planted feet define the idle baseline. Both the extended gallop and biting leap lift clear of it. |
 | `blood_bat` | 80 | The torso sets the hover height so the body stays level through the upstroke and downstroke. Only the last frame rests on the ground. |
+| `fire_serpent` | 91 | The coiled body stays at the ground pivot. Frame 7 extends the neck for the bite and frame 9 holds the fireball at the open mouth. |
+| `flaming_sword` | 72 | The game adds the hover height. Frame 9 telegraphs the attack, frame 7 points horizontally for the dash and frame 11 extinguishes the flame. |
 | `magma_spider` | 74 | The rear shell sets the scale while the raised front legs and mandibles lead the attack. |
 | `weeping_statue` | 114 | A seated angel guards the beam lane before unfolding its wings for a charge. |
 | `spore_mite` | 70 | Green fungal sacs swell during the poison burst. |
