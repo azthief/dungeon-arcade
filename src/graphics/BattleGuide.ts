@@ -66,7 +66,7 @@ export function battleGuide(
   row(left, -92, 'K  /  X  /  Space', '점프     ·     빠르게 두 번 눌러 백점프');
   row(left, -66, 'I  /  F', '슬라이딩     ·     상단 공격과 함정 회피');
   row(left, -40, 'L  /  C', '가드 · 저스트 가드   /   마법 방어는 레오니스만');
-  row(left, -14, 'V', '가까운 적을 좌우로 던지기   ·   가드 중에도 가능');
+  row(left, -14, '가드 + ↓ / J', '앉기 (상단 회피) · 앉아 베기 / 다운 추격');
   row(left, 12, 'U  /  ↓→ J', cls.specialNameKo + '   ·   직업 특수기');
   row(left, 38, 'J + K', cls.megaCrashNameKo + '   ·   피격 중 탈출   HP −' + player.getMegaCrashHpCost());
   const mage = cls.id === 'mage';
@@ -76,9 +76,9 @@ export function battleGuide(
     row(left, 131, '4 / 5', MAGE_SPELLS.slice(3).map((s) => s.nameKo).join('  /  '));
     row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   ← → 주문 / 무기 선택   J 사용');
   } else {
-    row(left, 105, '1 / 2 / 3 / 4', `단검 (${DAGGER_COOLDOWN_MS / 1000}초)  /  성수 (정화)  /  물약  /  두루마리`);
-    row(left, 131, '5', '주무기 교체');
-    row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   ← → 선택   J 사용   Esc 닫기');
+    row(left, 105, '1 / 2 / 3 / 4', `단검 (${DAGGER_COOLDOWN_MS / 1000}초) · 성수 · 기름병 · 전투 해머`);
+    row(left, 131, '5 / 6 / 7', '물약  /  두루마리  /  주무기 교체');
+    row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   실비아는 함정 상자 앞 ↑/E 해제');
   }
   if (arena) line(left, 183, '세 무리를 돌파하고 수문장을 쓰러뜨리세요.');
   else row(left, 183, '갈림길  ↑ ↓', '입구에서 길게 누르기   ·   비밀 문 ↑ 또는 E');
@@ -89,15 +89,17 @@ export function battleGuide(
   const charge = player.bonuses.lightCharge === 'heavy' ? '½' : '¼';
   line(right, -92, `근접 공격 ${charge}칸   ·   강공격 ½칸   ·   저스트 가드 1칸`);
   line(right, -66, '절명타로 마지막 타격의 피해를 45% 높이고 1칸 충전');
-  line(right, -40, '던진 적이 다른 적과 부딪히면 둘 다 피해를 받습니다.');
-  line(right, -14, '무피격, 6연타, 묘기를 모두 달성하면 S 등급과 50 G', '#ffdc8b');
-  line(right, 12, '묘기 조건은 저스트 가드, 절명타, 던져서 적 맞히기 중 하나');
+  line(right, -40, '벽 충돌 튕김 · 다운 적 추격(↓+J) · 낙법(피격 중 점프)');
+  line(right, -14, '무피격, 6연타, 묘기를 모두 달성하면 S 등급과 50 G · 골드=경험치 레벨업', '#ffdc8b');
+  line(right, 12, '비밀방 저주 무기는 30회 공격으로 전설 해방 · 알현실 태양의 종 3회 공명');
   line(
     right,
     38,
     arena
       ? '한 무리마다 HP 15와 일식 1칸 회복   ·   남은 초당 100점'
-      : '성수 위에 서면 화상 등 해로운 상태가 사라집니다.'
+      : solo
+        ? '성수 정화 · 기름병 화염 · 해머 기절 · 실비아 슬라이드 소매치기'
+        : '성수 정화 · 기름/해머 전략 · 쓰러진 동료 곁에 서면 현장 부활'
   );
   category(right, 73, cls.nameKo + '   ◆   ' + cls.passiveNameKo);
   line(right, 104, cls.passiveSummaryKo, cls.accentHex);

@@ -217,6 +217,52 @@ function tome(d: Ink, launcher: boolean) {
   d.stroke(launcher ? 'M1 6V-9L-4 -4M1 -9L7 -4' : 'M1 6V-9M-5 -2H7', launcher ? '#aeffff' : '#ffdf71', 2.6);
 }
 
+function oilFlask(d: Ink) {
+  d.glow(0, -14, 10, '#ff8e24', 0.85);
+  d.path('M-4 -10H4L3 -5Q15 -2 11 8L7 14H-7L-11 8Q-15 -2 -3 -5Z', d.metal(-10, 24, ['#ffd892', '#c85b22', '#5b2214', '#261016']));
+  d.path('M-9 2Q-3 -1 0 1T9 0L6 11H-6Z', d.metal(0, 11, ['#ffe382', '#ff7b1c', '#9c230d']), null);
+  brass(d, 0, -9, 12, 3.5);
+  d.stroke('M-7 1Q-10 4 -7 8', '#fff0c8', 1.7);
+  d.path('M-2 -10L0 -18L4 -12L1 -9Z', '#ffdf78', '#c63b0b', 1);
+  d.path('M0 -11Q-4 -15 0 -19Q5 -15 2 -10Z', '#fff7ba', null);
+}
+
+function warHammer(d: Ink) {
+  d.at(0, 1, Math.PI / 4, () => {
+    d.path('M-2.2 -12H2.2V16H-2.2Z', d.metal(-12, 28, wood), ink, 1.3);
+    d.path('M-13 -14H13L11 -4H-11Z', d.grad(-13, 0, 26, 0, ['#333b56', '#c5d7ec', '#ffffff', '#687b9e', '#262b42']), ink, 1.6);
+    d.path('M-13 -14L-16 -10L-13 -4H-9V-14ZM13 -14L16 -10L13 -4H9V-14Z', d.metal(-14, 10, gold), ink, 1.3);
+    d.path('M-4 -15H4V-3H-4Z', d.metal(-15, 12, gold), ink, 1.2);
+    d.jewel(0, -9, 2.8, '#ff7d2c');
+    d.oval(0, 16, 3.2, 3.2, d.metal(13, 6, gold), ink, 1.3);
+  });
+}
+
+function cursedBladeIcon(d: Ink) {
+  d.glow(0, -4, 15, '#9d38ff', 0.68);
+  d.at(0, 0, Math.PI / 4, () => {
+    d.path('M0 -23L5 -13L2 -5L5 2L3 6H-3L-5 0L-2 -7L-5 -15Z', d.grad(-5, 0, 10, 0, ['#e8c4ff', '#6a1db8', '#1b072e']), ink, 1.5);
+    d.stroke('M0 -18L-1 -8L1 1', '#ff54b8', 1.3);
+    d.path('M-2 6H2V16H-2Z', d.metal(6, 10, ['#5e3c6b', '#2c1538', '#14081c']), ink, 1.2);
+    d.path('M-11 0L-6 5L0 3L6 5L11 0L8 9L0 6L-8 9Z', d.metal(0, 9, ['#9678b5', '#3d2459', '#170a24']), ink, 1.5);
+    d.jewel(0, 5, 3.6, '#ff2668');
+    d.oval(0, 16, 3, 3, '#6e349e', ink, 1.3);
+  });
+}
+
+function legendBladeIcon(d: Ink) {
+  d.glow(0, -4, 17, '#ffe066', 0.85);
+  d.at(0, 0, Math.PI / 4, () => {
+    d.path('M0 -24L5 -14L4 6H-4L-5 -14Z', d.grad(-5, 0, 10, 0, ['#ffffff', '#fff09e', '#f5ae34', '#fff9d6']), ink, 1.5);
+    d.path('M0 -22L2 5L0 3Z', '#ffffff', null);
+    d.path('M-2 6H2V16H-2Z', d.metal(6, 10, ['#fff0c2', '#d48d2c', '#6e3b14']), ink, 1.2);
+    d.path('M-12 -1L-6 3L0 1L6 3L12 -1L9 8L0 5L-9 8Z', d.metal(-1, 9, gold), ink, 1.6);
+    d.jewel(0, 4.5, 3.6, '#48e6ff');
+    d.oval(0, 16, 3.4, 3.4, d.metal(13, 6, gold), ink, 1.4);
+  });
+  d.path('M-12 -12L-10 -8L-6 -10L-10 -6L-12 -2L-14 -6L-18 -10L-14 -8Z', '#fffce0', null);
+}
+
 export function lootTextures(): Array<[string, HTMLCanvasElement]> {
   const icons: Record<string, (d: Ink) => void> = {
     pickup_gold: coins,
@@ -224,11 +270,15 @@ export function lootTextures(): Array<[string, HTMLCanvasElement]> {
     pickup_scroll: parchment,
     pickup_dagger_pack: (d) => blade(d, '#c2def2', true),
     pickup_holy_water_pack: (d) => flask(d, false),
+    pickup_oil_pack: oilFlask,
+    pickup_hammer_pack: warHammer,
     icon_potion: (d) => flask(d, true),
     icon_weapon_iron: (d) => blade(d, '#b5e3f4'),
     icon_weapon_flame: (d) => blade(d, '#ff732a'),
     icon_weapon_storm: (d) => blade(d, '#39ddff'),
     icon_weapon_eclipse: (d) => blade(d, '#ff245d'),
+    icon_weapon_cursed: cursedBladeIcon,
+    icon_weapon_legend: legendBladeIcon,
     icon_skill_launcher: (d) => tome(d, true),
     icon_skill_stun: (d) => tome(d, false),
   };
@@ -237,6 +287,8 @@ export function lootTextures(): Array<[string, HTMLCanvasElement]> {
     pickup_scroll: 'icon_scroll',
     pickup_dagger_pack: 'icon_dagger',
     pickup_holy_water_pack: 'icon_holy_water',
+    pickup_oil_pack: 'icon_burning_oil',
+    pickup_hammer_pack: 'icon_war_hammer',
   };
   for (const [key, paint] of Object.entries(icons)) {
     const width = key === 'pickup_meat' ? 44 : 40;

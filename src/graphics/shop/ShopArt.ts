@@ -2,8 +2,15 @@ import { MERCHANT_STAGES, type MerchantStage, type ShopOffer } from '../../data/
 import { weaponFrame } from '../../data/weapons';
 import type { ClassId, RingItemId } from '../../types/game';
 
-export type ShopSheet = 'wares' | 'relics' | 'armory';
-export const supplyFrame: Record<RingItemId, number> = { dagger: 12, holy_water: 13, potion: 14, magic_scroll: 15 };
+export type ShopSheet = 'wares' | 'relics' | 'armory' | 'custom';
+export const supplyFrame: Record<RingItemId, readonly [ShopSheet, number]> = {
+  dagger: ['relics', 12],
+  holy_water: ['relics', 13],
+  burning_oil: ['custom', 0],
+  war_hammer: ['custom', 1],
+  potion: ['relics', 14],
+  magic_scroll: ['relics', 15],
+};
 
 export function shopFrame(
   offer: ShopOffer,
@@ -24,6 +31,6 @@ export function shopFrame(
     case 'goods':
       return offer.contents.length > 1
         ? ['wares', MERCHANT_STAGES.indexOf(stage)]
-        : ['relics', supplyFrame[offer.contents[0][0]]];
+        : supplyFrame[offer.contents[0][0]];
   }
 }

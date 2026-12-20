@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
 import { STAGE_DEFS } from '../data/stages';
+import { difficultyConfig, isOneCoinClear, recordArcadeRunResult } from '../systems/ArcadeRun';
 import { StageDestination, StageId, StageResultData } from '../types/game';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame, hasPortraitTexture } from '../graphics/PortraitUI';
@@ -51,6 +52,12 @@ export class ResultScene extends Phaser.Scene {
       maxCombo: data?.maxCombo ?? 0,
       elapsedSeconds: data?.elapsedSeconds ?? 0,
       remainingHpRatio: data?.remainingHpRatio ?? 0,
+      heroLevel: data?.heroLevel ?? data?.carryover?.heroLevel ?? 1,
+      sunBellAwakened: data?.sunBellAwakened,
+      difficulty: data?.difficulty ?? data?.carryover?.difficulty ?? 'normal',
+      continuesUsed: data?.continuesUsed ?? data?.carryover?.continuesUsed ?? 0,
+      dragonSlain: data?.dragonSlain ?? data?.carryover?.dragonSlain ?? false,
+      dragonLairVictory: data?.dragonLairVictory,
       carryover: data?.carryover,
     };
   }
@@ -67,10 +74,22 @@ export class ResultScene extends Phaser.Scene {
     const stageId: StageId = this.resultData.stageId ?? 'stage1';
     const def = STAGE_DEFS[stageId];
     const victory = this.resultData.victory;
-    const isStage1Clear = victory && stageId === 'stage1';
-    const isStage2Clear = victory && (stageId === 'stage2a' || stageId === 'stage2b');
-    const isStage3Clear = victory && stageId === 'stage3';
-    const isStage4Clear = victory && (stageId === 'stage4' || stageId === 'stage4b');
+    const isDragonClear = Boolean(victory && this.resultData.dragonLairVictory);
+    const isStage1Clear = !isDragonClear && victory && stageId === 'stage1';
+    const isStage2Clear = !isDragonClear && victory && (stageId === 'stage2a' || stageId === 'stage2b');
+    const isStage3Clear = !isDragonClear && victory && stageId === 'stage3';
+    const isStage4Clear = !isDragonClear && victory && (stageId === 'stage4' || stageId === 'stage4b');
+    const diff = this.resultData.difficulty ?? 'normal';
+    const continues = this.resultData.continuesUsed ?? 0;
+    recordArcadeRunResult({
+      classId: this.resultData.classId,
+      difficulty: diff,
+      score: this.resultData.score,
+      victory,
+      finalClear: false,
+      continuesUsed: continues,
+      dragonSlain: this.resultData.dragonSlain,
+    });
 
     if (this.game.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
       this.cameras.main.setPostPipeline(ARCADE_PIPELINE_KEY);
@@ -94,10 +113,18 @@ export class ResultScene extends Phaser.Scene {
     const cls = CLASS_MAP[this.resultData.classId];
 
     // Header badge & main title
-    const headerBadge = victory ? `${def.stageCode} CLEAR` : `GAME OVER — ${def.stageCode}`;
-    const mainTitle = victory
-      ? `${this.resultData.bossNameKo ?? def.bossNameKo} 격파!`
-      : `${this.resultData.stageTitleKo ?? def.titleKo}에서 쓰러졌습니다`;
+    const diffCfg = difficultyConfig(diff);
+    const clearTag = isOneCoinClear(victory, continues) ? ' · 1CC' : continues > 0 ? ` · CONT ${continues}` : '';
+    const headerBadge = isDragonClear
+      ? `HIDDEN LAIR CLEAR · ${diffCfg.badgeText}${clearTag}`
+      : victory
+        ? `${def.stageCode} CLEAR · ${diffCfg.badgeText}${clearTag}`
+        : `GAME OVER — ${def.stageCode} · ${diffCfg.badgeText}`;
+    const mainTitle = isDragonClear
+      ? '홍련의 고룡 신나스 토벌!'
+      : victory
+        ? `${this.resultData.bossNameKo ?? def.bossNameKo} 격파!`
+        : `${this.resultData.stageTitleKo ?? def.titleKo}에서 쓰러졌습니다`;
 
     this.add
       .text(width / 2, 38, headerBadge, {
@@ -227,9 +254,12 @@ export class ResultScene extends Phaser.Scene {
     const bossGoldBonus = this.resultData.bossGoldBonus ?? 0;
     const totalBonus = clearBonus + hpBonus;
 
+    const lv = this.resultData.heroLevel ?? 1;
+    const modeLabel = `[${diffCfg.labelKo}] ${continues === 0 ? '1CC 진행' : `컨티뉴 ${continues}회`}`;
+    const placeLabel = isDragonClear ? 'HIDDEN 용의 둥지' : `${def.stageCode} ${def.titleKo}`;
     const rows: Array<[string, string, string]> = victory
       ? [
-          ['선택 영웅 / 클리어 구역', `${cls.nameKo} · ${def.stageCode} ${def.titleKo}`, '#f7ead9'],
+          ['영웅 / 클리어 구역', `LV.${lv} ${cls.nameKo} · ${placeLabel} · ${modeLabel}`, '#f7ead9'],
           [
             '스테이지 클리어 보상',
             `+${clearBonus.toLocaleString()} (클리어) / +${hpBonus.toLocaleString()} (잔여 HP)`,
@@ -247,7 +277,7 @@ export class ResultScene extends Phaser.Scene {
           ['누적 시간 (TIME)', timeStr, '#e3d1dc'],
         ]
       : [
-          ['선택 직업', `${cls.nameKo} (${cls.heroNameKo})`, '#f7ead9'],
+          ['선택 직업', `LV.${lv} ${cls.nameKo} (${cls.heroNameKo}) · ${modeLabel}`, '#f7ead9'],
           ['최종 점수 (SCORE)', `${this.resultData.score.toLocaleString()} pts`, '#ffe07a'],
           ['획득 금화 (GOLD)', `${this.resultData.gold.toLocaleString()} G`, '#f4c85d'],
           ['처치한 적 (SLAIN)', `${this.resultData.kills} 체`, '#f7ead9'],
@@ -270,7 +300,34 @@ export class ResultScene extends Phaser.Scene {
     });
 
     // Next Chapter Banner Card (Victory only)
-    if (isStage1Clear) {
+    if (isDragonClear) {
+      const nextY = 362;
+      this.add.rectangle(width / 2, nextY, 660, 82, 0x280d12, 0.94).setStrokeStyle(1.5, 0xffaa44);
+      this.add
+        .text(width / 2, nextY - 22, 'DRAGON SLAYER — 고룡의 보물과 축복을 품고 STAGE 5 최종 결전으로!', {
+          fontSize: '12px',
+          fontStyle: 'bold',
+          color: '#ffe278',
+          letterSpacing: 1,
+        })
+        .setOrigin(0.5);
+      this.add
+        .text(
+          width / 2,
+          nextY + 4,
+          '용살자의 축복 (공격력 +15%) · 고룡의 보물 (+2,500 G · 여명의 전설 무기) 계승 완료!',
+          { fontSize: '11px', color: '#ffe5d0' }
+        )
+        .setOrigin(0.5);
+      this.add
+        .text(
+          width / 2,
+          nextY + 24,
+          '이제 일식의 군주 아슈바엘이 기다리는 심연의 알현실로 출정할 수 있습니다.',
+          { fontSize: '10.5px', color: '#9ce6ff' }
+        )
+        .setOrigin(0.5);
+    } else if (isStage1Clear) {
       const nextY = 362;
       this.add.rectangle(width / 2, nextY, 660, 82, 0x1b0d1f, 0.94).setStrokeStyle(1.5, 0xd4a454);
 
@@ -420,7 +477,24 @@ export class ResultScene extends Phaser.Scene {
 
     // Build context-aware Action Buttons
     const btnY = victory ? 454 : 440;
-    if (isStage1Clear) {
+    if (isDragonClear) {
+      this.addActionButton(
+        width / 2 - 222,
+        btnY,
+        290,
+        46,
+        '최종 결전: Stage 5 심연의 알현실',
+        '▶ 최종 결전: Stage 5 심연의 알현실',
+        true,
+        () => this.proceedToStage5WithCarryover()
+      );
+      this.addActionButton(width / 2 + 58, btnY, 204, 46, '홍련룡 다시 도전', '▶ 홍련룡 다시 도전', false, () =>
+        this.retryDragonLair()
+      );
+      this.addActionButton(width / 2 + 258, btnY, 166, 46, '타이틀 [Esc]', '▶ 타이틀', false, () =>
+        this.returnToTitle()
+      );
+    } else if (isStage1Clear) {
       this.addActionButton(
         width / 2 - 222,
         btnY,
@@ -665,6 +739,40 @@ export class ResultScene extends Phaser.Scene {
     });
   }
 
+  private proceedToStage5WithCarryover(): void {
+    if (this.transitioning || coopManager.isGuest()) return;
+    this.transitioning = true;
+    soundEngine.playGoChime();
+    if (coopManager.isHost()) {
+      coopManager.broadcastFromHost({
+        kind: 'launch_stage',
+        stageId: 'stage5',
+        partyCarryovers: coopManager.partyCarryovers,
+      });
+    }
+    this.scene.start('Stage5Scene', {
+      stageId: 'stage5',
+      classId: this.resultData.classId,
+      carryover: this.resultData.carryover,
+      difficulty: this.resultData.difficulty,
+    });
+  }
+
+  private retryDragonLair(): void {
+    if (this.transitioning || coopManager.isGuest()) return;
+    this.transitioning = true;
+    soundEngine.playGoChime();
+    if (coopManager.isHost()) {
+      coopManager.partyCarryovers = {};
+      coopManager.broadcastFromHost({ kind: 'launch_dragon_lair', partyCarryovers: {} });
+    }
+    this.scene.start('DragonLairScene', {
+      stageId: 'stage3',
+      classId: this.resultData.classId,
+      difficulty: this.resultData.difficulty,
+    });
+  }
+
   private startStage(stageId: StageId): void {
     if (this.transitioning || coopManager.isGuest()) return;
     this.transitioning = true;
@@ -678,7 +786,11 @@ export class ResultScene extends Phaser.Scene {
       });
     }
     const def = STAGE_DEFS[stageId];
-    this.scene.start(def.sceneKey, { stageId, classId: this.resultData.classId });
+    this.scene.start(def.sceneKey, {
+      stageId,
+      classId: this.resultData.classId,
+      difficulty: this.resultData.difficulty,
+    });
   }
 
   private returnToTitle(): void {

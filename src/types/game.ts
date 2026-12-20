@@ -22,19 +22,35 @@ export type RegularEnemyType =
   | 'intellect_devourer'
   | 'magma_spider';
 
-export type BossType = 'malakor' | 'lich' | 'ossian' | 'carmilla' | 'ignis' | 'vesper' | 'ashvael';
+export type BossType = 'malakor' | 'lich' | 'ossian' | 'carmilla' | 'ignis' | 'vesper' | 'ashvael' | 'crimson_dragon';
 
 export type EnemyType = RegularEnemyType | BossType;
 
-export type RingItemId = 'dagger' | 'holy_water' | 'potion' | 'magic_scroll';
+export type RingItemId = 'dagger' | 'holy_water' | 'burning_oil' | 'war_hammer' | 'potion' | 'magic_scroll';
 
-export type WeaponId = 'iron_default' | 'crimson_flame' | 'silver_storm' | 'eclipse_relic';
+export type WeaponId =
+  | 'iron_default'
+  | 'crimson_flame'
+  | 'silver_storm'
+  | 'eclipse_relic'
+  | 'cursed_blade'
+  | 'dawn_legend';
 
 export type SkillId = 'stun_strike' | 'rising_launcher';
 
 export type RingSlotId = RingItemId | WeaponId | import('../data/mageSpells').MageSpell['id'];
 
-export type PickupType = 'gold' | 'meat' | 'scroll' | 'dagger_pack' | 'holy_water_pack' | 'weapon';
+export type PickupType =
+  | 'gold'
+  | 'meat'
+  | 'scroll'
+  | 'dagger_pack'
+  | 'holy_water_pack'
+  | 'oil_pack'
+  | 'hammer_pack'
+  | 'weapon';
+
+export type ChestTrapType = 'poison_gas' | 'arrow_volley' | 'fire_blast';
 
 export type PropType = 'chest' | 'urn';
 
@@ -155,6 +171,12 @@ export interface CarryoverState {
   unlockedSkills?: SkillId[];
   ownedWeapons?: WeaponId[];
   equippedWeaponId?: WeaponId;
+  heroLevel?: number;
+  heroXp?: number;
+  cursedSwings?: number;
+  difficulty?: import('../systems/ArcadeRun').RunDifficulty;
+  continuesUsed?: number;
+  dragonSlain?: boolean;
 }
 
 export interface SecretDoorPlacement {
@@ -173,6 +195,7 @@ export interface StageSceneInitData {
   stageId?: StageId;
   classId?: ClassId;
   carryover?: CarryoverState;
+  difficulty?: import('../systems/ArcadeRun').RunDifficulty;
 }
 
 export interface WaveSpawn {
@@ -199,6 +222,7 @@ export interface PropPlacement {
   x: number;
   groundY: number;
   guaranteedDrop?: PickupType;
+  trap?: ChestTrapType;
 }
 
 export interface HazardPlacement {
@@ -228,5 +252,11 @@ export interface StageResultData {
   maxCombo: number;
   elapsedSeconds: number;
   remainingHpRatio?: number;
+  heroLevel?: number;
+  sunBellAwakened?: boolean;
+  difficulty?: import('../systems/ArcadeRun').RunDifficulty;
+  continuesUsed?: number;
+  dragonSlain?: boolean;
+  dragonLairVictory?: boolean;
   carryover?: CarryoverState;
 }

@@ -1,6 +1,6 @@
 import type { BossPose } from './Pose';
 
-export type IllustratedKind = Exclude<BossPose['kind'], 'corona' | 'malakor'>;
+export type IllustratedKind = Exclude<BossPose['kind'], 'corona' | 'malakor' | 'crimson_dragon'>;
 
 // The atlas is rendered at half size. The pivot stays fixed in all attack poses.
 const standard = { width: 704, height: 480, feet: 444, columns: 3 };

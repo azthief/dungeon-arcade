@@ -55,7 +55,7 @@ export function ironHand(d: Ink, art: HTMLImageElement, h: FistPose, surge: bool
 
 export function illustrate(d: Ink, p: BossPose, art: HTMLImageElement) {
   const { kind, t, state, phase } = p;
-  if (kind === 'corona' || kind === 'malakor') return;
+  if (kind === 'corona' || kind === 'malakor' || kind === 'crimson_dragon') return;
   const frame = bossFrame(p);
   if (kind === 'lich') {
     const { bob, color, lift } = lichAura(d, p);

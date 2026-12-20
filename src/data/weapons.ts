@@ -9,6 +9,8 @@ interface WeaponTier {
   lightningEffect: boolean;
   critChance: number;
   critMult: number;
+  cursed?: boolean;
+  lifestealHp?: number;
   slashColor: number;
   slashGlow: number;
   rarityHex: string;
@@ -47,6 +49,22 @@ export const WEAPON_MAP: Record<WeaponId, WeaponTier> = {
     rarityHex: '#ff70aa', rarityColor: 0xe83878, rarityLabel: 'RELIC',
     iconKey: 'icon_weapon_eclipse',
   },
+  cursed_blade: {
+    id: 'cursed_blade', row: 4, price: 0,
+    burnDamage: 0, lightningEffect: false, critChance: 0.15, critMult: 1.4,
+    cursed: true,
+    slashColor: 0xa246ff, slashGlow: 0x451268,
+    rarityHex: '#cf8aff', rarityColor: 0x9b44f0, rarityLabel: 'CURSED',
+    iconKey: 'icon_weapon_cursed',
+  },
+  dawn_legend: {
+    id: 'dawn_legend', row: 5, price: 0,
+    burnDamage: 6, lightningEffect: true, critChance: 0.3, critMult: 1.65,
+    lifestealHp: 2,
+    slashColor: 0xffe875, slashGlow: 0xffffff,
+    rarityHex: '#ffe878', rarityColor: 0xffcf48, rarityLabel: 'LEGEND',
+    iconKey: 'icon_weapon_legend',
+  },
 };
 
 export const ARMORY_URL = 'assets/icons/armory.webp';
@@ -83,7 +101,9 @@ function weapon(
   if (spellCooldownMult < 1) effects.push(`주문 대기 −${Math.round(100 * (1 - spellCooldownMult))}%`);
   if (tier.burnDamage) effects.push(`화상 ${tier.burnDamage}×4`);
   if (tier.lightningEffect) effects.push('뇌전');
-  if (tier.critChance) effects.push(`치명타 ${tier.critChance * 100}%`);
+  if (tier.critChance) effects.push(`치명타 ${Math.round(tier.critChance * 100)}%`);
+  if (tier.cursed) effects.push('저주 (30회 공격 시 전설 해방)');
+  if (tier.lifestealHp) effects.push(`적중 시 HP +${tier.lifestealHp}`);
   if (!atkBonus) effects.push('기본 무장');
   return {
     ...tier, nameKo, nameEn, atkBonus, speedMult, rangeBonus, undeadBonusAdd, spellCooldownMult,
@@ -97,30 +117,40 @@ const armory: Record<ClassId, Record<WeaponId, WeaponDefinition>> = {
     crimson_flame: weapon('crimson_flame', '성화의 맹세 대검', 'Oathfire Greatsword', 6, { rangeBonus: 12 }),
     silver_storm: weapon('silver_storm', '뇌전의 심판 대검', 'Judgment Greatsword', 9, { rangeBonus: 22, speedMult: 0.92 }),
     eclipse_relic: weapon('eclipse_relic', '일식의 수호 대검', 'Eclipse Greatsword', 13, { rangeBonus: 18 }),
+    cursed_blade: weapon('cursed_blade', '저주받은 검은 대검', 'Cursed Greatsword', 5, { rangeBonus: 10 }),
+    dawn_legend: weapon('dawn_legend', '여명의 성검 솔라리스', 'Solaris, Blade of Dawn', 18, { rangeBonus: 26, speedMult: 0.9 }),
   },
   mercenary: {
     iron_default: weapon('iron_default', '처형인의 양손 도끼', 'Executioner’s Greataxe'),
     crimson_flame: weapon('crimson_flame', '성화의 분노 도끼', 'Emberfury Axe', 9),
     silver_storm: weapon('silver_storm', '뇌전의 파쇄 도끼', 'Thunderbreaker Axe', 13, { speedMult: 0.92 }),
     eclipse_relic: weapon('eclipse_relic', '일식의 참수 도끼', 'Eclipse Headsman', 18),
+    cursed_blade: weapon('cursed_blade', '저주받은 피의 도끼', 'Cursed Bloodaxe', 7),
+    dawn_legend: weapon('dawn_legend', '여명의 파괴 도끼 헬리오스', 'Helios Greataxe', 24, { rangeBonus: 16, speedMult: 0.9 }),
   },
   witchhunter: {
     iron_default: weapon('iron_default', '은세검', 'Silver Rapier'),
     crimson_flame: weapon('crimson_flame', '성화의 가시 세검', 'Flamethorn Rapier', 5, { speedMult: 0.90 }),
     silver_storm: weapon('silver_storm', '뇌전의 섬광 세검', 'Flashbolt Rapier', 8, { speedMult: 0.80 }),
     eclipse_relic: weapon('eclipse_relic', '일식의 그림자 세검', 'Umbral Rapier', 11, { speedMult: 0.85 }),
+    cursed_blade: weapon('cursed_blade', '저주받은 가시 세검', 'Cursed Rapier', 4, { speedMult: 0.92 }),
+    dawn_legend: weapon('dawn_legend', '여명의 섬광 세검 오로라', 'Aurora Rapier', 16, { speedMult: 0.76, rangeBonus: 12 }),
   },
   cleric: {
     iron_default: weapon('iron_default', '성철퇴', 'Consecrated Mace'),
     crimson_flame: weapon('crimson_flame', '성화의 정화 철퇴', 'Purifying Mace', 6, { undeadBonusAdd: 0.20 }),
     silver_storm: weapon('silver_storm', '뇌전의 퇴마 철퇴', 'Exorcist’s Mace', 9, { undeadBonusAdd: 0.45, speedMult: 0.92 }),
     eclipse_relic: weapon('eclipse_relic', '일식의 진혼 철퇴', 'Requiem Mace', 13, { undeadBonusAdd: 0.35 }),
+    cursed_blade: weapon('cursed_blade', '저주받은 망령 철퇴', 'Cursed Mace', 5, { undeadBonusAdd: 0.15 }),
+    dawn_legend: weapon('dawn_legend', '여명의 심판 철퇴 세라핌', 'Seraphim Mace', 18, { undeadBonusAdd: 0.6, speedMult: 0.9 }),
   },
   mage: {
     iron_default: weapon('iron_default', '천구의 지팡이', 'Celestial Staff'),
     crimson_flame: weapon('crimson_flame', '성화의 유성 지팡이', 'Meteor Staff', 5, { spellCooldownMult: 0.92 }),
     silver_storm: weapon('silver_storm', '뇌전의 성운 지팡이', 'Tempest Staff', 8, { spellCooldownMult: 0.80 }),
     eclipse_relic: weapon('eclipse_relic', '일식의 천공 지팡이', 'Eclipse Staff', 12, { spellCooldownMult: 0.85 }),
+    cursed_blade: weapon('cursed_blade', '저주받은 심연 지팡이', 'Cursed Staff', 4, { spellCooldownMult: 0.95 }),
+    dawn_legend: weapon('dawn_legend', '여명의 천체 지팡이 아스트라', 'Astra, Dawn Staff', 17, { spellCooldownMult: 0.72 }),
   },
 };
 

@@ -21,12 +21,13 @@ export interface EnemyCallbacks {
   onEnemyAttackSlash?: (enemy: Enemy, style: EnemySlashStyle, color: number) => void;
   onThiefSteal?: (thief: Enemy, targetPlayer: Player) => void;
   onThiefEscaped?: (thief: Enemy) => void;
+  onWallBounce?: (enemy: Enemy, wallDir: 1 | -1) => void;
 }
 
 export class Enemy extends Fighter {
   public readonly enemyType: RegularEnemyType;
   public readonly displayName: string;
-  public readonly scoreValue: number;
+  public scoreValue: number;
 
   private speed: number;
   private attackDamage: number;
@@ -55,6 +56,8 @@ export class Enemy extends Fighter {
   public stolenItemId: RingItemId | null = null;
   public thiefFleeTimerMs = 6800;
   public thiefFleeDir: 1 | -1 = 1;
+  public hasWallBounced = false;
+  public otgHitsTaken = 0;
   private readonly magic: EnemyMagic;
   private telegraphGfx: Phaser.GameObjects.Graphics;
   private aiTime = 0;
@@ -414,6 +417,45 @@ export class Enemy extends Fighter {
     this.syncHpBar();
   }
 
+  protected override onArenaWallHit(wallDir: 1 | -1, impactSpeedX: number): void {
+    if (
+      !this.alive ||
+      this.hasWallBounced ||
+      (this.knockdownTimer <= 0 && this.hurtTimer <= 0) ||
+      Math.abs(impactSpeedX) < 135 ||
+      (this.enemyType === 'shadow_thief' && this.thiefState === 'flee')
+    ) {
+      return;
+    }
+    this.hasWallBounced = true;
+    this.vx = -wallDir * Math.max(155, Math.min(265, Math.abs(impactSpeedX) * 0.72));
+    this.vz = Math.max(this.vz, 255);
+    this.z = Math.max(this.z, 8);
+    this.knockdownTimer = Math.max(this.knockdownTimer, 680);
+    this.hurtTimer = Math.max(this.hurtTimer, 340);
+    this.callbacks.onWallBounce?.(this, wallDir);
+  }
+
+  public takeWallBounceDamage(amount: number): boolean {
+    if (!this.alive || amount <= 0) return false;
+    const prevHp = this.hp;
+    this.hp = Math.max(0, prevHp - amount);
+    this.recordDamageTrailHit(prevHp);
+    this.triggerHitFlash(85);
+    if (this.hp <= 0) {
+      this.alive = false;
+      this.stunTimer = 0;
+      this.magic.sync(this);
+      this.stunGfx.clear();
+      this.telegraphGfx.clear();
+      this.playAnim('down', false);
+      this.syncHpBar();
+      return true;
+    }
+    this.syncHpBar();
+    return false;
+  }
+
   public getHpBarObjects(): Phaser.GameObjects.Rectangle[] {
     return [this.hpBarBg, this.hpBarTrail, this.hpBarFill];
   }
@@ -458,6 +500,11 @@ export class Enemy extends Fighter {
       this.updateBasePhysics(dtSec, minX, maxX);
       this.syncHpBar();
       return;
+    }
+
+    if (this.z <= 1) {
+      this.hasWallBounced = false;
+      this.otgHitsTaken = 0;
     }
 
     // A returning gaze petrifies a statue even mid-charge, before contact.

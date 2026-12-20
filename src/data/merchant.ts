@@ -40,8 +40,8 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
     provisions: [
       ['potion', 1],
       ['holy_water', 2],
+      ['burning_oil', 2],
       ['dagger', 4],
-      ['magic_scroll', 1],
     ],
     meal: ['모닥불 꼬치', 50, 100],
   },
@@ -62,8 +62,8 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
     provisions: [
       ['holy_water', 3],
       ['potion', 2],
+      ['war_hammer', 2],
       ['magic_scroll', 1],
-      ['dagger', 2],
     ],
     meal: ['약초 닭구이', 65, 110],
   },
@@ -83,9 +83,9 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
     special: 'rising_launcher',
     provisions: [
       ['magic_scroll', 2],
-      ['holy_water', 1],
+      ['burning_oil', 2],
+      ['war_hammer', 2],
       ['potion', 1],
-      ['dagger', 3],
     ],
     meal: ['수도원 만찬', 85, 155],
   },
@@ -104,10 +104,10 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
     },
     special: 'crimson_flame',
     provisions: [
-      ['dagger', 6],
+      ['war_hammer', 3],
+      ['burning_oil', 3],
       ['potion', 2],
-      ['holy_water', 2],
-      ['magic_scroll', 1],
+      ['dagger', 6],
     ],
     meal: ['화덕 통구이', 100, 170],
   },
@@ -128,8 +128,8 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
     provisions: [
       ['magic_scroll', 3],
       ['potion', 3],
-      ['holy_water', 3],
-      ['dagger', 5],
+      ['burning_oil', 2],
+      ['war_hammer', 2],
     ],
     meal: ['별빛 연회', 200, 210],
   },
@@ -224,10 +224,19 @@ export type ShopOffer = Listing &
     | { kind: 'boost' }
   );
 
-const UNIT_PRICE: Record<RingItemId, number> = { dagger: 30, holy_water: 80, potion: 150, magic_scroll: 300 };
+const UNIT_PRICE: Record<RingItemId, number> = {
+  dagger: 30,
+  holy_water: 80,
+  burning_oil: 90,
+  war_hammer: 110,
+  potion: 150,
+  magic_scroll: 300,
+};
 const ITEM_NAMES: Record<RingItemId, string> = {
   dagger: '단검',
   holy_water: '성수병',
+  burning_oil: '기름병',
+  war_hammer: '전투 해머',
   potion: '치유 물약',
   magic_scroll: '마법 두루마리',
 };

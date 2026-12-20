@@ -193,8 +193,16 @@ export class StageTransitionScene extends Phaser.Scene {
     if (this.branchFocusIdx === 2) return this.setMode('shop');
     const routes = journeyRoutes(this.nextDestination);
     if (routes.length === 1) {
-      if (coopManager.isCoop()) this.toggleCoopReady();
-      else this.launchStage(routes[0]);
+      if (coopManager.isCoop()) {
+        if (coopManager.isHost() && this.nextDestination === 'stage5') {
+          this.stall.branchFocus(this.branchFocusIdx);
+        }
+        this.toggleCoopReady();
+      } else if (this.nextDestination === 'stage5' && this.branchFocusIdx === 1) {
+        this.launchDragonLair();
+      } else {
+        this.launchStage(routes[0]);
+      }
       return;
     }
     const route = routes[this.branchFocusIdx];
@@ -268,6 +276,19 @@ export class StageTransitionScene extends Phaser.Scene {
       stageId: target,
       classId: this.carryover.classId,
       carryover: this.carryover,
+      difficulty: this.carryover.difficulty,
+    });
+  }
+
+  private launchDragonLair(): void {
+    if (this.transitioning) return;
+    this.transitioning = true;
+    soundEngine.playGoChime();
+    this.scene.start('DragonLairScene', {
+      stageId: 'stage3',
+      classId: this.carryover.classId,
+      carryover: this.carryover,
+      difficulty: this.carryover.difficulty,
     });
   }
 
@@ -326,6 +347,11 @@ export class StageTransitionScene extends Phaser.Scene {
             const myCarry = payload.partyCarryovers[coopManager.mySlot];
             if (myCarry) this.carryover = myCarry;
             this.launchStage(payload.stageId);
+          } else if (payload.kind === 'launch_dragon_lair') {
+            coopManager.partyCarryovers = payload.partyCarryovers;
+            const myCarry = payload.partyCarryovers[coopManager.mySlot];
+            if (myCarry) this.carryover = myCarry;
+            this.launchDragonLair();
           } else if (payload.kind === 'return_title') {
             this.transitioning = true;
             coopManager.disconnectToSolo(payload.reason);
@@ -440,6 +466,15 @@ export class StageTransitionScene extends Phaser.Scene {
       }
       coopManager.partyCarryovers = partyCarryovers;
 
+      if (this.nextDestination === 'stage5' && this.branchFocusIdx === 1) {
+        coopManager.broadcastFromHost({
+          kind: 'launch_dragon_lair',
+          partyCarryovers,
+        });
+        this.launchDragonLair();
+        return;
+      }
+
       coopManager.broadcastFromHost({
         kind: 'transition_launch',
         stageId: targetStage,
@@ -543,7 +578,7 @@ export class StageTransitionScene extends Phaser.Scene {
           const count = this.getCurrentOffers().length + 1;
           this.focus((this.shopFocusIdx + Math.sign(snap.moveY) + count) % count);
         } else this.switchTab(snap.moveX < 0 ? 'combat' : 'supply');
-      } else if (snap.moveX && this.defaultVote) {
+      } else if (snap.moveX && (this.defaultVote || this.nextDestination === 'stage5')) {
         this.focus(snap.moveX < 0 ? 0 : 1);
       } else if (snap.moveY > 0) this.focus(2);
       else if (snap.moveY < 0 && this.branchFocusIdx === 2) this.focus(0);

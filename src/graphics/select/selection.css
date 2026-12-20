@@ -158,8 +158,21 @@
   left: 1.65em;
   right: 1.65em;
 }
-#hero-select .selection-tools > span {
+#hero-select .selection-tools > .tools-spacer {
   flex: 1;
+}
+#hero-select .record-pill {
+  position: absolute;
+  z-index: 5;
+  top: 4.35em;
+  right: 1.65em;
+  padding: 0.32em 0.78em;
+  font-size: 1.04em;
+  font-weight: 800;
+  color: #ffe285;
+  background: linear-gradient(90deg, #1b0f24e6, #2d1420d8);
+  box-shadow: inset 0 0 0 1px #e8b35a66;
+  clip-path: var(--cut);
 }
 #hero-select .selection-tools button {
   font-size: 1.18em;

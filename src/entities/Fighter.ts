@@ -434,6 +434,7 @@ export class Fighter {
   public knockdownPhase: KnockdownPhase = 'none';
   public knockdownDir: 1 | -1 = -1;
   public knockdownBounced = false;
+  public crouching = false;
   protected knockdownPhaseProgress = 0;
   protected useCustomKnockdownPhysics = false;
 
@@ -958,6 +959,15 @@ export class Fighter {
     }
     this.wasAirborneLastTick = this.z > 6;
 
+    // Detect wall impact before clamping so flying foes can trigger arcade wall bounces
+    if (maxX > minX) {
+      if (this.x <= minX && this.vx < 0) {
+        this.onArenaWallHit(-1, this.vx);
+      } else if (this.x >= maxX && this.vx > 0) {
+        this.onArenaWallHit(1, this.vx);
+      }
+    }
+
     // Clamp to walkable belt-scroll arena
     this.x = Phaser.Math.Clamp(this.x, minX, maxX);
     this.groundY = Phaser.Math.Clamp(this.groundY, STAGE1_CONFIG.walkMinY, STAGE1_CONFIG.walkMaxY);
@@ -1012,6 +1022,8 @@ export class Fighter {
   protected onKnockdownTouchdown(): void {
     this.vz = 0;
   }
+
+  protected onArenaWallHit(_wallDir: 1 | -1, _impactSpeedX: number): void {}
 
   public getKnockdownProgress(): number {
     return Phaser.Math.Clamp(this.knockdownPhaseProgress, 0, 1);
@@ -1110,6 +1122,12 @@ export class Fighter {
       angle += impulse * 16;
       scaleY *= 1 - Math.abs(impulse) * 0.08;
       scaleX *= 1 + Math.abs(impulse) * 0.06;
+    }
+
+    if (this.crouching && this.knockdownPhase === 'none' && this.z <= 2) {
+      scaleY *= 0.74;
+      scaleX *= 1.07;
+      offsetY += 4;
     }
 
     this.sprite.setPosition(Math.round(this.x + offsetX), Math.round(this.groundY - this.z + offsetY));

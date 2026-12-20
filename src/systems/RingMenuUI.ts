@@ -29,6 +29,7 @@ export class RingMenuUI {
   private openedBy: 'tab' | 'q' | 'e' | null = null;
   private openGuardFrames = 0;
   private daggerTenths = 0;
+  private hammerTenths = 0;
   private classId: ClassId = 'paladin';
   private spellCooldowns: readonly number[] = [];
   private spellTenths: number[] = [];
@@ -300,6 +301,9 @@ export class RingMenuUI {
       } else if (cur.id === 'dagger' && this.daggerTenths > 0) {
         this.titleText.setText(`${cur.nameKo} (${cur.count}/${cur.maxCount})`).setColor('#ffc78c');
         this.descText.setText(`재사용까지 ${(this.daggerTenths / 10).toFixed(1)}초`);
+      } else if (cur.id === 'war_hammer' && this.hammerTenths > 0) {
+        this.titleText.setText(`${cur.nameKo} (${cur.count}/${cur.maxCount})`).setColor('#ffc78c');
+        this.descText.setText(`재사용까지 ${(this.hammerTenths / 10).toFixed(1)}초`);
       } else {
         this.titleText.setText(`${cur.nameKo} (${cur.count}/${cur.maxCount})`).setColor('#ffe39e');
         this.descText.setText(cur.count > 0 ? `${cur.shortDescKo} [J/Enter 사용]` : '잔여 수량 없음');
@@ -307,13 +311,26 @@ export class RingMenuUI {
     }
   }
 
-  public update(anchorX: number, anchorY: number, realDeltaSec: number, daggerCooldownMs = 0, spellCooldowns: readonly number[] = []): void {
+  public update(
+    anchorX: number,
+    anchorY: number,
+    realDeltaSec: number,
+    daggerCooldownMs = 0,
+    spellCooldowns: readonly number[] = [],
+    hammerCooldownMs = 0
+  ): void {
     if (!this.open) return;
     this.spellCooldowns = spellCooldowns;
     const tenths = Math.ceil(daggerCooldownMs / 100);
-    if (tenths !== this.daggerTenths || spellCooldowns.some((ms, i) => Math.ceil(ms / 100) !== this.spellTenths[i])) {
+    const hTenths = Math.ceil(hammerCooldownMs / 100);
+    if (
+      tenths !== this.daggerTenths ||
+      hTenths !== this.hammerTenths ||
+      spellCooldowns.some((ms, i) => Math.ceil(ms / 100) !== this.spellTenths[i])
+    ) {
       this.spellTenths = spellCooldowns.map(ms => Math.ceil(ms / 100));
       this.daggerTenths = tenths;
+      this.hammerTenths = hTenths;
       this.refreshTexts();
     }
 

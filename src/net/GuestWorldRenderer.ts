@@ -2,7 +2,6 @@ import { showCast } from '../graphics/fx/SpellEffects';
 import { showLightning } from '../graphics/fx/Lightning';
 import { drawStrikeWarning } from '../graphics/fx/Strike';
 import type { Award } from '../systems/ArcadeCombat';
-import { spinBody } from '../systems/ArcadeCombat';
 import { usesBossSprite } from '../graphics/boss/Pose';
 import { BossArtwork } from '../graphics/boss/BossArtwork';
 import { EnemyMagic, type EnemySpellPose } from '../graphics/fx/EnemyMagic';
@@ -72,6 +71,7 @@ interface GuestPlayerPuppet {
   facing: 1 | -1;
   alive: boolean;
   guarding: boolean;
+  crouching?: boolean;
   invuln: boolean;
   knockdown: boolean;
   kdPhase: KnockdownPhase;
@@ -84,7 +84,6 @@ interface GuestEnemyPuppet {
   burning?: boolean;
   magic: EnemyMagic;
   spell?: EnemySpellPose;
-  spin?: number;
   strikeMs?: number;
   id: number;
   sprite: Phaser.GameObjects.Sprite;
@@ -470,6 +469,11 @@ export class GuestWorldRenderer {
       }
       p.sprite.setDepth(p.groundY + 10);
 
+      if (p.crouching && effectiveKdPhase === 'none' && p.z <= 2) {
+        p.sprite.setScale(p.baseScale * 1.07, p.baseScale * 0.74);
+        p.sprite.y += 4;
+      }
+
       // Wakeup / hit invulnerability arcade blinking on Guest puppets
       if (!p.alive) {
         p.sprite.setAlpha(0.55);
@@ -608,9 +612,8 @@ export class GuestWorldRenderer {
         }
       }
       e.magic.sync(e, e.spell);
-      if (e.spin !== undefined) spinBody(e.sprite, e.spin);
       const clinging = e.animSuffix === 'cling' || e.animSuffix === 'gnaw';
-      e.sprite.setDepth(e.groundY + (e.spin !== undefined ? 20 : clinging ? 14 : 10));
+      e.sprite.setDepth(e.groundY + (clinging ? 14 : 10));
 
       if (!e.knockdown && !e.isFloating && e.z <= 2 && e.motionAction === 'walk' && speedPx > 38) {
         e.dustTimer -= dtMs;
@@ -828,6 +831,7 @@ export class GuestWorldRenderer {
       puppet.alive = ps.alive;
       puppet.burning = ps.burning;
       puppet.guarding = ps.guarding;
+      puppet.crouching = ps.crouching;
       puppet.invuln = ps.invuln;
       puppet.knockdown = ps.knockdown;
       const nextKdPhase: KnockdownPhase = ps.kdPhase ?? (!ps.alive ? 'down' : ps.knockdown ? 'down' : 'none');
@@ -876,7 +880,16 @@ export class GuestWorldRenderer {
 
       const isMe = ps.slot === mySlot;
       const baseTag = ps.slot === 0 ? 'P1 ★' : `P${ps.slot + 1}`;
-      const suffix = !ps.alive ? ' [DOWN]' : ps.ringOpen ? ' [RING]' : isMe ? ' (나)' : '';
+      const revPct = !ps.alive && (ps.reviveProgress ?? 0) > 0 ? Math.round((ps.reviveProgress ?? 0) * 100) : 0;
+      const suffix = !ps.alive
+        ? revPct > 0
+          ? ` [✚ 부활 ${revPct}%]`
+          : ' [✚ 소생 대기]'
+        : ps.ringOpen
+          ? ' [RING]'
+          : isMe
+            ? ' (나)'
+            : '';
       puppet.tagText.setText(`${baseTag}${suffix}`);
     }
 
@@ -965,7 +978,6 @@ export class GuestWorldRenderer {
       puppet.targetGroundY = es.groundY;
       puppet.targetZ = es.z;
       puppet.facing = es.facing;
-      puppet.spin = es.spin;
       puppet.strikeMs = es.strikeMs;
       puppet.spell = es.spell;
       if (es.type === 'shadow_thief') {
@@ -1157,7 +1169,7 @@ export class GuestWorldRenderer {
       seen.add(z.id);
       let art = map.get(z.id);
       if (!art) {
-        art = new ProjectileZone(this.scene, z.x, z.groundY, isSanctuary);
+        art = new ProjectileZone(this.scene, z.x, z.groundY, isSanctuary ? 'sanctuary' : (z.variant ?? 'holy'));
         map.set(z.id, art);
       }
       art.sync(z.lifeMs);

@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { CLASS_LIST } from '../data/classes';
 import { createInitialRingSlots } from '../data/items';
 import { STAGE_DEFS } from '../data/stages';
+import { loadArcadeRecords, type RunDifficulty } from '../systems/ArcadeRun';
+import { levelBonuses, LEVEL_XP_THRESHOLDS } from '../systems/HeroProgression';
 import { HeroSelection, destinations, type Command } from '../graphics/select/HeroSelection';
 import { InputManager } from '../systems/InputManager';
 import { soundEngine } from '../audio/SoundEngine';
@@ -13,6 +15,7 @@ export class TitleScene extends Phaser.Scene {
   private inputMgr!: InputManager;
   private selectedIdx = 0;
   private selectedStageIdx = 0;
+  private difficulty: RunDifficulty = 'normal';
   private navCooldown = 0;
   private inputGuardMs = 0;
   private leaving = false;
@@ -70,12 +73,13 @@ export class TitleScene extends Phaser.Scene {
     else if (e.code === 'KeyE') this.command('ending');
     else if (e.code === 'KeyN') this.command('coop');
     else if (e.code === 'KeyT') this.command('arena');
+    else if (e.code === 'KeyG') this.command('difficulty');
     else if (e.code === 'KeyH') this.command('guide');
     else if (e.code === 'KeyM') this.command('mute');
     else if (e.code === 'F2') this.command('crt');
     else if (e.code === 'Escape' || e.code === 'Backspace') this.command('close');
     else if (e.code === 'Enter' || e.code === 'NumpadEnter') this.command('play');
-    else if (/^(?:Digit|Numpad)[1-8]$/.test(e.code)) this.selectStage(Number(e.code.slice(-1)) - 1);
+    else if (/^(?:Digit|Numpad)[1-9]$/.test(e.code)) this.selectStage(Number(e.code.slice(-1)) - 1);
     else {
       // Capture short taps even when both key events occur in one frame.
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') this.selectClass(this.selectedIdx - 1);
@@ -94,6 +98,7 @@ export class TitleScene extends Phaser.Scene {
     if (this.selectedIdx !== index) soundEngine.playMenuTick();
     this.selectedIdx = index;
     this.view.selectHero(index);
+    this.refreshBadges();
   }
 
   private selectStage(idx: number): void {
@@ -105,7 +110,26 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private refreshBadges(): void {
-    this.view.refresh(Boolean(this.registry.get('crtEnabled')), soundEngine.isMuted());
+    const records = loadArcadeRecords();
+    const heroId = CLASS_LIST[this.selectedIdx].id;
+    if (this.difficulty === 'loop2' && !records.loop2Unlocked) {
+      this.difficulty = 'normal';
+    }
+    this.view.refresh(
+      Boolean(this.registry.get('crtEnabled')),
+      soundEngine.isMuted(),
+      this.difficulty,
+      records.bestByHero[heroId],
+      records.loop2Unlocked
+    );
+  }
+
+  private cycleDifficulty(): void {
+    const { loop2Unlocked } = loadArcadeRecords();
+    const order: RunDifficulty[] = loop2Unlocked ? ['normal', 'nightmare', 'loop2'] : ['normal', 'nightmare'];
+    const idx = order.indexOf(this.difficulty);
+    this.difficulty = order[(idx + 1) % order.length];
+    soundEngine.playMenuTick();
   }
 
   private command(key: Command): void {
@@ -117,6 +141,7 @@ export class TitleScene extends Phaser.Scene {
     this.unlock();
     if (key === 'mute') soundEngine.toggleMute();
     else if (key === 'crt') this.registry.set('crtEnabled', !this.registry.get('crtEnabled'));
+    else if (key === 'difficulty') this.cycleDifficulty();
     else if (key === 'guide' || key === 'destinations') {
       this.view.toggle(key);
       soundEngine.playMenuOpen();
@@ -139,7 +164,7 @@ export class TitleScene extends Phaser.Scene {
   public openCoopLobby(): void {
     soundEngine.unlock();
     soundEngine.playMenuOpen();
-    this.scene.start('LobbyScene', { classId: CLASS_LIST[this.selectedIdx].id });
+    this.scene.start('LobbyScene', { classId: CLASS_LIST[this.selectedIdx].id, difficulty: this.difficulty });
   }
 
   private startArena(): void {
@@ -148,7 +173,7 @@ export class TitleScene extends Phaser.Scene {
     const stage = destinations[this.selectedStageIdx];
     this.scene.start('ArenaScene', {
       classId: CLASS_LIST[this.selectedIdx].id,
-      stageId: stage === 'shop' ? 'stage1' : stage,
+      stageId: stage === 'shop' || stage === 'dragon_lair' ? 'stage1' : stage,
     });
   }
 
@@ -157,16 +182,20 @@ export class TitleScene extends Phaser.Scene {
     soundEngine.playGoChime();
     const chosen = CLASS_LIST[this.selectedIdx];
     const stageId = destinations[this.selectedStageIdx];
-    const gold = { stage1: 0, shop: 850, stage2a: 450, stage2b: 450, stage3: 750, stage4: 950, stage4b: 950, stage5: 1200 }[
-      stageId
-    ];
+    const gold = {
+      stage1: 0, shop: 850, stage2a: 450, stage2b: 450, stage3: 750, stage4: 950, stage4b: 950, stage5: 1200, dragon_lair: 1100,
+    }[stageId];
+    const startLevel = {
+      stage1: 1, shop: 1, stage2a: 2, stage2b: 2, stage3: 3, stage4: 4, stage4b: 4, stage5: 5, dragon_lair: 5,
+    }[stageId];
+    const startMaxHp = chosen.stats.hp + levelBonuses(startLevel).maxHpBonus;
     const carryover =
-      stageId === 'stage1'
+      stageId === 'stage1' && this.difficulty === 'normal'
         ? undefined
         : {
             classId: chosen.id,
-            hp: chosen.stats.hp,
-            maxHp: chosen.stats.hp,
+            hp: startMaxHp,
+            maxHp: startMaxHp,
             score: 0,
             gold,
             kills: 0,
@@ -175,11 +204,16 @@ export class TitleScene extends Phaser.Scene {
             ringSlots: createInitialRingSlots(chosen),
             hpUpgradesPurchased: 0,
             unlockedSkills: [],
-            ownedWeapons: ['iron_default'],
-            equippedWeaponId: 'iron_default',
+            ownedWeapons: ['iron_default' as const],
+            equippedWeaponId: 'iron_default' as const,
+            heroLevel: startLevel,
+            heroXp: LEVEL_XP_THRESHOLDS[startLevel - 1],
+            difficulty: this.difficulty,
+            continuesUsed: 0,
           };
     if (stageId === 'shop') this.scene.start('StageTransitionScene', { carryover });
-    else this.scene.start(STAGE_DEFS[stageId].sceneKey, { stageId, classId: chosen.id, carryover });
+    else if (stageId === 'dragon_lair') this.scene.start('DragonLairScene', { stageId: 'stage3', classId: chosen.id, carryover, difficulty: this.difficulty });
+    else this.scene.start(STAGE_DEFS[stageId].sceneKey, { stageId, classId: chosen.id, carryover, difficulty: this.difficulty });
   }
 
   public override update(time: number, delta: number): void {

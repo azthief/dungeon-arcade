@@ -71,7 +71,7 @@ export interface BossCallbacks {
 }
 
 const markerHeight: Partial<Record<BossPose['kind'], number>> = {
-  archdemon: 245, ignis: 285, mimic: 126, vesper: 253, arachne: 145, lich: 198,
+  archdemon: 245, ignis: 285, mimic: 126, vesper: 253, crimson_dragon: 268, arachne: 145, lich: 198,
   minotaur: 181, gargoyle: 173, griffin: 181, chimera: 177, corona: 186, malakor: 180,
 };
 

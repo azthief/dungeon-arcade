@@ -1,13 +1,16 @@
 import Phaser from 'phaser';
 import { soundEngine } from '../audio/SoundEngine';
 import { ProjectileArt } from '../graphics/fx/ProjectileArt';
-import { ProjectileZone, holyFire, sanctuary } from '../graphics/fx/ProjectileZone';
+import { ProjectileZone, holyFire, oilFire, sanctuary } from '../graphics/fx/ProjectileZone';
 
 export type ProjectileKind =
   | 'dagger'
   | 'silver_bolt'
   | 'holy_orb'
   | 'holy_flask'
+  | 'oil_flask'
+  | 'war_hammer'
+  | 'trap_arrow'
   | 'cultist_orb'
   | 'cultist_soul'
   | 'boss_shockwave'
@@ -43,7 +46,13 @@ export class Projectile {
   public hitSet = new Set<object>();
 
   public get isMagic(): boolean {
-    return this.kind !== 'dagger' && this.kind !== 'silver_bolt';
+    return (
+      this.kind !== 'dagger' &&
+      this.kind !== 'silver_bolt' &&
+      this.kind !== 'war_hammer' &&
+      this.kind !== 'oil_flask' &&
+      this.kind !== 'trap_arrow'
+    );
   }
 
   public get inflictsBurn(): boolean {
@@ -126,7 +135,11 @@ export class Projectile {
     this.sync(0);
   }
 
-  public update(dtSec: number, onHolyFlaskLand?: (x: number, groundY: number) => void): void {
+  public update(
+    dtSec: number,
+    onHolyFlaskLand?: (x: number, groundY: number) => void,
+    onOilFlaskLand?: (x: number, groundY: number) => void
+  ): void {
     if (!this.active) return;
     this.lifeMs -= dtSec * 1000;
     if (this.lifeMs <= 0) {
@@ -136,17 +149,20 @@ export class Projectile {
 
     this.x += this.vx * dtSec;
     this.groundY += this.vy * dtSec;
-    if (this.kind === 'holy_flask') {
+    if (this.kind === 'holy_flask' || this.kind === 'oil_flask') {
       this.z += this.vz * dtSec;
-      this.vz -= 980 * dtSec;
-      this.sprite.angle += 460 * dtSec;
+      this.vz -= (this.kind === 'oil_flask' ? 960 : 980) * dtSec;
+      this.sprite.angle += (this.kind === 'oil_flask' ? 480 : 460) * dtSec;
       if (this.z <= 0) {
         this.z = 0;
         soundEngine.playHolyWater();
-        onHolyFlaskLand?.(this.x, this.groundY);
+        if (this.kind === 'oil_flask') onOilFlaskLand?.(this.x, this.groundY);
+        else onHolyFlaskLand?.(this.x, this.groundY);
         this.destroy();
         return;
       }
+    } else if (this.kind === 'war_hammer') {
+      this.sprite.angle += (this.vx >= 0 ? 780 : -780) * dtSec;
     } else if (this.kind === 'silver_bolt' && this.vz !== 0) {
       this.z += this.vz * dtSec;
       if (this.z <= 2) {
@@ -172,22 +188,38 @@ export class Projectile {
 }
 
 /**
- * Burning Holy Water ground fire pool (3.5s AoE DoT, bonus vs undead).
+ * Burning ground fire pool:
+ * - 'holy': Holy Water (3.5s AoE DoT, bonus vs undead, cleanses grounded allies)
+ * - 'oil': Burning Oil Flask (4.2s wider rapid fire DoT, physical/fire so it melts magic-immune bosses)
  */
 export class HolyFirePool {
   public x: number;
   public groundY: number;
-  public radiusX = holyFire.radiusX;
-  public radiusY = holyFire.radiusY;
-  public lifeMs = holyFire.duration;
+  public radiusX: number;
+  public radiusY: number;
+  public lifeMs: number;
   public tickTimer = 0;
   public active = true;
+  public readonly variant: 'holy' | 'oil';
+  private readonly tickIntervalMs: number;
   private readonly art: ProjectileZone;
 
-  constructor(scene: Phaser.Scene, x: number, groundY: number, public readonly owner?: import('./Player').Player) {
+  constructor(
+    scene: Phaser.Scene,
+    x: number,
+    groundY: number,
+    public readonly owner?: import('./Player').Player,
+    variant: 'holy' | 'oil' = 'holy'
+  ) {
     this.x = x;
     this.groundY = groundY;
-    this.art = new ProjectileZone(scene, x, groundY, false);
+    this.variant = variant;
+    const spec = variant === 'oil' ? oilFire : holyFire;
+    this.radiusX = spec.radiusX;
+    this.radiusY = spec.radiusY;
+    this.lifeMs = spec.duration;
+    this.tickIntervalMs = variant === 'oil' ? 240 : 280;
+    this.art = new ProjectileZone(scene, x, groundY, variant);
   }
 
   public touchesGround(actor: { x: number; groundY: number; z: number }): boolean {
@@ -206,7 +238,7 @@ export class HolyFirePool {
       return;
     }
     if (this.tickTimer <= 0) {
-      this.tickTimer = 280;
+      this.tickTimer = this.tickIntervalMs;
       onTick(this.x, this.groundY, this.radiusX, this.radiusY);
     }
 

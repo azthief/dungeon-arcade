@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { selectionArt } from '../graphics/select/HeroSelection';
 import { CLASS_LIST, CLASS_MAP } from '../data/classes';
 import { STAGE_DEFS } from '../data/stages';
+import { difficultyConfig, loadArcadeRecords, type RunDifficulty } from '../systems/ArcadeRun';
 import { ClassId, StageId } from '../types/game';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
@@ -28,6 +29,7 @@ export class LobbyScene extends Phaser.Scene {
   private unsubs: Array<() => void> = [];
   private selectedClass: ClassId = 'paladin';
   private selectedStage: StageId = 'stage1';
+  private selectedDifficulty: RunDifficulty = 'normal';
   private relayUrlInput = resolveDefaultRelayUrl();
   private playerName = '모험가';
   private roomCodeInput = '';
@@ -40,9 +42,10 @@ export class LobbyScene extends Phaser.Scene {
     super('LobbyScene');
   }
 
-  public init(data?: { classId?: ClassId }): void {
+  public init(data?: { classId?: ClassId; difficulty?: RunDifficulty }): void {
     this.selectedClass = data?.classId ?? 'paladin';
     this.selectedStage = 'stage1';
+    this.selectedDifficulty = data?.difficulty ?? 'normal';
     this.relayUrlInput = coopManager.relayUrl || resolveDefaultRelayUrl();
     this.statusMsg = '';
     this.statusOk = false;
@@ -206,6 +209,13 @@ export class LobbyScene extends Phaser.Scene {
       (s) =>
         `<option value="${s.id}" ${s.id === this.selectedStage ? 'selected' : ''}>${this.escapeHtml(s.label)}</option>`
     ).join('');
+
+    const diffOptions: RunDifficulty[] = loadArcadeRecords().loop2Unlocked
+      ? ['normal', 'nightmare', 'loop2']
+      : ['normal', 'nightmare'];
+    const diffSelectHtml = diffOptions
+      .map((d) => `<option value="${d}" ${d === this.selectedDifficulty ? 'selected' : ''}>난이도: ${difficultyConfig(d).labelKo}</option>`)
+      .join('');
 
     this.overlayEl.innerHTML = `
       <div class="coop-panel">
@@ -419,6 +429,13 @@ export class LobbyScene extends Phaser.Scene {
         `<option value="${s.id}" ${s.id === room.startStageId ? 'selected' : ''}>${this.escapeHtml(s.label)}</option>`
     ).join('');
 
+    const diffOptions: RunDifficulty[] = loadArcadeRecords().loop2Unlocked
+      ? ['normal', 'nightmare', 'loop2']
+      : ['normal', 'nightmare'];
+    const diffSelectHtml = diffOptions
+      .map((d) => `<option value="${d}" ${d === this.selectedDifficulty ? 'selected' : ''}>난이도: ${difficultyConfig(d).labelKo}</option>`)
+      .join('');
+
     this.overlayEl.innerHTML = `
       <div class="coop-panel">
         <div class="coop-header">
@@ -437,7 +454,8 @@ export class LobbyScene extends Phaser.Scene {
           <div style="display:flex; gap:8px; align-items:center;">
             ${
               isHost
-                ? `<select class="coop-select" style="width:230px; margin-bottom:0;" data-testid="lobby-stage-select">${stageOptionsHtml}</select>`
+                ? `<select class="coop-select" style="width:195px; margin-bottom:0;" data-testid="lobby-stage-select">${stageOptionsHtml}</select>
+                   <select class="coop-select" style="width:140px; margin-bottom:0;" data-testid="lobby-diff-select">${diffSelectHtml}</select>`
                 : `<span style="font-size:12px; color:#ffd98a; font-weight:700;">출정 구역: ${this.escapeHtml(STAGE_DEFS[room.startStageId]?.stageCode ?? 'STAGE 1')} ${this.escapeHtml(STAGE_DEFS[room.startStageId]?.titleKo ?? '')}</span>`
             }
             <button class="coop-btn" data-testid="btn-copy-code">코드 복사</button>
@@ -503,6 +521,10 @@ export class LobbyScene extends Phaser.Scene {
       coopManager.updateMember({ startStageId: stageId });
     });
 
+    this.overlayEl.querySelector<HTMLSelectElement>('[data-testid="lobby-diff-select"]')?.addEventListener('change', (ev) => {
+      this.selectedDifficulty = (ev.target as HTMLSelectElement).value as RunDifficulty;
+    });
+
     this.overlayEl.querySelectorAll<HTMLButtonElement>('[data-class-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const clsId = btn.dataset.classId as ClassId;
@@ -535,6 +557,7 @@ export class LobbyScene extends Phaser.Scene {
     this.scene.start(def.sceneKey, {
       stageId: def.id,
       classId: myClassId,
+      difficulty: coopManager.isHost() ? this.selectedDifficulty : undefined,
     });
   }
 

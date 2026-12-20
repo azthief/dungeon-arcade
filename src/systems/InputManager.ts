@@ -16,7 +16,6 @@ export interface InputSnapshot {
   currentDir: NumpadDir;
   upJustPressed: boolean;
   attackPressed: boolean;
-  throwPressed: boolean;
   attackHeld: boolean;
   attackHoldMs: number;
   jumpPressed: boolean;
@@ -39,18 +38,17 @@ export interface InputSnapshot {
   helpTogglePressed: boolean;
   confirmPressed: boolean;
   cancelPressed: boolean;
-  quickSlotPressed: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  quickSlotPressed: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 }
 
 type CombatPresses = Pick<InputSnapshot,
-  'attackPressed' | 'throwPressed' | 'jumpPressed' | 'guardPressed' | 'eclipseAction' | 'specialPressed' | 'specialCommandDir' |
+  'attackPressed' | 'jumpPressed' | 'guardPressed' | 'eclipseAction' | 'specialPressed' | 'specialCommandDir' |
   'stunStrikeDir' | 'risingLauncherPressed' | 'megaCrashPressed' | 'dashTriggerDir' |
   'slideTriggerDir' | 'slideShortcutPressed'>;
 
 // Combine one-shot actions across hitstop or a network tick. Never replay held movement or UI actions.
 export function mergeCombatPresses(target: CombatPresses, next: CombatPresses): void {
   target.attackPressed ||= next.attackPressed;
-  target.throwPressed ||= next.throwPressed;
   target.jumpPressed ||= next.jumpPressed;
   target.guardPressed ||= next.guardPressed;
   target.specialPressed ||= next.specialPressed;
@@ -73,7 +71,6 @@ export function createEmptyInputSnapshot(nowMs = 0): InputSnapshot {
     currentDir: 5,
     upJustPressed: false,
     attackPressed: false,
-    throwPressed: false,
     attackHeld: false,
     attackHoldMs: 0,
     jumpPressed: false,
@@ -167,12 +164,14 @@ export class InputManager {
         FOUR: Phaser.Input.Keyboard.KeyCodes.FOUR,
         FIVE: Phaser.Input.Keyboard.KeyCodes.FIVE,
         SIX: Phaser.Input.Keyboard.KeyCodes.SIX,
+        SEVEN: Phaser.Input.Keyboard.KeyCodes.SEVEN,
         NUM1: Phaser.Input.Keyboard.KeyCodes.NUMPAD_ONE,
         NUM2: Phaser.Input.Keyboard.KeyCodes.NUMPAD_TWO,
         NUM3: Phaser.Input.Keyboard.KeyCodes.NUMPAD_THREE,
         NUM4: Phaser.Input.Keyboard.KeyCodes.NUMPAD_FOUR,
         NUM5: Phaser.Input.Keyboard.KeyCodes.NUMPAD_FIVE,
         NUM6: Phaser.Input.Keyboard.KeyCodes.NUMPAD_SIX,
+        NUM7: Phaser.Input.Keyboard.KeyCodes.NUMPAD_SEVEN,
       };
       for (const [name, code] of Object.entries(mapping)) {
         this.keys[name] = kb.addKey(code, true, false);
@@ -488,8 +487,6 @@ export class InputManager {
     const eclipseAction = this.pendingEclipse ?? (pad.btnJustDown[11] ? (guardHeld ? 'release' : 'step') : null);
     this.pendingEclipse = null;
     const guardPressed = this.justDown('L') || this.justDown('C') || !!pad.btnJustDown[1];
-    // Only the gamepad uses the B + X chord. Keyboard throws have their own key.
-    const throwPressed = this.justDown('V') || (attackPressed && !!pad.btnDown[1] && !!pad.btnJustDown[2]);
     const specialPressed = this.justDown('U') || !!pad.btnJustDown[3];
     const ringTogglePressed = this.justDown('TAB') || !!pad.btnJustDown[5];
     const ringPrevPressed = this.justDown('Q') || !!pad.btnJustDown[4];
@@ -501,13 +498,14 @@ export class InputManager {
       rawAttackPressed || this.justDown('ENTER') || spaceJustDown || !!pad.btnJustDown[0] || !!pad.btnJustDown[9];
     const cancelPressed = this.justDown('ESC') || this.justDown('BACKSPACE') || guardPressed;
 
-    let quickSlotPressed: 0 | 1 | 2 | 3 | 4 | 5 | 6 = 0;
+    let quickSlotPressed: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 = 0;
     if (this.justDown('ONE') || this.justDown('NUM1')) quickSlotPressed = 1;
     else if (this.justDown('TWO') || this.justDown('NUM2')) quickSlotPressed = 2;
     else if (this.justDown('THREE') || this.justDown('NUM3')) quickSlotPressed = 3;
     else if (this.justDown('FOUR') || this.justDown('NUM4')) quickSlotPressed = 4;
     else if (this.justDown('FIVE') || this.justDown('NUM5')) quickSlotPressed = 5;
     else if (this.justDown('SIX') || this.justDown('NUM6')) quickSlotPressed = 6;
+    else if (this.justDown('SEVEN') || this.justDown('NUM7')) quickSlotPressed = 7;
 
     this.presses.clear();
     return {
@@ -517,7 +515,6 @@ export class InputManager {
       currentDir,
       upJustPressed,
       attackPressed,
-      throwPressed,
       attackHeld,
       attackHoldMs,
       jumpPressed,

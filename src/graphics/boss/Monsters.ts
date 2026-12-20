@@ -249,3 +249,99 @@ export function vesper(d: Ink, p: BossPose): void {
     }
   });
 }
+
+const scarlet = ['#ffd8ad', '#e02828', '#831122', '#2b0612'];
+
+export function crimsonDragon(d: Ink, p: BossPose): void {
+  const { state, t } = p;
+  const phase2 = p.phase >= 2;
+  const glow = phase2 ? '#ff6a1f' : '#ff3b22';
+  const rest = state === 'landed_recover';
+  const rush = state === 'swoop_rush';
+  const breath = state.startsWith('breath');
+  const roar = breath || state === 'phase2_roar' || state === 'meteor_roar';
+  const rise = state === 'swoop_rise';
+  const tailLift = state === 'tail_windup';
+  const flap = rest
+    ? 0.72
+    : rush
+      ? -0.58
+      : rise || state === 'wing_windup'
+        ? 1.05
+        : state === 'wing_flap'
+          ? -1.05
+          : Math.sin(t * (state === 'wing_buffet' || phase2 ? 12 : 6.8));
+  const y = rest ? -42 : -62 + Math.sin(t * 4.6) * 3.5;
+
+  d.at(0, y, 0, () => {
+    d.glow(-6, -12, phase2 ? 112 : 84, glow, phase2 ? 0.52 : 0.34);
+    d.at(8, -22, -0.25, () => wing(d, 1.24, flap, glow, scarlet, true));
+
+    // Sweeping plated tail
+    let x = -34;
+    let dy = 6;
+    for (let i = 0; i < 10; i++) {
+      const tx = x - 13;
+      const ty = tailLift
+        ? -i * i * 1.32 + 4 * Math.sin(t * 16)
+        : state === 'tail_slam'
+          ? i * 4.2
+          : 12 + Math.sin(i * 0.45 - t * 4.4) * i * 2.2 - i * i * 0.48;
+      d.limb(x, dy, tx, ty, 13 - i, 10 - i, scarlet);
+      d.poly([x + 6, dy - 6, x - 9, dy - 22 + i, x - 3, dy - 2], i % 2 ? '#ffbd52' : scarlet[1], ink, 1.4);
+      x = tx;
+      dy = ty;
+    }
+    d.poly([x - 16, dy - 10, x + 2, dy, x - 14, dy + 10], '#ffcf6b', ink, 1.6);
+
+    // Near wing
+    d.at(-16, -21, rest ? -0.45 : 0.05, () => wing(d, rest ? 1.12 : 1.54, flap, glow, scarlet, true), -1, 1);
+
+    // Muscular dragon torso + golden belly plates + molten heart gem
+    d.oval(-4, 2, 56, 34, d.metal(-30, 62, scarlet), ink, 2.8);
+    for (let i = -2; i <= 2; i++) {
+      d.at(i * 14 - 4, 15, i * 0.05, () => {
+        d.path('M-11 -6Q0 9 11 -6L8 7Q0 16 -8 7Z', d.metal(-6, 20, gold), ink, 1.4);
+      });
+    }
+    d.jewel(14, 0, phase2 ? 14 : 11, glow);
+    d.glow(14, 0, phase2 ? 32 : 20, '#ffae38', phase2 ? 0.85 : 0.52);
+
+    // Claws
+    for (const side of [-1, 1]) {
+      const ex = side * (rush ? 46 : 26) - 2;
+      const ey = rest ? 25 : 37 + 5 * Math.sin(t * 4.2 + side);
+      d.limb(side * 22, 10, ex, ey, 10, 6, scarlet);
+      talons(d, ex, ey + 2, 1.08);
+    }
+
+    // Articulated neck & horned scarlet dragon skull
+    const hx = rush || rise ? 78 : 62;
+    const hy = rest ? -2 : breath ? -21 : -32 + Math.cos(t * 4.5) * 4;
+    d.limb(22, -6, 34, -31, 18, 15, scarlet);
+    d.limb(34, -31, hx, hy, 15, 12, scarlet);
+    d.at(hx, hy, rise ? 0.52 : breath ? 0.06 : rush ? -0.24 : 0, () => {
+      for (let i = 0; i < 3; i++) d.horn(-10, -10 + i * 5.5, -1.4 - i * 0.34, 1.25 - i * 0.22, gold);
+      d.at(2, 9, roar ? 0.62 : 0.1 + 0.07 * Math.sin(t * 5), () => {
+        d.path('M-11 -7Q6 3 41 -1L35 9L9 14L-14 6Z', d.metal(-4, 18, scarlet), ink, 1.6);
+        for (let i = 0; i < 3; i++) d.poly([10 + i * 9, 3, 15 + i * 9, -6, 16 + i * 9, 3], '#fff2d0', ink, 1.1);
+      });
+      d.path(
+        'M-21 -14L-27 -32L-4 -22L12 -28L20 -12L40 -7L46 -14L46 4L35 10L12 7L2 15L-13 8L-25 14L-16 -2Z',
+        d.metal(-26, 40, scarlet),
+        ink,
+        2.5
+      );
+      d.poly([-8, -11, 12, -6, 7, 0, -4, -3], '#ffe459');
+      d.glow(4, -6, 15, glow, 0.8);
+      for (let i = 0; i < 3; i++) {
+        d.poly([12 + i * 9, 6, 16 + i * 9, i === 2 ? 20 : 14, 19 + i * 9, 6], '#fff2d0', ink, 1.1);
+      }
+      if (roar) d.glow(28, 16, 36, '#ff6d1f', 0.94);
+      if (state === 'breath_windup') {
+        d.glow(42, 16, 28 + 6 * Math.sin(t * 18), '#ffae38', 0.95);
+        d.oval(42, 16, 8, 8, '#fff7cf', null);
+      }
+    });
+  });
+}

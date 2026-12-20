@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
-import { ClassId, StageResultData } from '../types/game';
+import { CarryoverState, ClassId, RingItemId, StageResultData } from '../types/game';
 import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame } from '../graphics/PortraitUI';
 import { InputManager } from '../systems/InputManager';
@@ -9,6 +9,8 @@ import { coopManager } from '../net/CoopManager';
 import { createEndingCinematic, type CinematicPlayer } from '../intro/introController';
 import { UI_FONT } from '../systems/BattleHud';
 import { STAGE_DEFS } from '../data/stages';
+import { createInitialRingSlots } from '../data/items';
+import { difficultyConfig, isOneCoinClear, recordArcadeRunResult } from '../systems/ArcadeRun';
 import { getBackgroundConfig, getExternalBackgroundKey, hasExternalBackground } from '../assets/AssetManifest';
 
 const CLASS_EPILOGUES: Record<ClassId, [title: string, ...lines: string[]]> = {
@@ -85,6 +87,11 @@ export class EndingScene extends Phaser.Scene {
       maxCombo: data?.maxCombo ?? 0,
       elapsedSeconds: data?.elapsedSeconds ?? 0,
       remainingHpRatio: data?.remainingHpRatio ?? 1,
+      heroLevel: data?.heroLevel ?? data?.carryover?.heroLevel ?? 1,
+      sunBellAwakened: data?.sunBellAwakened,
+      difficulty: data?.difficulty ?? data?.carryover?.difficulty ?? 'normal',
+      continuesUsed: data?.continuesUsed ?? data?.carryover?.continuesUsed ?? 0,
+      dragonSlain: data?.dragonSlain ?? data?.carryover?.dragonSlain ?? false,
       carryover: data?.carryover,
     };
   }
@@ -141,6 +148,16 @@ export class EndingScene extends Phaser.Scene {
       lifespan: 3800,
       frequency: 75,
       tint: [0xfff4b8, 0xffd066, 0xffa65c],
+    });
+
+    recordArcadeRunResult({
+      classId: this.resultData.classId,
+      difficulty: this.resultData.difficulty ?? 'normal',
+      score: this.resultData.score,
+      victory: true,
+      finalClear: true,
+      continuesUsed: this.resultData.continuesUsed ?? 0,
+      dragonSlain: this.resultData.dragonSlain,
     });
 
     this.buildRecord();
@@ -300,8 +317,18 @@ export class EndingScene extends Phaser.Scene {
     const rankColors = { S: '#ffe87a', A: '#ffb36d', B: '#93e6ff', C: '#e0d0e8' };
     frame.fillStyle(0x281824).fillCircle(156, 332, 46);
     frame.lineStyle(1, gold, 0.9).strokeCircle(156, 332, 46).strokeCircle(156, 332, 42);
-    this.text(156, 310, '등급', 12, '#e6c8a8');
+    this.text(156, 310, `LV.${result.heroLevel ?? 1}  등급`, 12, '#e6c8a8');
     this.text(156, 343, rank, 40, rankColors[rank]);
+    const continues = result.continuesUsed ?? 0;
+    const oneCoin = isOneCoinClear(true, continues);
+    const diffCfg = difficultyConfig(result.difficulty ?? 'normal');
+    const seals = [
+      oneCoin ? '★ 1CC 달성' : `컨티뉴 ${continues}회`,
+      diffCfg.labelKo,
+      result.sunBellAwakened ? '☀ 태양의 종' : null,
+      result.dragonSlain ? '🐉 용살자' : null,
+    ].filter(Boolean);
+    this.text(center, 279, seals.join('   ·   '), 12, oneCoin ? '#ffe87a' : '#d8c4dd');
 
     const time = Math.floor(result.elapsedSeconds);
     const duration = Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0');
@@ -325,7 +352,7 @@ export class EndingScene extends Phaser.Scene {
 
   private buildMenu(): void {
     const guest = coopManager.isGuest();
-    if (!guest) this.addActionButton(210, '처음부터 다시 플레이', () => this.replayFromStart());
+    if (!guest) this.addActionButton(210, '2회차 루프 출정 (계승)', () => this.replayFromStart());
     this.addActionButton(guest ? 345 : 480, '엔딩 다시 보기   [O]', () => this.playFilm());
     this.addActionButton(guest ? 615 : 750, '타이틀 화면   [Esc]', () => this.returnToTitle());
     this.refreshButtonVisuals();
@@ -380,11 +407,72 @@ export class EndingScene extends Phaser.Scene {
     if (this.transitioning || coopManager.isGuest()) return;
     this.transitioning = true;
     soundEngine.playGoChime();
+    const cls = CLASS_MAP[this.resultData.classId];
+    const carry = this.resultData.carryover;
+    const defaultRings = (c: typeof cls): Array<{ id: RingItemId; count: number }> =>
+      createInitialRingSlots(c).map((s) => ({ id: s.id as RingItemId, count: s.count }));
+    const loopCarry: CarryoverState = carry
+      ? {
+          ...carry,
+          hp: carry.maxHp,
+          score: 0,
+          kills: 0,
+          maxCombo: 0,
+          elapsedSeconds: 0,
+          ringSlots: defaultRings(cls),
+          difficulty: 'loop2',
+          continuesUsed: 0,
+          dragonSlain: false,
+        }
+      : {
+          classId: cls.id,
+          hp: cls.stats.hp,
+          maxHp: cls.stats.hp,
+          score: 0,
+          gold: 500,
+          kills: 0,
+          maxCombo: 0,
+          elapsedSeconds: 0,
+          ringSlots: defaultRings(cls),
+          difficulty: 'loop2',
+          continuesUsed: 0,
+          dragonSlain: false,
+        };
     if (coopManager.isHost()) {
-      coopManager.partyCarryovers = {};
-      coopManager.broadcastFromHost({ kind: 'launch_stage', stageId: 'stage1', partyCarryovers: {} });
+      const partyCarryovers: Record<number, CarryoverState> = {};
+      for (const m of coopManager.getMembers()) {
+        const mc = coopManager.partyCarryovers[m.slot];
+        const mCls = CLASS_MAP[m.classId];
+        partyCarryovers[m.slot] = mc
+          ? {
+              ...mc,
+              hp: mc.maxHp,
+              score: 0,
+              kills: 0,
+              maxCombo: 0,
+              elapsedSeconds: 0,
+              ringSlots: defaultRings(mCls),
+              difficulty: 'loop2',
+              continuesUsed: 0,
+              dragonSlain: false,
+            }
+          : {
+              ...loopCarry,
+              classId: m.classId,
+              hp: mCls.stats.hp,
+              maxHp: mCls.stats.hp,
+              ringSlots: defaultRings(mCls),
+            };
+      }
+      coopManager.partyCarryovers = partyCarryovers;
+      coopManager.broadcastFromHost({ kind: 'launch_stage', stageId: 'stage1', partyCarryovers });
     }
-    this.scene.start('Stage1Scene', { stageId: 'stage1', classId: this.resultData.classId });
+    this.scene.start('Stage1Scene', {
+      stageId: 'stage1',
+      classId: this.resultData.classId,
+      carryover: loopCarry,
+      difficulty: 'loop2',
+    });
   }
 
   private returnToTitle(): void {

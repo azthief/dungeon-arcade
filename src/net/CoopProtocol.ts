@@ -59,7 +59,6 @@ export interface GuestInputPacket {
   // Edge-triggered actions accumulated since last packet
   upJustPressed: boolean;
   attackPressed: boolean;
-  throwPressed: boolean;
   jumpPressed: boolean;
   guardPressed: boolean;
   specialPressed: boolean;
@@ -114,6 +113,7 @@ export interface NetPlayerState {
   trailHp: number;
   alive: boolean;
   guarding: boolean;
+  crouching?: boolean;
   invuln: boolean;
   hitFlash: boolean;
   knockdown: boolean;
@@ -125,8 +125,9 @@ export interface NetPlayerState {
   eclipsePoints: number;
   eclipseMs: number;
   canFinish: boolean;
-  canThrow: boolean;
   daggerCooldownMs: number;
+  hammerCooldownMs?: number;
+  reviveProgress?: number;
   spellCooldownsMs?: number[];
   holyEmpowered: boolean;
   bloodRageRatio: number;
@@ -139,6 +140,10 @@ export interface NetPlayerState {
   equippedWeaponId: WeaponId;
   ownedWeapons: WeaponId[];
   unlockedSkills: SkillId[];
+  heroLevel?: number;
+  heroXp?: number;
+  cursedSwings?: number;
+  sunBuffMs?: number;
   ringSlots: Array<{ id: RingItemId; count: number }>;
   ringOpen: boolean;
 }
@@ -147,7 +152,6 @@ export interface NetEnemyState {
   concealed?: boolean;
   burning?: boolean;
   spell?: import('../graphics/fx/EnemyMagic').EnemySpellPose;
-  spin?: number;
   strikeMs?: number;
   id: number;
   type: RegularEnemyType;
@@ -208,6 +212,7 @@ export interface NetZoneState {
   x: number;
   groundY: number;
   lifeMs: number;
+  variant?: 'holy' | 'oil';
 }
 
 export interface NetPickupState {
@@ -224,6 +229,8 @@ export interface NetPropState {
   idx: number;
   broken: boolean;
   hp: number;
+  trapDetected?: boolean;
+  trapDisarmed?: boolean;
 }
 
 export interface NetHazardState {
@@ -329,6 +336,16 @@ export interface WorldSnapshot {
   rockfall?: NetRockfall;
   strikes: NetStrikeState[];
   secretDoors: Array<{ id: string; cleared: boolean }>;
+  sunBellRings?: number;
+  sunBellAwakened?: boolean;
+  difficulty?: import('../systems/ArcadeRun').RunDifficulty;
+  continuesUsed?: number;
+  dragonSlain?: boolean;
+  continuePrompt?: {
+    secondsLeft: number;
+    continuesUsed: number;
+    remainingCredits: number;
+  } | null;
   secretRoom?: {
     cleared: boolean;
     chestSpawned: boolean;
@@ -396,6 +413,11 @@ export interface LaunchStageSyncPayload {
   partyCarryovers: Record<number, CarryoverState>;
 }
 
+export interface LaunchDragonLairSyncPayload {
+  kind: 'launch_dragon_lair';
+  partyCarryovers: Record<number, CarryoverState>;
+}
+
 export interface ReturnTitleSyncPayload {
   kind: 'return_title';
   reason?: string;
@@ -411,6 +433,7 @@ export type HostToGuestPayload =
   | StageResultSyncPayload
   | OpenShopSyncPayload
   | LaunchStageSyncPayload
+  | LaunchDragonLairSyncPayload
   | ReturnTitleSyncPayload;
 
 export interface BranchVoteResult {

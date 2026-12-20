@@ -97,6 +97,8 @@ function bodyLayer(scene: Phaser.Scene, kind: BossPose['kind']): Layer {
       return new Layer(scene, 370, 294, 268);
     case 'vesper':
       return new Layer(scene, 440, 306, 266);
+    case 'crimson_dragon':
+      return new Layer(scene, 468, 326, 276);
     case 'ignis':
       return new Layer(scene, 334, 414, 348);
     case 'ossian':
@@ -128,6 +130,7 @@ export class BossArtwork {
       this.kind = p.kind;
       this.body = bodyLayer(this.scene, p.kind);
       if (p.kind === 'vesper') this.body.image.setScale(this.body.image.scale * VESPER_SCALE);
+      else if (p.kind === 'crimson_dragon') this.body.image.setScale(this.body.image.scale * 1.18);
       this.ground = this.scene.add.graphics().setDepth(310);
       if (p.kind === 'ignis') {
         this.chains = this.scene.add.graphics().setDepth(354);

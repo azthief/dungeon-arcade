@@ -39,7 +39,7 @@ export const CHARMS: Record<CharmId, Charm> = {
   },
   stage3: {
     nameKo: '화로의 장갑',
-    descKo: '던지기와 충돌 피해가 35% 증가합니다.',
+    descKo: '강공격과 마무리 타격 피해가 25% 증가합니다.',
     price: 280,
     iconKey: 'charm_stage3',
     gem: '#ff5245',
@@ -75,7 +75,7 @@ export function charmBonuses(ids: readonly CharmId[]) {
     potionRatio: ids.includes('stage2a') ? 0.65 : 0.45,
     spellSupplySeconds: ids.includes('stage2a') ? 2 : 0,
     specialCooldown: ids.includes('stage2b') ? 0.8 : 1,
-    throwDamage: ids.includes('stage3') ? 1.35 : 1,
+    heavyDamageMult: ids.includes('stage3') ? 1.25 : 1,
     lightCharge: ids.includes('stage4') ? ('heavy' as const) : ('light' as const),
   };
 }

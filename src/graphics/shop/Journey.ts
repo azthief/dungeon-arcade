@@ -34,8 +34,8 @@ const routes = {
   ],
   stage5: [
     'archdemon',
-    '붉은 일식이 시작되면 빛나는 태양 문양으로 피하고 태양의 종을 울리세요.',
-    '대검을 든 군주를 쓰러뜨려도 방심하지 마세요. 마룡으로 변한 아슈바엘이 불길을 내뿜습니다.',
+    '붉은 일식이 오면 태양 문양으로 피하고 태양의 종을 울리세요.',
+    '일식의 군주를 쓰러뜨리면 마룡 각성 최종전이 이어집니다.',
   ],
 } as const;
 
@@ -74,13 +74,33 @@ function route(id: keyof typeof routes, vote: boolean, corners: string) {
   </button>`;
 }
 
+function dragonLairCard(corners: string): string {
+  const bg = getBackgroundConfig('stage3');
+  const scenery = bg?.enabled ? resolvePublicAssetUrl(bg.path) : '';
+  const grid = layouts.vesper;
+  return `<button class="route dragon-lair" data-route="dragon_lair" style="--tone:#ff9b42">
+    <span class="scene" style="background-image:url('${scenery}')">
+      <i class="guardian vesper dragon-tint" style="aspect-ratio:${grid.width} / ${grid.height}">
+        <img alt="" fetchpriority="low" src="${resolvePublicAssetUrl('assets/monsters/vesper.webp')}" style="width:${grid.columns * 100}%">
+      </i>
+      <span class="chapter">HIDDEN　<span aria-label="위험도 5">★★★★★</span></span>
+      <strong>홍련룡의 둥지</strong>
+    </span>
+    <span class="brief"><b>선택형 히든 보스 · 홍련룡 신나스</b>
+      <span>+2,500 G, 여명의 전설 무기, 공격력 +15% 용살자의 축복!</span>
+      <span>고위험 결전 뒤 최종 결전 Stage 5로 직행합니다.</span>
+    </span>${corners}
+  </button>`;
+}
+
 export function journey(dest: Destination, coop: boolean, ready: string, flourish: string, corners: string) {
   const choices = journeyRoutes(dest);
+  const hasDragon = dest === 'stage5';
   const fork = choices.length === 2;
   return `<section class="journey">
-    <h2>${flourish}${fork ? (coop ? '갈림길 투표' : '갈림길 선택') : '다음 여정'}${flourish}</h2>
-    <div class="paths">${choices.map(id => route(id, fork && coop, corners)).join('')}</div>
-    <p class="decision">${coop ? '전원이 준비하면 출발합니다.' : '지금까지 모은 장비와 물품을 가지고 출발합니다.'}</p>
+    <h2>${flourish}${fork ? (coop ? '갈림길 투표' : '갈림길 선택') : hasDragon ? '최종 결전 / 히든 루트' : '다음 여정'}${flourish}</h2>
+    <div class="paths">${choices.map(id => route(id, fork && coop, corners)).join('')}${hasDragon ? dragonLairCard(corners) : ''}</div>
+    <p class="decision">${coop ? '전원이 준비하면 출발합니다.' : hasDragon ? '정규 결전으로 바로 가거나, 고위험 홍련룡에게 도전할 수 있습니다.' : '지금까지 모은 장비와 물품을 가지고 출발합니다.'}</p>
     <output class="notice" hidden></output>
     <div class="travel-actions"><button class="back seal">‹　상점으로 돌아가기</button>${ready}</div>
   </section>`;

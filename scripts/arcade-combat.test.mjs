@@ -3,7 +3,7 @@ import test from 'node:test';
 import { runnerImport } from 'vite';
 
 const {
-  module: { grabTarget, ThrowArc, spinBody, FinishWindow, FINISH_WINDOW_MS, gradeWave, WaveMerit },
+  module: { FinishWindow, FINISH_WINDOW_MS, gradeWave, WaveMerit },
 } = await runnerImport('./src/systems/ArcadeCombat.ts');
 const {
   module: { trialWaves, trialScore, recordTrial, TRIAL_MS, TRIAL_FORMATIONS },
@@ -12,67 +12,6 @@ const {
 const {
   module: { CHARMS, DAWN_SHARD, charmBonuses },
 } = await runnerImport('./src/data/charms.ts');
-
-test('grab chooses the requested side, then the closest reachable target in the lane', () => {
-  const back = { x: 95, groundY: 410, z: 0, alive: true, knockdownTimer: 0 };
-  const front = { ...back, x: 145 };
-  const nearer = { ...back, x: 113 };
-  const foes = [back, front, nearer];
-  assert.equal(
-    grabTarget(100, 410, 1, foes, () => false),
-    nearer
-  );
-  assert.equal(
-    grabTarget(100, 410, -1, foes, () => false),
-    back
-  );
-  assert.equal(
-    grabTarget(100, 410, 1, foes, (e) => e === nearer),
-    front
-  );
-  assert.equal(
-    grabTarget(100, 410, 1, [back], () => false),
-    back
-  );
-  const invalid = [{ x: 165 }, { groundY: 440 }, { alive: false }, { z: 13 }, { knockdownTimer: 2 }].map((v) => ({
-    ...nearer,
-    ...v,
-  }));
-  assert.equal(
-    grabTarget(100, 410, 1, invalid, () => false),
-    undefined
-  );
-});
-
-test('throw lands on the same spot at 20 and 60 FPS in both directions', () => {
-  for (const frame of [16, 50])
-    for (const dir of [1, -1]) {
-      const arc = new ThrowArc(490, 390, 410, 480, dir, 30, 930);
-      let pos = arc.advance(frame);
-      assert.equal(pos.released, false);
-      assert.ok(pos.z > 0);
-      for (let i = 0; !pos.landed && i < 40; i++) pos = arc.advance(frame);
-      assert.deepEqual(pos, { x: 480 + 276 * dir, y: 410, z: 0, released: true, landed: true });
-      assert.equal(arc.rotation, dir * 360);
-      assert.equal(arc.wall, false);
-    }
-});
-
-test('an over-the-shoulder throw stops at either wall with a shorter arc', () => {
-  for (const [center, dir, end] of [
-    [50, -1, 26],
-    [910, 1, 934],
-  ]) {
-    const arc = new ThrowArc(center - dir * 40, 400, 410, center, dir, 26, 934);
-    assert.ok(arc.wall);
-    assert.ok(arc.duration < 300);
-    assert.equal(arc.advance(500).x, end);
-    const sprite = { x: center, y: 410, angle: 0 };
-    spinBody(sprite, dir * 90);
-    assert.equal(sprite.x, center - 32 * dir);
-    assert.equal(sprite.y, 378);
-  }
-});
 
 test('a timed finish requires a fresh input before expiry and resets when interrupted', () => {
   const w = new FinishWindow();
@@ -113,7 +52,7 @@ test('route charms stack with later areas and reset on a new run', () => {
   assert.equal(crypt.potionRatio, 0.65);
   assert.equal(crypt.spellSupplySeconds, 2);
   assert.equal(crypt.specialCooldown, 1);
-  assert.equal(crypt.throwDamage, 1.35);
+  assert.equal(crypt.heavyDamageMult, 1.25);
   assert.equal(crypt.lightCharge, 'heavy');
   const abbey = charmBonuses(['stage2b']);
   assert.equal(abbey.potionRatio, 0.45);
@@ -125,7 +64,7 @@ test('route charms stack with later areas and reset on a new run', () => {
     potionRatio: 0.45,
     spellSupplySeconds: 0,
     specialCooldown: 1,
-    throwDamage: 1,
+    heavyDamageMult: 1,
     lightCharge: 'light',
   });
 });

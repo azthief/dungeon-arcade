@@ -80,6 +80,10 @@
   background-repeat: no-repeat;
   mix-blend-mode: screen;
 }
+#waystation .custom-ware {
+  mix-blend-mode: normal;
+  filter: drop-shadow(0 0.12em 0.32em #000c);
+}
 #waystation.crt::after {
   content: '';
   position: absolute;
@@ -126,7 +130,8 @@
     0 0 0.75em 0.37em #b87a4538;
 }
 #waystation .hero {
-  width: 20.5em;
+  width: 19em;
+  flex-shrink: 0;
 }
 #waystation .hero > div {
   display: flex;
@@ -163,8 +168,9 @@
   transition: width 0.32s;
 }
 #waystation .gear {
-  width: 24.4em;
-  padding-left: 1.9em;
+  width: 21em;
+  flex-shrink: 0;
+  padding-left: 1.4em;
   display: grid;
   gap: 0.4em;
   border-left: 1px solid #92694677;
@@ -180,32 +186,39 @@
 #waystation .pack {
   display: flex;
   justify-content: space-evenly;
+  align-items: center;
   flex: 1;
+  min-width: 0;
+  gap: 0.2em;
+  padding-inline: 0.4em;
   border-inline: 1px solid #92694677;
 }
 #waystation .pack span {
   display: flex;
   align-items: center;
-  gap: 0.22em;
+  flex-shrink: 0;
+  gap: 0.14em;
 }
 #waystation .pack .incantation {
   font-weight: bold;
   font-size: 1.25em;
   text-shadow: 0 0 1em currentColor;
 }
-#waystation .pack i {
-  width: 2.9em;
-  height: 2.9em;
+#waystation .pack :is(i, svg) {
+  width: 2.25em;
+  height: 2.25em;
+  flex: 0 0 2.25em;
 }
 #waystation .pack b {
-  font: bold 1.68em var(--roman);
+  font: bold 1.42em var(--roman);
 }
 #waystation .purse {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.8em;
-  min-width: 12.1em;
+  flex-shrink: 0;
+  gap: 0.55em;
+  min-width: 10.6em;
 }
 #waystation .purse i {
   width: 3.55em;
@@ -678,6 +691,10 @@
 #waystation .item .ware {
   mix-blend-mode: normal;
 }
+#waystation .item .custom-ware {
+  width: 3.7em;
+  height: 3.7em;
+}
 #waystation .details {
   display: grid;
   gap: 0.23em;
@@ -864,6 +881,13 @@
 #waystation [data-route='stage4b'] .scene {
   background-color: #c37bfd;
   background-blend-mode: multiply;
+}
+#waystation [data-route='dragon_lair'] .scene {
+  background-color: #ff4526;
+  background-blend-mode: multiply;
+}
+#waystation .guardian.dragon-tint img {
+  filter: hue-rotate(155deg) saturate(1.95) brightness(1.08);
 }
 #waystation .chapter,
 #waystation .scene strong {

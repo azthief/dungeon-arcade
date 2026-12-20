@@ -3,12 +3,13 @@ import { CLASS_LIST } from '../../data/classes';
 import { MAGE_SPELLS } from '../../data/mageSpells';
 import { awakenings, AWAKENING_CHANCE } from '../../systems/Awakening';
 import { STAGE_DEFS } from '../../data/stages';
+import { difficultyConfig, type HeroArcadeRecord, type RunDifficulty } from '../../systems/ArcadeRun';
 import type { ClassId, StageId } from '../../types/game';
 import { getPortraitAssetUrl } from '../PortraitUI';
 import { Forecourt } from './Forecourt';
 import './selection.css';
 
-export const destinations: ReadonlyArray<StageId | 'shop'> = [
+export const destinations: ReadonlyArray<StageId | 'shop' | 'dragon_lair'> = [
   'stage1',
   'shop',
   'stage2a',
@@ -17,6 +18,7 @@ export const destinations: ReadonlyArray<StageId | 'shop'> = [
   'stage4',
   'stage4b',
   'stage5',
+  'dragon_lair',
 ];
 
 export function selectionArt(name: ClassId | 'bastion'): string {
@@ -41,15 +43,17 @@ const marks = [
   { x: 853, h: 282, dx: 3, tip: [81, 12] },
 ];
 
-export type Command = 'play' | 'arena' | 'coop' | 'intro' | 'ending' | 'mute' | 'crt' | 'guide' | 'destinations' | 'close';
+export type Command = 'play' | 'arena' | 'coop' | 'intro' | 'ending' | 'mute' | 'crt' | 'difficulty' | 'guide' | 'destinations' | 'close';
 type Actions = {
   chooseHero(index: number): void;
   chooseStage(index: number): void;
   command(key: Command): void;
 };
 
-function labelFor(id: StageId | 'shop') {
-  return id === 'shop' ? ['SHOP', '행상인 상점'] : [STAGE_DEFS[id].stageCode, STAGE_DEFS[id].titleKo];
+function labelFor(id: StageId | 'shop' | 'dragon_lair') {
+  if (id === 'shop') return ['SHOP', '행상인 상점'];
+  if (id === 'dragon_lair') return ['HIDDEN', '홍련룡의 둥지'];
+  return [STAGE_DEFS[id].stageCode, STAGE_DEFS[id].titleKo];
 }
 
 const star =
@@ -86,10 +90,12 @@ export class HeroSelection {
         <button data-cmd="intro"><kbd>O</kbd> 오프닝</button>
         <button data-cmd="ending" title="선택한 영웅의 엔딩 감상"><kbd>E</kbd> 엔딩</button>
         <button data-cmd="guide"><kbd>H</kbd> 전투 안내</button>
-        <span></span>
+        <span class="tools-spacer"></span>
+        <button data-cmd="difficulty" title="난이도 전환 (표준 / 악몽 / 2회차 루프)"><kbd>G</kbd> <b>표준</b></button>
         <button data-cmd="crt" aria-label="CRT 화면 전환"><kbd>F2</kbd> CRT</button>
         <button data-cmd="mute" aria-label="소리 전환"><kbd>M</kbd><span>소리</span></button>
       </div>
+      <div class="record-pill" hidden></div>
       <header>
         <h1 data-caption="붉은 일식의 성채">붉은 일식의 성채</h1>
         <div>${ornament()}<b>PLAYER SELECT</b>${ornament()}</div>
@@ -188,7 +194,8 @@ export class HeroSelection {
     this.stage = index;
     const id = destinations[index];
     const [number, name] = labelFor(id);
-    const backdrop = getAssetManifest().backgrounds?.[id === 'shop' ? 'stage1' : id];
+    const bgSlot = id === 'shop' ? 'stage1' : id === 'dragon_lair' ? 'stage3' : id;
+    const backdrop = getAssetManifest().backgrounds?.[bgSlot];
     const thumb = this.find('[data-cmd=destinations]');
     thumb.style.backgroundImage = backdrop?.enabled ? 'url("' + resolvePublicAssetUrl(backdrop.thumbnail ?? backdrop.path) + '")' : '';
     this.find('.destination b').textContent = number;
@@ -198,11 +205,31 @@ export class HeroSelection {
       .forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
   }
 
-  refresh(crt: boolean, muted: boolean) {
+  refresh(crt: boolean, muted: boolean, difficulty: RunDifficulty = 'normal', record?: HeroArcadeRecord, loop2Unlocked = false) {
     this.root.classList.toggle('crt', crt);
     this.find('[data-cmd=crt]').setAttribute('aria-pressed', String(crt));
     this.find('[data-cmd=mute]').setAttribute('aria-pressed', String(!muted));
     this.find('[data-cmd=mute] span').textContent = muted ? '음소거' : '소리';
+    const cfg = difficultyConfig(difficulty);
+    const diffBtn = this.find<HTMLButtonElement>('[data-cmd=difficulty]');
+    diffBtn.style.color = cfg.colorHex;
+    diffBtn.title = `${cfg.labelKo} · ${cfg.descKo}${loop2Unlocked ? ' (2회차 해금)' : ''}`;
+    diffBtn.querySelector('b')!.textContent = cfg.labelKo;
+    const pill = this.find('.record-pill');
+    if (record && (record.bestScore > 0 || record.best1CC || record.dragonSlain)) {
+      const tags = [
+        record.best1CC ? '★ 1CC' : null,
+        record.dragonSlain ? '🐉 용살자' : null,
+        record.nightmareClear ? '악몽 클리어' : null,
+        record.loop2Clear ? '2회차 클리어' : null,
+        record.bestScore > 0 ? `BEST ${record.bestScore.toLocaleString()}` : null,
+      ].filter(Boolean);
+      pill.textContent = tags.join(' · ');
+      pill.hidden = false;
+    } else {
+      pill.textContent = loop2Unlocked ? '★ 2회차 루프 해금' : '';
+      pill.hidden = !loop2Unlocked;
+    }
   }
 
   notice(msg: string) {
@@ -248,7 +275,8 @@ export class HeroSelection {
       ['연속기', hero.combatTraitKo],
       ['기술', 'U  ' + hero.specialNameKo + '　 /　 J + K  ' + hero.megaCrashNameKo +
         (hero.id === 'mage' ? '' : '　 /　 마법  ' + hero.magicNameKo)],
-      ['조작', 'J  공격　 K  점프　 L  방어　 Shift  대시　 V  던지기'],
+      ['조작', 'J  공격　 K  점프　 L  방어　 Shift  대시　 가드+↓  앉기'],
+      ['고급', '낙법(피격 중 K) · 다운 추격(↓+J/앉아 베기) · 벽 튕김 콤보'],
       ['일식', 'R  섬광 돌파　　 L + R  일식 해방'],
     ];
     if (hero.id === 'mage') {

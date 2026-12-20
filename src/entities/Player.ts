@@ -1,4 +1,6 @@
 import { AWAKENING_CHANCE, awakenings, type LastStand } from '../systems/Awakening';
+import { levelBonuses } from '../systems/HeroProgression';
+import { SUN_BELL_ECLIPSE_BUFF_ATK_MULT } from '../systems/SunBellRitual';
 import { charmBonuses, type CharmId } from '../data/charms';
 import { MAGE_SPELLS, spellCooldown, type MageSpell } from '../data/mageSpells';
 import { FinishWindow } from '../systems/ArcadeCombat';
@@ -28,10 +30,10 @@ export interface PlayerHitboxEvent {
   hitSet?: Set<object>;
   isComboFinisher?: boolean;
   isEclipseStep?: boolean;
-  isThrow?: boolean;
   timedFinish?: boolean;
   opensFinish?: boolean;
   isLowSweep?: boolean;
+  isOtg?: boolean;
   isStunStrike?: boolean;
   isRisingLauncher?: boolean;
   isAirAttack?: boolean;
@@ -43,7 +45,6 @@ export interface PlayerHitboxEvent {
 
 export interface PlayerCallbacks {
   onFate?: (player: Player, awakened: boolean) => void;
-  onThrow: (player: Player, dir: 1 | -1) => boolean;
   onMeleeHitbox: (evt: PlayerHitboxEvent) => void;
   onFireSilverBolt: (
     x: number,
@@ -64,6 +65,7 @@ export interface PlayerCallbacks {
   onMercenaryWhirlwindTick?: (player: Player) => void;
   onWitchHunterAirStep?: (player: Player) => void;
   onClericJumpLand?: (player: Player) => void;
+  onUkemi?: (player: Player) => void;
   onStatusDamage?: (player: Player, damage: number, status: StatusDamage) => void;
   onStatusChanged?: (player: Player, status: 'sleep' | 'wake_timeout' | 'wake_hit' | 'wake_ally' | 'poison') => void;
   onSlideDust: (x: number, groundY: number, dir: 1 | -1) => void;
@@ -104,6 +106,12 @@ export class Player extends Fighter {
   public readonly eclipse = new EclipseGauge();
   public readonly finishWindow = new FinishWindow();
   public daggerCooldownMs = 0;
+  public hammerCooldownMs = 0;
+  public heroLevel = 1;
+  public heroXp = 0;
+  public cursedSwings = 0;
+  public sunBuffTimerMs = 0;
+  public dragonSlain = false;
   public readonly spellCooldownsMs: number[];
   public charms: CharmId[] = [];
   public bonuses = charmBonuses([]);
@@ -114,11 +122,19 @@ export class Player extends Fighter {
   }
 
   public get specialCooldownMs(): number {
-    return this.classDef.specialCooldownMs * this.bonuses.specialCooldown;
+    return this.classDef.specialCooldownMs * this.bonuses.specialCooldown * levelBonuses(this.heroLevel).cooldownMult;
   }
 
-  public throwCooldown = 0;
-  private throwingMs = 0;
+  public grantSunBuff(durationMs: number): void {
+    this.sunBuffTimerMs = Math.max(this.sunBuffTimerMs, durationMs);
+  }
+
+  public setHeroProgress(level = 1, xp = 0, cursedSwings = 0): void {
+    this.heroLevel = Math.max(1, Math.floor(level));
+    this.heroXp = Math.max(0, Math.floor(xp));
+    this.cursedSwings = Math.max(0, Math.floor(cursedSwings));
+  }
+
   public guarding = false;
   public guardStartTime = 0;
 
@@ -135,6 +151,8 @@ export class Player extends Fighter {
   public isJumpAttack = false;
   public isStunStrike = false;
   public isRisingLauncher = false;
+  public isCrouchAttack = false;
+  private pendingOtgAttack = false;
   public magicCastTimer = 0;
 
   // Class-specific unique combat states
@@ -247,6 +265,30 @@ export class Player extends Fighter {
     this.syncVisuals();
   }
 
+  public revive(restoredHp: number): number {
+    if (this.alive) return 0;
+    this.releaseCapture();
+    this.cleanseStatus();
+    this.interruptActions();
+    this.alive = true;
+    const targetHp = Phaser.Math.Clamp(Math.round(restoredHp), 1, this.maxHp);
+    this.hp = targetHp;
+    this.trailHp = targetHp;
+    this.z = 0;
+    this.vx = this.vy = this.vz = 0;
+    this.hurtTimer = 0;
+    this.stunTimer = 0;
+    this.knockdownTimer = 0;
+    this.knockdownPhase = 'none';
+    this.knockdownBounced = false;
+    this.knockdownPhaseProgress = 0;
+    this.invulnTimer = 2000;
+    this.sprite.setAlpha(1).clearTint().setAngle(0);
+    this.playAnim('idle', false);
+    this.syncVisuals();
+    return targetHp;
+  }
+
   public isSliding(): boolean {
     return this.slideTimer > 0;
   }
@@ -260,11 +302,11 @@ export class Player extends Fighter {
   }
 
   private interruptActions(): void {
-    this.attackTimer = this.whirlwindTimer = this.magicCastTimer = this.throwingMs = this.megaCrashTimer = 0;
+    this.attackTimer = this.whirlwindTimer = this.magicCastTimer = this.megaCrashTimer = 0;
     this.dashDir = this.comboStep = this.slideTimer = this.backhopTimer = 0;
     this.isBackhopping = this.paladinDiveArmed = this.clericJumpSlamArmed = false;
-    this.isJumpAttack = this.isDashAttack = this.isStunStrike = this.isRisingLauncher = false;
-    this.guarding = this.comboQueued = false;
+    this.isJumpAttack = this.isDashAttack = this.isStunStrike = this.isRisingLauncher = this.isCrouchAttack = false;
+    this.crouching = this.pendingOtgAttack = this.guarding = this.comboQueued = false;
     this.finishWindow.reset();
     this.vx = this.vy = 0;
   }
@@ -319,7 +361,7 @@ export class Player extends Fighter {
   }
 
   public isLowProfile(): boolean {
-    return this.slideTimer > 0;
+    return this.slideTimer > 0 || this.crouching;
   }
 
   public get captureKind(): CaptureKind | undefined {
@@ -447,20 +489,6 @@ export class Player extends Fighter {
 
   public isKnockedDown(): boolean {
     return this.knockdownPhase !== 'none';
-  }
-
-  // Shared by the local and guest prompts and the action itself. A connected
-  // light swing can lead into a throw before the normal recovery ends.
-  public canThrow(): boolean {
-    if (!this.alive || this.throwCooldown > 0 || this.z !== 0 || this.vz !== 0 ||
-        this.capture || this.stunTimer > 0 || this.sleepTimerMs > 0 || this.hurtTimer > 0 ||
-        this.isKnockedDown() || this.knockdownTimer > 0 || this.magicCastTimer > 0 ||
-        this.megaCrashTimer > 0 || this.whirlwindTimer > 0 || this.slideTimer > 0 || this.isBackhopping) {
-      return false;
-    }
-    return this.attackTimer <= 0 || (this.attackHitFired && this.comboStep > 0 &&
-      this.comboStep < this.classDef.maxCombo && !this.isDashAttack && !this.isJumpAttack &&
-      !this.isRisingLauncher && !this.isStunStrike);
   }
 
   public clearKnockdownState(): void {
@@ -632,7 +660,14 @@ export class Player extends Fighter {
   }
 
   public getEffectiveAtk(): number {
-    const raw = (this.classDef.stats.atk + this.getEquippedWeapon().atkBonus) * this.eclipse.attackMultiplier;
+    const lvAtk = levelBonuses(this.heroLevel).atkBonus;
+    const sunMult = this.sunBuffTimerMs > 0 ? SUN_BELL_ECLIPSE_BUFF_ATK_MULT : 1;
+    const dragonMult = this.dragonSlain ? 1.15 : 1;
+    const raw =
+      (this.classDef.stats.atk + lvAtk + this.getEquippedWeapon().atkBonus) *
+      this.eclipse.attackMultiplier *
+      sunMult *
+      dragonMult;
     const passive = this.isHolyEmpowered() ? 1.25 : 1 + this.getBloodRageBonusRatio();
     const attack = this.scaleAwakenedAttack(Math.round(raw * passive));
     return Math.round(attack * this.bonuses.attackMultiplier);
@@ -727,7 +762,9 @@ export class Player extends Fighter {
     if (this.classDef.id !== 'mage' || !this.alive || this.capture || this.stunTimer > 0 || this.isSleeping() || this.isKnockedDown() ||
       this.z > 2 || this.knockdownTimer > 0 || this.hurtTimer > 0 || this.magicCastTimer > 0 ||
       this.megaCrashTimer > 0 || this.spellCooldownsMs[spell.slot - 1] > 0) return false;
-    this.spellCooldownsMs[spell.slot - 1] = spellCooldown(spell, this.getEquippedWeapon());
+    this.spellCooldownsMs[spell.slot - 1] = Math.round(
+      spellCooldown(spell, this.getEquippedWeapon()) * levelBonuses(this.heroLevel).cooldownMult
+    );
     // Ordinary spell casts leave the caster vulnerable. Only the ward grants protection.
     this.startMagicPose(spell.id === 'meteor' ? 470 : 270, 0);
     return true;
@@ -906,8 +943,9 @@ export class Player extends Fighter {
     this.passiveAuraTime += dtSec;
     this.eclipse.tick(dtMs);
     this.daggerCooldownMs = Math.max(0, this.daggerCooldownMs - dtMs);
+    this.hammerCooldownMs = Math.max(0, this.hammerCooldownMs - dtMs);
+    if (this.sunBuffTimerMs > 0) this.sunBuffTimerMs = Math.max(0, this.sunBuffTimerMs - dtMs);
     this.rechargeSpells(dtMs);
-    this.throwCooldown = Math.max(0, this.throwCooldown - dtMs);
     this.finishWindow.tick(dtMs);
 
     if (this.holyEmpowerTimer > 0) {
@@ -1027,16 +1065,6 @@ export class Player extends Fighter {
       return;
     }
 
-    if (this.throwingMs > 0) {
-      this.throwingMs = Math.max(0, this.throwingMs - dtMs);
-      if (this.alive && this.hurtTimer <= 0 && this.knockdownPhase === 'none') {
-        this.vx = this.vy = 0;
-        finalizePhysics();
-        return;
-      }
-      this.throwingMs = 0;
-    }
-
     // Priority 0 (Highest): Mega Crash (Attack + Jump simultaneous desperation burst)
     if (
       input.megaCrashPressed &&
@@ -1077,12 +1105,38 @@ export class Player extends Fighter {
     // Active Knockdown State Machine (Launch -> Ground Bounce -> Prone Down -> Get-up + 1.2s Wakeup i-frames)
     if (this.knockdownPhase !== 'none') {
       this.guarding = false;
+      this.crouching = false;
       this.slideTimer = 0;
       this.whirlwindTimer = 0;
       this.isBackhopping = false;
       this.backhopTimer = 0;
       this.paladinDiveArmed = false;
       this.clericJumpSlamArmed = false;
+
+      // Arcade Ukemi (낙법): press Jump during launch or early touchdown to flip safely upright with brief i-frames!
+      const ukemiWindow =
+        !controlsLocked &&
+        this.alive &&
+        input.jumpPressed &&
+        (this.knockdownPhase === 'launch' ||
+          (this.knockdownPhase === 'down' && this.knockdownDownTimer >= Player.KNOCKDOWN_DOWN_MS - 180));
+      if (ukemiWindow) {
+        const rollDir: 1 | -1 = input.moveX !== 0 ? (input.moveX > 0 ? 1 : -1) : (-this.knockdownDir as 1 | -1);
+        this.clearKnockdownState();
+        this.facing = rollDir;
+        this.invulnTimer = 650;
+        this.evadeInvulnTimer = 650;
+        this.z = Math.max(this.z, 8);
+        this.vz = 175;
+        this.vx = rollDir * Math.max(260, this.moveSpeed * 1.55);
+        this.vy = 0;
+        this.playAnim('backhop', false);
+        this.setMotionAction('backhop', 260);
+        soundEngine.playBackhop();
+        this.callbacks.onUkemi?.(this);
+        finalizePhysics();
+        return;
+      }
 
       if (this.knockdownPhase === 'launch') {
         this.knockdownLaunchElapsed += dtSec;
@@ -1139,6 +1193,7 @@ export class Player extends Fighter {
     if (this.hurtTimer > 0 || this.knockdownTimer > 0) {
       this.dashDir = 0;
       this.guarding = false;
+      this.crouching = false;
       this.slideTimer = 0;
       this.whirlwindTimer = 0;
       this.isBackhopping = false;
@@ -1154,6 +1209,7 @@ export class Player extends Fighter {
       this.vx = 0;
       this.vy = 0;
       this.guarding = false;
+      this.crouching = false;
       this.slideTimer = 0;
       this.whirlwindTimer = 0;
       this.isBackhopping = false;
@@ -1262,23 +1318,6 @@ export class Player extends Fighter {
       return;
     }
 
-    if (input.throwPressed && this.canThrow()) {
-      const dir = input.moveX === 0 ? this.facing : input.moveX > 0 ? 1 : -1;
-      if (this.callbacks.onThrow(this, dir)) {
-        this.throwCooldown = 1020;
-        this.throwingMs = 310;
-        this.evadeInvulnTimer = Math.max(this.evadeInvulnTimer, 225);
-        this.finishWindow.reset();
-        this.guarding = this.comboQueued = false;
-        this.vx = this.vy = this.dashDir = this.attackTimer = this.comboResetTimer = this.comboStep = 0;
-        this.facing = dir;
-        this.playAnim('attack3', false);
-        this.setMotionAction('attack_heavy', 310);
-        finalizePhysics();
-        return;
-      }
-    }
-
     // A rejected step leaves normal input intact.
     if ((input.eclipseAction === 'step' || input.eclipseAction === 'release') &&
         this.z === 0 && this.vz === 0 && !(this.attackTimer > 0 && (this.isStunStrike || this.isRisingLauncher)) &&
@@ -1356,6 +1395,7 @@ export class Player extends Fighter {
         !this.isDashAttack &&
         !this.isStunStrike &&
         !this.isRisingLauncher &&
+        !this.isCrouchAttack &&
         this.comboStep < this.classDef.maxCombo
       ) {
         if (!this.comboQueued && this.comboStep === this.classDef.maxCombo - 1) this.finishWindow.press();
@@ -1418,6 +1458,9 @@ export class Player extends Fighter {
         this.isJumpAttack = false;
         this.isStunStrike = false;
         this.isRisingLauncher = false;
+        this.isCrouchAttack = false;
+        this.crouching = false;
+        this.pendingOtgAttack = false;
         if (this.comboQueued && this.z === 0) {
           this.comboQueued = false;
           this.startComboAttack(this.comboStep + 1);
@@ -1473,7 +1516,7 @@ export class Player extends Fighter {
       return;
     }
 
-    // Guarding (only on ground)
+    // Guarding & Crouching (Guard + Down on ground enters Crouch low-profile + enables Crouch Sweep/OTG!)
     const noGuard = this.awakened && this.classDef.id === 'witchhunter';
     if (!noGuard && (input.guardHeld || input.guardPressed) && this.z === 0) {
       this.dashDir = 0;
@@ -1481,14 +1524,21 @@ export class Player extends Fighter {
         this.guarding = true;
         this.guardStartTime = this.scene.time.now;
       }
+      this.crouching = input.moveY > 0;
       this.vx = 0;
       this.vy = 0;
       if (input.moveX !== 0) this.facing = input.moveX > 0 ? 1 : -1;
+      if (this.crouching && input.attackPressed) {
+        this.startCrouchAttack();
+        finalizePhysics();
+        return;
+      }
       this.playAnim('guard');
       finalizePhysics();
       return;
     } else {
       this.guarding = false;
+      this.crouching = false;
     }
 
     // Only the starting press is buffered. The latest horizontal input keeps
@@ -1517,6 +1567,7 @@ export class Player extends Fighter {
 
     // Attack trigger
     if (input.attackPressed) {
+      this.pendingOtgAttack = input.moveY > 0 || this.z > 8;
       if (this.z > 8) {
         this.startJumpAttack();
       } else if (this.dashDir !== 0) {
@@ -1756,8 +1807,11 @@ export class Player extends Fighter {
     this.isDashAttack = false;
     this.isJumpAttack = false;
     this.isRisingLauncher = false;
+    this.isCrouchAttack = false;
+    this.crouching = false;
     this.isStunStrike = true;
-    this.attackTotalMs = Math.round(sk.durationMs * w.speedMult);
+    const lvSpd = levelBonuses(this.heroLevel).attackSpeedMult;
+    this.attackTotalMs = Math.round(sk.durationMs * w.speedMult * lvSpd);
     this.attackTimer = this.attackTotalMs;
     this.attackHitFired = false;
     this.secondAttackHitFired = false;
@@ -1784,8 +1838,11 @@ export class Player extends Fighter {
     this.isDashAttack = false;
     this.isJumpAttack = false;
     this.isStunStrike = false;
+    this.isCrouchAttack = false;
+    this.crouching = false;
     this.isRisingLauncher = true;
-    this.attackTotalMs = Math.round(sk.durationMs * w.speedMult);
+    const lvSpd = levelBonuses(this.heroLevel).attackSpeedMult;
+    this.attackTotalMs = Math.round(sk.durationMs * w.speedMult * lvSpd);
     this.attackTimer = this.attackTotalMs;
     this.attackHitFired = false;
     this.secondAttackHitFired = false;
@@ -1808,8 +1865,9 @@ export class Player extends Fighter {
     if (step < this.classDef.maxCombo) this.finishWindow.reset();
     const isFinisher = step >= this.classDef.maxCombo;
     const w = this.getEquippedWeapon();
+    const lvSpd = levelBonuses(this.heroLevel).attackSpeedMult;
     const speedFactor =
-      (this.classDef.id === 'witchhunter' ? 0.76 : this.classDef.id === 'mercenary' ? 1.12 : 0.96) * w.speedMult;
+      (this.classDef.id === 'witchhunter' ? 0.76 : this.classDef.id === 'mercenary' ? 1.12 : 0.96) * w.speedMult * lvSpd;
     this.attackTotalMs = Math.round((isFinisher ? 315 : 210) * speedFactor);
     this.attackTimer = this.attackTotalMs;
     this.attackHitFired = false;
@@ -1819,6 +1877,8 @@ export class Player extends Fighter {
     this.isJumpAttack = false;
     this.isStunStrike = false;
     this.isRisingLauncher = false;
+    this.isCrouchAttack = false;
+    this.crouching = false;
     this.vx = this.facing * (isFinisher ? 52 : 28);
     this.vy = 0;
 
@@ -1843,11 +1903,14 @@ export class Player extends Fighter {
     this.isJumpAttack = false;
     this.isStunStrike = false;
     this.isRisingLauncher = false;
+    this.isCrouchAttack = false;
+    this.crouching = false;
     this.comboStep = 0;
     this.finishWindow.reset();
     const w = this.getEquippedWeapon();
+    const lvSpd = levelBonuses(this.heroLevel).attackSpeedMult;
     // Mercenary gets longer piercing 2-hit dash cleave
-    this.attackTotalMs = Math.round((this.classDef.id === 'mercenary' ? 370 : 310) * w.speedMult);
+    this.attackTotalMs = Math.round((this.classDef.id === 'mercenary' ? 370 : 310) * w.speedMult * lvSpd);
     this.attackTimer = this.attackTotalMs;
     this.attackHitFired = false;
     this.secondAttackHitFired = false;
@@ -1866,10 +1929,13 @@ export class Player extends Fighter {
     this.isDashAttack = false;
     this.isStunStrike = false;
     this.isRisingLauncher = false;
+    this.isCrouchAttack = false;
+    this.crouching = false;
     this.comboStep = 0;
     this.finishWindow.reset();
     const w = this.getEquippedWeapon();
-    this.attackTotalMs = Math.round((this.classDef.id === 'witchhunter' ? 270 : 230) * w.speedMult);
+    const lvSpd = levelBonuses(this.heroLevel).attackSpeedMult;
+    this.attackTotalMs = Math.round((this.classDef.id === 'witchhunter' ? 270 : 230) * w.speedMult * lvSpd);
     this.attackTimer = this.attackTotalMs;
     this.attackHitFired = false;
     this.secondAttackHitFired = false;
@@ -1923,10 +1989,56 @@ export class Player extends Fighter {
     });
   }
 
+  private startCrouchAttack(): void {
+    const w = this.getEquippedWeapon();
+    const lvSpd = levelBonuses(this.heroLevel).attackSpeedMult;
+    this.dashDir = 0;
+    this.guarding = false;
+    this.crouching = true;
+    this.comboStep = 0;
+    this.finishWindow.reset();
+    this.comboQueued = false;
+    this.isDashAttack = false;
+    this.isJumpAttack = false;
+    this.isStunStrike = false;
+    this.isRisingLauncher = false;
+    this.isCrouchAttack = true;
+    this.pendingOtgAttack = true;
+    this.attackTotalMs = Math.round(230 * w.speedMult * lvSpd);
+    this.attackTimer = this.attackTotalMs;
+    this.attackHitFired = false;
+    this.secondAttackHitFired = false;
+    this.vx = this.facing * 95;
+    this.vy = 0;
+    this.playAnim('attack1', false);
+    this.setMotionAction('attack_h1', this.attackTotalMs);
+    soundEngine.playSwing(1.22);
+  }
+
   private emitCurrentAttackHitbox(): void {
     const w = this.getEquippedWeapon();
     const baseAtk = this.getEffectiveAtk();
     const undeadBonus = this.classDef.undeadBonus + w.undeadBonusAdd;
+
+    if (this.isCrouchAttack) {
+      this.callbacks.onWeaponSlashVfx?.(this.x, this.groundY, this.z, this.facing, this.equippedWeaponId, 'combo1');
+      this.callbacks.onMeleeHitbox({
+        x: this.x + this.facing * 36,
+        groundY: this.groundY,
+        rangeX: this.classDef.attackRangeX + 14 + w.rangeBonus,
+        rangeY: this.classDef.attackRangeY + 10,
+        damage: Math.round(baseAtk * 1.18),
+        knockbackX: 115,
+        launchZ: 170,
+        heavy: true,
+        isLowSweep: true,
+        isOtg: true,
+        undeadBonus,
+        facing: this.facing,
+        weaponId: this.equippedWeaponId,
+      });
+      return;
+    }
 
     if (this.isStunStrike) {
       const sk = getClassSkill(this.classDef.id, 'stun_strike');
@@ -2011,6 +2123,7 @@ export class Player extends Fighter {
         undeadBonus,
         facing: this.facing,
         isAirAttack: true,
+        isOtg: true,
         weaponId: this.equippedWeaponId,
       });
       // Witch Hunter fires 1st downward angled silver bolt immediately (2nd fires shortly after!)
@@ -2107,11 +2220,14 @@ export class Player extends Fighter {
       rangeX: this.classDef.attackRangeX + (isFinisher ? 18 : 0) + w.rangeBonus,
       rangeY: this.classDef.attackRangeY + (isFinisher ? 10 : 0),
       opensFinish, timedFinish,
-      damage: Math.round(baseAtk * mult * (timedFinish ? 1.45 : 1)),
+      damage: Math.round(
+        baseAtk * mult * (timedFinish ? 1.45 * levelBonuses(this.heroLevel).finishBonusMult : 1)
+      ),
       knockbackX: isFinisher ? (this.classDef.id === 'witchhunter' ? 230 : 310) : 72,
       launchZ: isFinisher ? (this.classDef.id === 'witchhunter' ? 285 : 235) : 0,
       heavy: isFinisher,
       isComboFinisher: isFinisher,
+      isOtg: this.pendingOtgAttack || isFinisher,
       undeadBonus,
       facing: this.facing,
       weaponId: this.equippedWeaponId,

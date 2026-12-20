@@ -9,6 +9,7 @@ import { PlayerHitboxEvent } from '../entities/Player';
 import { Projectile } from '../entities/Projectile';
 import { SecretMidBoss } from '../entities/SecretMidBoss';
 import { mountSecretVault, preloadSecretVault } from '../graphics/SecretVault';
+import { shouldDropCursedWeapon, XP_REWARDS } from '../systems/HeroProgression';
 import { getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
 import { resolvePropSprite, resolveSecretDoorSprite, SecretDoorVisualState } from '../assets/AssetManifest';
@@ -287,6 +288,8 @@ export class SecretRoomScene extends BaseStageScene {
       onFloatingText: (x, y, text, color) => this.spawnFloatingText(x, y, text, color, '16px'),
     });
     this.boss = midBoss;
+    this.applyDifficultyToBoss(midBoss);
+    if (this.secondBoss) this.applyDifficultyToBoss(this.secondBoss);
     midBoss.syncArtwork();
     if (!this.secondBoss) this.drawRingBurstVfx(710, 385, 110, midBoss.hudBorderColor, 480);
   }
@@ -322,6 +325,17 @@ export class SecretRoomScene extends BaseStageScene {
     this.kills++;
     this.score += mid.scoreValue;
     this.gold += 250;
+    for (const m of this.partyMembers) {
+      if (m.player === this.player) {
+        m.gold = this.gold;
+        m.score = this.score;
+        m.kills = this.kills;
+      } else {
+        m.gold += 250;
+        m.score += mid.scoreValue;
+      }
+      this.awardHeroXp(m, 250 + XP_REWARDS.midBossKill);
+    }
     soundEngine.playBossSlam();
     soundEngine.playTreasureFanfare();
     this.cameras.main.flash(260, 255, 232, 168);
@@ -411,6 +425,15 @@ export class SecretRoomScene extends BaseStageScene {
         weaponId: this.doorDef.rewardWeaponId,
       })
     );
+    const partyNeedsCursed = this.partyMembers.some((m) => shouldDropCursedWeapon(this.stageDef.id, m.ownedWeapons));
+    if (partyNeedsCursed) {
+      this.pickups.push(
+        new FieldPickup(this, 'weapon', this.grandChestX + 74, this.grandChestY - 6, {
+          weaponId: 'cursed_blade',
+        })
+      );
+      this.spawnFloatingText(this.grandChestX + 74, this.grandChestY - 58, '⚠ 저주받은 무기 발견!', '#cf8aff', '15px');
+    }
     this.pickups.push(
       new FieldPickup(this, this.doorDef.rewardExtraDrop ?? 'scroll', this.grandChestX - 30, this.grandChestY - 12)
     );

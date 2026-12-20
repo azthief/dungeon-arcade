@@ -4,6 +4,8 @@ import { projectileAtlas } from './ProjectileArt';
 
 export const sanctuary = { radiusX: 126, radiusY: 58, duration: 3500, fade: 600 };
 export const holyFire = { radiusX: 68, radiusY: 30, duration: 3500, fade: 700 };
+export const oilFire = { radiusX: 86, radiusY: 38, duration: 4200, fade: 750 };
+export type ZoneKind = 'holy' | 'oil' | 'sanctuary';
 
 // Small whorls of consecrated water and fire follow the near edge of the pool.
 // Each tongue has a different cadence and traces a full loop in nine frames.
@@ -94,38 +96,44 @@ export class ProjectileZone {
   private readonly foreground?: Phaser.GameObjects.Image;
   private readonly sparks: Phaser.GameObjects.Image[];
   private remaining = 0;
+  private readonly kind: ZoneKind;
   private readonly shape: typeof sanctuary;
 
   constructor(
     scene: Phaser.Scene,
     private readonly x: number,
     private readonly groundY: number,
-    private readonly ward: boolean
+    zone: boolean | ZoneKind
   ) {
-    this.shape = ward ? sanctuary : holyFire;
+    this.kind = typeof zone === 'boolean' ? (zone ? 'sanctuary' : 'holy') : zone;
+    const ward = this.kind === 'sanctuary';
+    const oil = this.kind === 'oil';
+    this.shape = ward ? sanctuary : oil ? oilFire : holyFire;
     const { radiusX: rx, radiusY: ry } = this.shape;
     const depth = groundY - (ward ? 3 : 2);
     this.glow = spellImage(scene, 'light', x, groundY, rx * 2.85, ry * 2.95)
       .setDepth(depth - 0.4)
-      .setTint(ward ? 0x9749f9 : 0x16befd);
+      .setTint(ward ? 0x9749f9 : oil ? 0xff4512 : 0x16befd);
     this.edge = spellImage(scene, 'wave', x, groundY, rx * 2.22, ry * 2.22)
       .setDepth(depth - 0.3)
-      .setTint(ward ? 0xffdd83 : 0x86eeff);
+      .setTint(ward ? 0xffdd83 : oil ? 0xff9426 : 0x86eeff);
     this.art = ward
       ? spellImage(scene, 'seal', x, groundY, rx * 2.34, ry * 2.34)
-      : spellImage(scene, 'flames', x, groundY + 3, rx * 2, 76).setOrigin(0.5, 0.96);
+      : spellImage(scene, 'flames', x, groundY + 3, rx * 2, oil ? 92 : 76).setOrigin(0.5, 0.96);
+    if (oil) this.art.setTint(0xffb554);
     this.art.setDepth(depth - 0.2);
     if (!ward) {
       this.foreground = scene.add
         .image(x, groundY, firelight(scene), 0)
         .setOrigin(0.5, 43 / 72)
-        .setScale(0.5)
+        .setScale(oil ? 0.64 : 0.5)
         .setDepth(depth - 0.1);
+      if (oil) this.foreground.setTint(0xff9236);
     }
-    this.sparks = Array.from({ length: ward ? 12 : 9 }, (_, i) =>
+    this.sparks = Array.from({ length: ward ? 12 : oil ? 11 : 9 }, (_, i) =>
       spellImage(scene, 'star', x, groundY, 1, 1)
         .setDepth(depth)
-        .setTint(i % 3 ? 0xffeba4 : ward ? 0xe6a6ff : 0xa4fdff)
+        .setTint(i % 3 ? (oil ? 0xff9438 : 0xffeba4) : ward ? 0xe6a6ff : oil ? 0xffe478 : 0xa4fdff)
     );
     this.sync(this.shape.duration);
   }
@@ -136,28 +144,29 @@ export class ProjectileZone {
 
   sync(lifeMs: number): void {
     this.remaining = lifeMs;
+    const ward = this.kind === 'sanctuary';
     const { radiusX: rx, radiusY: ry, duration, fade } = this.shape;
     const t = (duration - lifeMs) * 0.001;
     const opacity = Math.min(1, lifeMs / fade);
-    const pulse = 0.5 + 0.5 * Math.sin(t * (this.ward ? 7 : 17));
+    const pulse = 0.5 + 0.5 * Math.sin(t * (ward ? 7 : 17));
     const y = this.groundY;
     this.glow.setAlpha((0.52 + 0.21 * pulse) * opacity);
     this.edge.setAlpha((0.4 + 0.18 * pulse) * opacity);
-    if (this.ward) {
+    if (ward) {
       this.art.setAlpha((0.85 + 0.13 * pulse) * opacity);
     } else {
       this.art.setAlpha((0.81 + 0.18 * pulse) * opacity);
       this.foreground?.setFrame(Math.floor(t * 20) % 9).setAlpha(opacity);
     }
     for (let i = 0; i < this.sparks.length; i++) {
-      const p = (t * (this.ward ? 0.9 : 1.45) + i * 0.618034) % 1;
+      const p = (t * (ward ? 0.9 : 1.45) + i * 0.618034) % 1;
       const a = i * 2.4 + t * 0.48;
       const h = Math.sin(p * Math.PI);
-      const x = this.x + (this.ward ? Math.cos(a) * rx * 0.86 : (i / 4 - 1) * rx * 0.8 + Math.sin(t * 5 + i) * 4);
-      const gy = y + Math.sin(a) * ry * (this.ward ? 0.86 : 0.5);
-      const size = (this.ward ? 15 : 10) * (0.4 + h * 0.66);
+      const x = this.x + (ward ? Math.cos(a) * rx * 0.86 : (i / 4 - 1) * rx * 0.8 + Math.sin(t * 5 + i) * 4);
+      const gy = y + Math.sin(a) * ry * (ward ? 0.86 : 0.5);
+      const size = (ward ? 15 : 10) * (0.4 + h * 0.66);
       this.sparks[i]
-        .setPosition(x, gy - p * (this.ward ? 32 : 54))
+        .setPosition(x, gy - p * (ward ? 32 : 54))
         .setDisplaySize(size, size * 1.35)
         .setAlpha(h * opacity);
     }

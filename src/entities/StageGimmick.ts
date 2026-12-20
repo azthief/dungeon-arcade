@@ -13,6 +13,7 @@ import { Player } from './Player';
 import { Enemy } from './Enemy';
 import { StageHazard } from './StageHazard';
 import { fixtureParts, hangingFixture, drawChain } from '../graphics/StageFixtures';
+import { SUN_BELL_ID, SUN_BELL_RING_COOLDOWN_MS } from '../systems/SunBellRitual';
 import { soundEngine } from '../audio/SoundEngine';
 
 const fixtureLights: Record<StageGimmickType, number> = {
@@ -42,6 +43,10 @@ export interface StageGimmickCallbacks {
   onCameraShake: (durationMs: number, intensity: number) => void;
   onRingBurst: (x: number, y: number, radius: number, color: number, durationMs?: number) => void;
   onAddScore: (pts: number) => void;
+  onSunBellRing?: (gimmick: StageGimmickObject) => void;
+  isSunBellAwakened?: () => boolean;
+  onSunSafeZoneBuff?: (player: Player) => void;
+  onSunEclipseDamageBoss?: (damage: number) => void;
 }
 
 /**
@@ -150,6 +155,10 @@ export class StageGimmickObject {
     this.draw();
   }
 
+  public setBellLabel(text: string, color = '#ffe878'): void {
+    this.labelTxt.setText(text).setColor(color);
+  }
+
   public isAttackable(): boolean {
     if (!this.active || this.destroyed) return false;
     if (this.type === 'soul_brazier' && this.activated) return false;
@@ -173,6 +182,17 @@ export class StageGimmickObject {
     this.hitFlashMs = 130;
 
     if (this.type === 'cathedral_bell') {
+      if (this.id === SUN_BELL_ID && cb.onSunBellRing) {
+        const alreadyAwakened = cb.isSunBellAwakened?.() ?? false;
+        this.cooldownMs = alreadyAwakened ? 5500 : SUN_BELL_RING_COOLDOWN_MS;
+        soundEngine.playGoChime();
+        soundEngine.playBossSlam();
+        cb.onCameraShake(260, 0.011);
+        cb.onRingBurst(this.x, this.groundY - 46, 380, 0xffe678, 560);
+        cb.onHitEnemiesInRadius(this.x, this.groundY, 440, 180, 28, 135, 120, 0xffe27a, 1.85, 2200);
+        cb.onSunBellRing(this);
+        return true;
+      }
       this.cooldownMs = 7500;
       soundEngine.playGoChime();
       soundEngine.playBossSlam();
@@ -675,12 +695,15 @@ export class StageDynamicEventController {
     // 6. Stage 5: Blood Eclipse Pulse & Solar Safe-Zone Sigil!
     if (this.mechanic === 'blood_eclipse_pulse') {
       const { width, height } = this.scene.scale;
+      const sunBlessed = cb.isSunBellAwakened?.() ?? false;
+      const zoneRx = this.safeZoneRadiusX * (sunBlessed ? 1.4 : 1);
+      const zoneRy = this.safeZoneRadiusY * (sunBlessed ? 1.4 : 1);
       this.eclipseTimerMs -= dtMs;
       if (this.eclipsePhase === 'charging') {
         const pct = Math.round(Phaser.Math.Clamp(1 - this.eclipseTimerMs / 11500, 0, 1) * 100);
         if (pct >= 65) {
-          hudMsg = `붉은 일식 공명 중... ${pct}%`;
-          hudColor = '#ff8fb0';
+          hudMsg = sunBlessed ? `☀ 태양의 종 공명 중... ${pct}%` : `붉은 일식 공명 중... ${pct}%`;
+          hudColor = sunBlessed ? '#ffe885' : '#ff8fb0';
         }
         if (this.eclipseTimerMs <= 0) {
           this.eclipsePhase = 'warning';
@@ -692,22 +715,30 @@ export class StageDynamicEventController {
           this.safeZoneX = Phaser.Math.Clamp(anchorX + offset, arenaMinX + 115, arenaMaxX - 115);
           this.safeZoneY = Phaser.Math.Clamp(385 + (Math.random() * 56 - 28), 362, 446);
           soundEngine.playTrapTelegraph();
-          cb.onFloatingText(this.safeZoneX, this.safeZoneY - 70, '☀ 태양 문양 안전지대 출현!', '#ffe680', '16px');
+          cb.onFloatingText(
+            this.safeZoneX,
+            this.safeZoneY - 70,
+            sunBlessed ? '☀ 태양의 종 성역 출현! (ATK +20%)' : '☀ 태양 문양 안전지대 출현!',
+            '#ffe680',
+            '16px'
+          );
         }
       } else if (this.eclipsePhase === 'warning') {
         const pulse = 0.55 + 0.45 * Math.sin(this.windAnimTime * 18);
-        // Crimson dimming across screen + radiant golden solar sanctuary on ground
-        this.screenOverlayGfx.fillStyle(0x4a041a, 0.22 * pulse);
+        // Crimson dimming across screen (softened to golden dawn when Sun Bell awakened)
+        this.screenOverlayGfx.fillStyle(sunBlessed ? 0x3b2a0c : 0x4a041a, (sunBlessed ? 0.14 : 0.22) * pulse);
         this.screenOverlayGfx.fillRect(0, 0, width, height);
 
-        this.worldOverlayGfx.fillStyle(0xffe066, 0.24 + 0.16 * pulse);
-        this.worldOverlayGfx.fillEllipse(this.safeZoneX, this.safeZoneY, this.safeZoneRadiusX * 2, this.safeZoneRadiusY * 2);
+        this.worldOverlayGfx.fillStyle(0xffe066, (sunBlessed ? 0.3 : 0.24) + 0.16 * pulse);
+        this.worldOverlayGfx.fillEllipse(this.safeZoneX, this.safeZoneY, zoneRx * 2, zoneRy * 2);
         this.worldOverlayGfx.lineStyle(3, 0xfff099, 0.95);
-        this.worldOverlayGfx.strokeEllipse(this.safeZoneX, this.safeZoneY, this.safeZoneRadiusX * 2, this.safeZoneRadiusY * 2);
+        this.worldOverlayGfx.strokeEllipse(this.safeZoneX, this.safeZoneY, zoneRx * 2, zoneRy * 2);
         this.worldOverlayGfx.lineStyle(1.8, 0xffae42, 0.85);
-        this.worldOverlayGfx.strokeEllipse(this.safeZoneX, this.safeZoneY, this.safeZoneRadiusX * 1.25, this.safeZoneRadiusY * 1.25);
+        this.worldOverlayGfx.strokeEllipse(this.safeZoneX, this.safeZoneY, zoneRx * 1.25, zoneRy * 1.25);
 
-        hudMsg = `☀ 붉은 일식 폭발 ${(this.eclipseTimerMs / 1000).toFixed(1)}초 전 — 태양 문양 안으로 대피!`;
+        hudMsg = sunBlessed
+          ? `☀ 태양 파동 ${(this.eclipseTimerMs / 1000).toFixed(1)}초 전 — 문양 안 공격력 +20% · 일식 무효`
+          : `☀ 붉은 일식 폭발 ${(this.eclipseTimerMs / 1000).toFixed(1)}초 전 — 태양 문양 안으로 대피!`;
         hudColor = '#ffe680';
 
         if (this.eclipseTimerMs <= 0) {
@@ -717,28 +748,44 @@ export class StageDynamicEventController {
           cb.onCameraShake(340, 0.014);
         }
       } else {
-        // Blast! Anyone outside the solar sanctuary takes crimson eclipse shock damage!
+        // Blast! Purified Sun Bell pulse harms enemies/boss and empowers allies instead of hurting heroes!
         const fade = Phaser.Math.Clamp(this.eclipseTimerMs / 650, 0, 1);
-        this.screenOverlayGfx.fillStyle(0xff1e56, 0.36 * fade);
+        this.screenOverlayGfx.fillStyle(sunBlessed ? 0xffd866 : 0xff1e56, (sunBlessed ? 0.26 : 0.36) * fade);
         this.screenOverlayGfx.fillRect(0, 0, width, height);
         this.worldOverlayGfx.fillStyle(0xfff2a8, 0.38 * fade);
-        this.worldOverlayGfx.fillEllipse(this.safeZoneX, this.safeZoneY, this.safeZoneRadiusX * 2, this.safeZoneRadiusY * 2);
+        this.worldOverlayGfx.fillEllipse(this.safeZoneX, this.safeZoneY, zoneRx * 2, zoneRy * 2);
 
         if (!this.eclipseBlastHitDone) {
           this.eclipseBlastHitDone = true;
-          for (const p of players) {
-            if (!p.alive) continue;
-            const dx = (p.x - this.safeZoneX) / this.safeZoneRadiusX;
-            const dy = (p.groundY - this.safeZoneY) / this.safeZoneRadiusY;
-            if (dx * dx + dy * dy <= 1.15) {
-              cb.onFloatingText(p.x, p.groundY - 88, '태양 가호! 회피!', '#ffe87a', '15px');
-            } else {
-              cb.onHitPlayer(p, 22, this.safeZoneX, 140, 175, true);
+          if (sunBlessed) {
+            for (const p of players) {
+              if (!p.alive) continue;
+              const dx = (p.x - this.safeZoneX) / zoneRx;
+              const dy = (p.groundY - this.safeZoneY) / zoneRy;
+              if (dx * dx + dy * dy <= 1.15) {
+                cb.onSunSafeZoneBuff?.(p);
+                cb.onFloatingText(p.x, p.groundY - 90, '☀ 태양의 가호! ATK +20%', '#ffe87a', '16px');
+              } else {
+                cb.onFloatingText(p.x, p.groundY - 88, '☀ 태양의 종 가호 (일식 무효)', '#fff0a8', '14px');
+              }
+            }
+            cb.onHitEnemiesInRadius(this.safeZoneX, this.safeZoneY, 520, 220, 28, 120, 90, 0xffe678, 1.5, 900);
+            cb.onSunEclipseDamageBoss?.(42);
+          } else {
+            for (const p of players) {
+              if (!p.alive) continue;
+              const dx = (p.x - this.safeZoneX) / zoneRx;
+              const dy = (p.groundY - this.safeZoneY) / zoneRy;
+              if (dx * dx + dy * dy <= 1.15) {
+                cb.onFloatingText(p.x, p.groundY - 88, '태양 가호! 회피!', '#ffe87a', '15px');
+              } else {
+                cb.onHitPlayer(p, 22, this.safeZoneX, 140, 175, true);
+              }
             }
           }
         }
-        hudMsg = '붉은 일식 심판 발동!';
-        hudColor = '#ff5a7a';
+        hudMsg = sunBlessed ? '☀ 태양의 파동 발동! 심연이 흔들린다!' : '붉은 일식 심판 발동!';
+        hudColor = sunBlessed ? '#ffe87a' : '#ff5a7a';
 
         if (this.eclipseTimerMs <= 0) {
           this.eclipsePhase = 'charging';

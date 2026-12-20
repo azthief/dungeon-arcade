@@ -15,6 +15,7 @@ import {
   type ShopTab,
 } from '../../data/merchant';
 import { getClassSkill } from '../../data/skills';
+import { CURSE_BREAK_SWINGS } from '../../systems/HeroProgression';
 import { ARMORY_COLUMNS, ARMORY_URL, getWeapon } from '../../data/weapons';
 import type { ClassId, CarryoverState } from '../../types/game';
 import type { BranchVoteResult, StageBranchId, TransitionMemberStatus } from '../../net/CoopProtocol';
@@ -33,13 +34,52 @@ type Actions = {
   title(): void;
 };
 
-const provisions = { dagger: '단검', holy_water: '성수', potion: '물약', magic_scroll: '마법 두루마리' } as const;
+const provisions = {
+  dagger: '단검',
+  holy_water: '성수',
+  burning_oil: '기름병',
+  war_hammer: '전투 해머',
+  potion: '물약',
+  magic_scroll: '마법 두루마리',
+} as const;
 const gold = (n: number) => n.toLocaleString('ko-KR') + ' G';
 // Vite extracts the stylesheet into assets/. Resolve CSS variable URLs against the page first.
 const art = (name: MerchantStage | 'wares' | 'ledger' | 'relics') =>
   new URL(resolvePublicAssetUrl('assets/merchants/' + name + '.webp'), document.baseURI).href;
 
+const customWares = [
+  // 0: Burning Oil Flask (amber glass jug with burning wick)
+  `<svg class="ware custom-ware" aria-hidden="true" width="40" height="40" viewBox="0 0 64 64">
+    <defs>
+      <radialGradient id="oilGlow" cx="50%" cy="22%" r="36%"><stop offset="0%" stop-color="#fff4a8"/><stop offset="55%" stop-color="#ff7a18" stop-opacity=".7"/><stop offset="100%" stop-color="#ff4800" stop-opacity="0"/></radialGradient>
+      <linearGradient id="oilBody" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ffdc8c"/><stop offset="45%" stop-color="#d45e1e"/><stop offset="100%" stop-color="#4e1612"/></linearGradient>
+    </defs>
+    <circle cx="32" cy="14" r="16" fill="url(#oilGlow)"/>
+    <path d="M29 18Q25 8 33 4Q39 11 35 19Z" fill="#ffe680" stroke="#c83c0c" stroke-width="1.6"/>
+    <path d="M26 20H38V26L46 34Q50 45 42 54H22Q14 45 18 34L26 26Z" fill="url(#oilBody)" stroke="#1a0b0e" stroke-width="2.6"/>
+    <path d="M20 39Q27 35 33 38T44 38L40 51H24Z" fill="#ff8a1f" opacity=".88"/>
+    <rect x="24" y="19" width="16" height="6" rx="2" fill="#e6ba63" stroke="#2c160c" stroke-width="2"/>
+    <path d="M22 36Q19 42 23 48" fill="none" stroke="#fff2cc" stroke-width="2.2" stroke-linecap="round" opacity=".75"/>
+  </svg>`,
+  // 1: Throwing War Hammer (flanged steel & gold hammer)
+  `<svg class="ware custom-ware" aria-hidden="true" width="40" height="40" viewBox="0 0 64 64">
+    <defs>
+      <linearGradient id="hamSteel" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#404b68"/><stop offset="48%" stop-color="#eef6ff"/><stop offset="100%" stop-color="#353d56"/></linearGradient>
+      <linearGradient id="hamGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fff0a6"/><stop offset="55%" stop-color="#d4963c"/><stop offset="100%" stop-color="#693b14"/></linearGradient>
+    </defs>
+    <g transform="translate(32 32) rotate(42)">
+      <rect x="-4" y="-12" width="8" height="36" rx="2" fill="#8b4d24" stroke="#1b0c0e" stroke-width="2.4"/>
+      <path d="M-21 -22H21L18 -6H-18Z" fill="url(#hamSteel)" stroke="#161424" stroke-width="2.6"/>
+      <path d="M-21 -22L-25 -14L-21 -6H-14V-22ZM21 -22L25 -14L21 -6H14V-22Z" fill="url(#hamGold)" stroke="#1b0e12" stroke-width="2.2"/>
+      <rect x="-6" y="-23" width="12" height="18" rx="1.5" fill="url(#hamGold)" stroke="#1b0e12" stroke-width="2"/>
+      <circle cx="0" cy="-14" r="3.8" fill="#ff6a1f" stroke="#fff2b3" stroke-width="1.2"/>
+      <circle cx="0" cy="24" r="5" fill="url(#hamGold)" stroke="#1b0e12" stroke-width="2.2"/>
+    </g>
+  </svg>`,
+];
+
 function ware(sheet: ShopSheet, index: number) {
+  if (sheet === 'custom') return customWares[index] ?? customWares[0];
   const cols = sheet === 'armory' ? ARMORY_COLUMNS : 4;
   const x = ((index % cols) * 100) / (cols - 1);
   const y = (Math.floor(index / cols) * 100) / 3;
@@ -130,7 +170,7 @@ export class MerchantStall {
         ).join('') : Object.entries(provisions)
           .map(
             ([id, name]) =>
-              `<span title="${name}" aria-label="${name}">${ware('relics', supplyFrame[id as keyof typeof provisions])}<b data-slot="${id}"></b></span>`
+              `<span title="${name}" aria-label="${name}">${ware(...supplyFrame[id as keyof typeof provisions])}<b data-slot="${id}"></b></span>`
           )
           .join('')}</div>
         <div class="purse">${ware('wares', 14)}<strong></strong></div>
@@ -202,10 +242,14 @@ export class MerchantStall {
     }
     const weapon = getWeapon(state.equippedWeaponId ?? 'iron_default', state.classId);
     const skills = (state.unlockedSkills ?? []).map((s) => getClassSkill(state.classId, s).shortTagKo);
+    const heroCls = CLASS_MAP[state.classId];
+    const lv = Math.max(1, state.heroLevel ?? 1);
+    this.find('.hero > div span').textContent = `LV.${lv} · ${heroCls.nameKo}`;
     this.find('.vitality b').style.width = (100 * state.hp) / state.maxHp + '%';
     this.find('.vitality span').textContent = `${state.hp} / ${state.maxHp}`;
-    this.find('.gear strong').textContent =
-      weapon.nameKo + '  ·  공격 +' + weapon.atkBonus;
+    this.find('.gear strong').textContent = weapon.cursed
+      ? `${weapon.nameKo} (해방 ${state.cursedSwings ?? 0}/${CURSE_BREAK_SWINGS})`
+      : weapon.nameKo + '  ·  공격 +' + weapon.atkBonus;
     this.find('.gear span').textContent = skills.join(' · ') || '미습득';
     for (const slot of this.root.querySelectorAll<HTMLElement>('[data-slot]')) {
       slot.textContent = String(state.ringSlots.find((s) => s.id === slot.dataset.slot)?.count ?? 0);

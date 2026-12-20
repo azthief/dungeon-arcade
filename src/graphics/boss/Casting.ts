@@ -239,6 +239,12 @@ export function casting(d: Ink, p: BossPose) {
         }));
       }
       break;
+    case 'crimson_dragon':
+      if (state === 'meteor_roar') storm(d, t, 64, -172, 92, '#ff6e24');
+      if (p.windup !== undefined) storm(d, t, 88, -166, 24 + p.windup * 40, '#ff8e33');
+      if (state === 'swoop_rush') slipstream(d, t, '#ff7733', 195);
+      if (state === 'wing_buffet' || state === 'wing_flap') gust(d, t, '#ff9c59', 1.38);
+      break;
     case 'ignis':
       if (p.windup !== undefined) {
         const heat = p.windup;

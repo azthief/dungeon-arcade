@@ -1,8 +1,14 @@
 import { setUrn } from '../graphics/FixtureArt';
 import Phaser from 'phaser';
-import { PickupType, PropType, WeaponId } from '../types/game';
+import { ChestTrapType, PickupType, PropType, WeaponId } from '../types/game';
 import { WEAPON_MAP } from '../data/weapons';
 import { resolvePickupVisual, resolvePropSprite } from '../assets/AssetManifest';
+
+const TRAP_BADGE_INFO: Record<ChestTrapType, { label: string; color: string; tint: number }> = {
+  poison_gas: { label: '⚠ 독가스 함정 [↑/E 해제]', color: '#7dff8a', tint: 0x4cff68 },
+  arrow_volley: { label: '⚠ 화살 함정 [↑/E 해제]', color: '#ff96a6', tint: 0xff4c66 },
+  fire_blast: { label: '⚠ 폭발 함정 [↑/E 해제]', color: '#ffb85c', tint: 0xff7b24 },
+};
 
 export class DestructibleProp {
   public sprite: Phaser.GameObjects.Sprite;
@@ -13,13 +19,27 @@ export class DestructibleProp {
   public hp: number;
   public broken = false;
   public guaranteedDrop?: PickupType;
+  public trap?: ChestTrapType;
+  public trapDetected = false;
+  public trapDisarmed = false;
+  private trapHalo?: Phaser.GameObjects.Image;
+  private trapLabel?: Phaser.GameObjects.Text;
+  private trapPulse = 0;
   private impact?: Phaser.Tweens.Tween;
 
-  constructor(scene: Phaser.Scene, type: PropType, x: number, groundY: number, guaranteedDrop?: PickupType) {
+  constructor(
+    scene: Phaser.Scene,
+    type: PropType,
+    x: number,
+    groundY: number,
+    guaranteedDrop?: PickupType,
+    trap?: ChestTrapType
+  ) {
     this.type = type;
     this.x = x;
     this.groundY = groundY;
     this.guaranteedDrop = guaranteedDrop;
+    this.trap = type === 'chest' ? trap : undefined;
     this.hp = type === 'chest' ? 2 : 1;
 
     const fallbackKey = type === 'chest' ? 'prop_chest' : 'prop_urn';
@@ -39,6 +59,60 @@ export class DestructibleProp {
       .setScale(resolved.scale)
       .setDepth(groundY + 5);
     if (type === 'urn') setUrn(this.sprite, false);
+    if (this.trap) {
+      const info = TRAP_BADGE_INFO[this.trap];
+      this.trapHalo = scene.add
+        .image(x, groundY - 22, 'fx_soft_glow')
+        .setDisplaySize(54, 42)
+        .setTint(info.tint)
+        .setAlpha(0.08)
+        .setDepth(groundY + 4);
+      this.trapLabel = scene.add
+        .text(x, groundY - 62, info.label, {
+          fontSize: '10.5px',
+          fontStyle: 'bold',
+          color: info.color,
+          backgroundColor: 'rgba(18, 6, 16, 0.88)',
+          padding: { x: 5, y: 2 },
+        })
+        .setOrigin(0.5)
+        .setDepth(4450)
+        .setVisible(false);
+    }
+  }
+
+  public update(dtSec: number): void {
+    if (!this.trap || this.broken || this.trapDisarmed || !this.trapHalo) return;
+    this.trapPulse += dtSec;
+    if (this.trapDetected) {
+      const pulse = 0.28 + 0.14 * Math.sin(this.trapPulse * 7);
+      this.trapHalo.setAlpha(pulse).setDisplaySize(72, 54);
+      this.trapLabel?.setVisible(true).setY(this.groundY - 62 + Math.sin(this.trapPulse * 4) * 2);
+    } else {
+      // Subtle lock-clasp warning tell for observant players even without Sylvia
+      const wave = Math.sin(this.trapPulse * 2.4);
+      this.trapHalo.setAlpha(wave > 0.72 ? 0.24 : 0.04);
+    }
+  }
+
+  public markTrapDetected(): boolean {
+    if (!this.trap || this.broken || this.trapDisarmed || this.trapDetected) return false;
+    this.trapDetected = true;
+    this.trapLabel?.setVisible(true);
+    return true;
+  }
+
+  public disarmAndOpen(): boolean {
+    if (!this.trap || this.broken || this.trapDisarmed) return false;
+    this.trapDisarmed = true;
+    this.trapDetected = true;
+    this.hideTrapVisuals();
+    return this.syncState(0, true, true, true);
+  }
+
+  private hideTrapVisuals(): void {
+    this.trapHalo?.setVisible(false);
+    this.trapLabel?.setVisible(false);
   }
 
   public takeHit(): boolean {
@@ -47,7 +121,15 @@ export class DestructibleProp {
 
   // Damage is monotonic. Replaying the same snapshot must not repeat the
   // opening effect or turn an already broken urn back into a solid prop.
-  public syncState(hp: number, broken: boolean): boolean {
+  public syncState(hp: number, broken: boolean, detected?: boolean, disarmed?: boolean): boolean {
+    if (detected && !this.trapDetected) {
+      this.trapDetected = true;
+      if (!this.broken && !this.trapDisarmed) this.trapLabel?.setVisible(true);
+    }
+    if (disarmed && !this.trapDisarmed) {
+      this.trapDisarmed = true;
+      this.hideTrapVisuals();
+    }
     if (this.broken || (!broken && hp >= this.hp)) return false;
     this.impact?.stop();
     this.hp = Math.max(0, hp);
@@ -71,6 +153,7 @@ export class DestructibleProp {
 
     this.broken = true;
     this.hp = 0;
+    this.hideTrapVisuals();
     this.sprite.clearTint();
     if (this.type === 'chest') {
       const open = resolvePropSprite(this.sprite.scene, 'pickup_chest_open', 'prop_chest', undefined, 0.92);
@@ -130,6 +213,8 @@ export class DestructibleProp {
 
   public destroy(): void {
     this.impact?.stop();
+    this.trapHalo?.destroy();
+    this.trapLabel?.destroy();
     this.sprite.destroy();
     this.shadow.destroy();
   }
@@ -139,6 +224,8 @@ const pickupColors: Record<PickupType, number> = {
   gold: 0xffb42a,
   meat: 0xff7440,
   holy_water_pack: 0x56dfff,
+  oil_pack: 0xff8524,
+  hammer_pack: 0xf4c85d,
   scroll: 0xca79ff,
   dagger_pack: 0x9ccaff,
   weapon: 0xffce63,
@@ -183,6 +270,8 @@ export class FieldPickup {
         scroll: 'pickup_scroll',
         dagger_pack: 'pickup_dagger_pack',
         holy_water_pack: 'pickup_holy_water_pack',
+        oil_pack: 'pickup_oil_pack',
+        hammer_pack: 'pickup_hammer_pack',
       };
       fallbackKey = keyMap[type];
     }

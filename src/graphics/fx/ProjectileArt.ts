@@ -10,6 +10,9 @@ const palette: Record<Design, [string, string, string]> = {
   dagger: ['#3162a8', '#8fc8ef', '#fff6c1'],
   silver_bolt: ['#2746cf', '#26caff', '#f2ffff'],
   holy_flask: ['#245aca', '#45ecff', '#fff4b4'],
+  oil_flask: ['#b22a0c', '#ff8b1c', '#fff4a8'],
+  war_hammer: ['#8c4c18', '#ffcf54', '#fff9d6'],
+  trap_arrow: ['#7d1b2e', '#ff4c5e', '#ffe0a8'],
   holy_orb: ['#7425ce', '#d080ff', '#ffec87'],
   cultist_orb: ['#600642', '#ff1452', '#ffbb66'],
   boss_shockwave: ['#ad310c', '#ff9418', '#fff5b0'],
@@ -77,6 +80,36 @@ function flask(d: Ink) {
   d.stroke('M0 -4V5M-3 -1H3', '#945021', 3.2);
   d.stroke('M0 -4V5M-3 -1H3', '#fff2a0', 1.8);
   star(d, -5, -3, 3.2, '#71eaff');
+}
+
+function oilJug(d: Ink) {
+  d.glow(0, -10, 17, '#ff7b14');
+  d.path(
+    'M-4 -9V-12H4V-9L3 -6L9 -1L8 6L4 10H-4L-8 6L-9 -1L-3 -6Z',
+    d.grad(-8, -5, 16, 11, ['#ffe7ad', '#e67824', '#7a2510', '#2b0d14', '#b84214'])
+  );
+  d.path('M-7 1Q-3 3 0 1T7 1L4 8H-4Z', d.grad(0, 0, 0, 8, ['#fff4a6', '#ff8214', '#b31f0a']), null);
+  d.path('M-5 -10H5V-7H-5Z', d.metal(-10, 4, gold), ink, 1.2);
+  d.path('M-2 -11Q0 -18 4 -12Q1 -10 -2 -11Z', '#ffdf6b', '#bf2e0a', 1);
+  star(d, 0, -14, 4.2, '#ffae2b');
+}
+
+function hammerHead(d: Ink) {
+  d.glow(0, 0, 20, '#ffb938', 0.72);
+  d.path('M-3 -9H3V15H-3Z', d.metal(-9, 24, ['#c78446', '#7b4120', '#381915']), ink, 1.3);
+  d.path('M-15 -14H15L13 -2H-13Z', d.grad(-15, 0, 30, 0, ['#343a54', '#c9daee', '#ffffff', '#6d7e9e', '#262b42']), ink, 1.6);
+  d.path('M-15 -14L-18 -8L-15 -2H-10V-14ZM15 -14L18 -8L15 -2H10V-14Z', d.metal(-14, 12, gold), ink, 1.3);
+  d.path('M-4 -15H4V-1H-4Z', d.metal(-15, 14, gold), ink, 1.2);
+  d.jewel(0, -8, 3, '#ff6d1f');
+  star(d, 10, -11, 3.6, '#fff4b8');
+}
+
+function trapDart(d: Ink) {
+  d.glow(4, 0, 12, '#ff324e', 0.65);
+  d.stroke('M-18 0H14', '#301018', 3.4);
+  d.stroke('M-18 0H14', '#e0c094', 1.6);
+  d.path('M4 -5L20 0L4 5L8 0Z', d.metal(-5, 10, ['#fff0d8', '#ff425c', '#6e0d24']), ink, 1.2);
+  d.path('M-19 -5L-11 -2L-15 0L-11 2L-19 5L-16 0Z', '#ff596e', ink, 1);
 }
 
 function relic(d: Ink) {
@@ -260,6 +293,12 @@ function head(d: Ink, kind: Design) {
       return silver(d, true);
     case 'holy_flask':
       return flask(d);
+    case 'oil_flask':
+      return oilJug(d);
+    case 'war_hammer':
+      return hammerHead(d);
+    case 'trap_arrow':
+      return trapDart(d);
     case 'holy_orb':
       return relic(d);
     case 'cultist_orb':
@@ -299,8 +338,8 @@ function wake(d: Ink, kind: Design, phase: number) {
   }
   const low = kind === 'boss_shockwave' || kind === 'lava_wave';
   const slash = kind === 'eclipse_slash' || kind === 'blood_wave';
-  const narrow = kind === 'dagger' || kind === 'silver_bolt';
-  const tiny = kind === 'holy_flask' || kind === 'dagger';
+  const narrow = kind === 'dagger' || kind === 'silver_bolt' || kind === 'trap_arrow';
+  const tiny = kind === 'holy_flask' || kind === 'oil_flask' || kind === 'dagger';
   const lightning = kind === 'storm_bolt';
   const wave = Math.sin(phase * turn);
   const end = tiny ? -42 : narrow || lightning ? -75 : -66;

@@ -48,7 +48,6 @@ export class ArcadeHud {
     count: number,
     timeLeft: number,
     canFinish: boolean,
-    canThrow: boolean,
     hero: { x: number; groundY: number; z: number }
   ): void {
     const status = [merit?.unhurt, merit?.chain, merit?.technique];
@@ -79,10 +78,10 @@ export class ArcadeHud {
       }
     }
     this.lastCombo = count;
-    this.prompt.setVisible(canFinish || canThrow);
+    this.prompt.setVisible(canFinish);
     if (this.prompt.visible) {
-      const label = canFinish ? '◆ J  절명타' : 'V  던지기';
-      if (this.prompt.text !== label) this.prompt.setText(label).setColor(canFinish ? '#ffdc6b' : '#91f5ff');
+      const label = '◆ J  절명타';
+      if (this.prompt.text !== label) this.prompt.setText(label).setColor('#ffdc6b');
       const x = Phaser.Math.Clamp(hero.x - this.scene.cameras.main.scrollX, 55, this.scene.scale.width - 55);
       this.prompt.setPosition(
         Math.round(x + this.scene.cameras.main.scrollX),

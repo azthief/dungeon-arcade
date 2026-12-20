@@ -10,6 +10,7 @@ import { Stage3Scene } from './scenes/Stage3Scene';
 import { Stage4Scene } from './scenes/Stage4Scene';
 import { Stage4BScene } from './scenes/Stage4BScene';
 import { Stage5Scene } from './scenes/Stage5Scene';
+import { DragonLairScene } from './scenes/DragonLairScene';
 import { SecretRoomScene } from './scenes/SecretRoomScene';
 import { StageTransitionScene } from './scenes/StageTransitionScene';
 import { ResultScene } from './scenes/ResultScene';
@@ -46,6 +47,7 @@ const config: Phaser.Types.Core.GameConfig = {
     Stage4Scene,
     Stage4BScene,
     Stage5Scene,
+    DragonLairScene,
     SecretRoomScene,
     StageTransitionScene,
     ResultScene,

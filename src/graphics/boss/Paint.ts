@@ -4,7 +4,7 @@ import { eclipse } from './Anatomy';
 import type { BossPose } from './Pose';
 import { minotaur, mimic, gargoyle } from './Guardians';
 import { beast } from './Beasts';
-import { ossian, arachne, vesper } from './Monsters';
+import { ossian, arachne, vesper, crimsonDragon } from './Monsters';
 import { ashvael, malakor } from './Eclipse';
 import { ignis } from './Forge';
 import { lich } from './Lich';
@@ -47,6 +47,8 @@ export function paintBoss(d: Ink, p: BossPose, art?: HTMLImageElement): void {
       return arachne(d, p);
     case 'vesper':
       return vesper(d, p);
+    case 'crimson_dragon':
+      return crimsonDragon(d, p);
     case 'corona':
       if (p.phase < 2) return;
       // Both wings are already painted in the human emperor's sheet.

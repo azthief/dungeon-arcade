@@ -126,7 +126,7 @@ test('the Dawn Shard boosts every hero’s equipped attack once, including after
       p.equipCharms(['stage3', DAWN_SHARD, DAWN_SHARD]);
       assert.deepEqual(p.charms, ['stage3', DAWN_SHARD]);
       assert.equal(p.getEffectiveAtk(), Math.round(attack * 1.1), hero.id);
-      assert.equal(p.bonuses.throwDamage, 1.35);
+      assert.equal(p.bonuses.heavyDamageMult, 1.25);
       p.equipCharms();
       assert.equal(p.getEffectiveAtk(), attack);
     }
@@ -216,72 +216,28 @@ test('dash attack remains available after a long run and releasing first restore
   }
 });
 
-test('V throws toward the requested side, with or without guard, and survives co-op buffering', () => {
-  for (const guard of [[], ['L']]) {
-    const sample = keyboard();
-    const { p, step } = actor();
-    const throws = [];
-    p.callbacks.onThrow = (_, dir) => {
-      throws.push(dir);
-      return true;
-    };
-    step(sample(0, ...guard));
-    assert.equal(p.canThrow(), true);
-    const press = sample(16, ...guard, 'A', 'V');
-    assert.equal(press.throwPressed, true);
-    assert.equal(press.attackPressed || press.specialPressed || press.confirmPressed, false);
-    const host = sample(32, ...guard, 'A', 'V');
-    assert.equal(host.throwPressed, false);
-    mergeCombatPresses(host, press);
-    step(host);
-    assert.deepEqual(throws, [-1]);
-    assert.equal(p.guarding, false);
-    assert.equal(p.canThrow(), false);
-    assert.equal(p.specialCooldownTimer, 0);
-    step(sample(48), 0.4);
-    step(sample(464, 'V'));
-    assert.equal(throws.length, 1);
-  }
-});
-
-test('a missed V leaves movement and guard alone, while J, Z and U retain their roles', () => {
-  const { p, step } = actor();
-  const sample = keyboard();
-  p.callbacks.onThrow = () => false;
-  step(sample(0, 'D', 'V'));
-  assert.equal(p.getAnimState(), 'walk');
-  assert.equal(p.throwCooldown, 0);
-  step(sample(16, 'L'));
-  step(sample(32, 'L', 'V'));
-  assert.equal(p.guarding, true);
-  assert.equal(p.specialCooldownTimer, 0);
+test('J, Z, L/C guard and U special retain their roles without throw interference', () => {
   for (const [guard, attack] of [['L', 'J'], ['C', 'Z']]) {
     const keys = keyboard();
     const input = keys(0, guard, attack);
-    assert.equal(input.throwPressed, false);
     assert.equal(input.attackPressed, true);
     const { p, step } = actor();
     step(keyboard()(0, attack));
     assert.equal(p.comboStep, 1);
   }
+  const sample = keyboard();
+  const { p, step } = actor();
   const command = keyboard();
   command(0, 'S');
   assert.equal(command(50, 'D', 'J').specialCommandDir, 1);
   step(sample(80, 'U'));
   assert.ok(p.specialCooldownTimer > 0);
-  assert.equal(p.canThrow(), false);
 });
 
-test('gamepad B + X still throws and Y still uses the class special', t => {
+test('gamepad Y still uses the class special cleanly', t => {
   const pad = { connected: true, axes: [0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false })) };
   t.mock.method(navigator, 'getGamepads', () => [pad]);
   const sample = keyboard();
-  pad.buttons[1].pressed = true;
-  assert.equal(sample(0, 'J').throwPressed, false);
-  pad.buttons[2].pressed = true;
-  assert.equal(sample(16).throwPressed, true);
-  assert.equal(sample(32).throwPressed, false);
-  pad.buttons[1].pressed = pad.buttons[2].pressed = false;
   pad.buttons[3].pressed = true;
   assert.equal(sample(48).specialPressed, true);
 });

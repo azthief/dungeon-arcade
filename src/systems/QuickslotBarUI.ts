@@ -12,8 +12,10 @@ export interface QuickslotBarCallbacks {
   onCastSpell?: (slot: SpellSlot) => void;
 }
 
+export type QuickSlotKey = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
 interface QuickslotNode {
-  keyNum: 1 | 2 | 3 | 4 | 5;
+  keyNum: QuickSlotKey;
   itemId?: RingItemId;
   isWeapon?: boolean;
   bg: Phaser.GameObjects.Rectangle;
@@ -24,11 +26,13 @@ interface QuickslotNode {
   flashMs: number;
 }
 
-export const QUICK_ITEMS: ReadonlyArray<{ keyNum: 1 | 2 | 3 | 4; itemId: RingItemId; shortKo: string; iconKey: string }> = [
+export const QUICK_ITEMS: ReadonlyArray<{ keyNum: 1 | 2 | 3 | 4 | 5 | 6; itemId: RingItemId; shortKo: string; iconKey: string }> = [
   { keyNum: 1, itemId: 'dagger', shortKo: '단검', iconKey: 'icon_dagger' },
   { keyNum: 2, itemId: 'holy_water', shortKo: '성수', iconKey: 'icon_holy_water' },
-  { keyNum: 3, itemId: 'potion', shortKo: '물약', iconKey: 'icon_potion' },
-  { keyNum: 4, itemId: 'magic_scroll', shortKo: '마법', iconKey: 'icon_scroll' },
+  { keyNum: 3, itemId: 'burning_oil', shortKo: '기름', iconKey: 'icon_burning_oil' },
+  { keyNum: 4, itemId: 'war_hammer', shortKo: '해머', iconKey: 'icon_war_hammer' },
+  { keyNum: 5, itemId: 'potion', shortKo: '물약', iconKey: 'icon_potion' },
+  { keyNum: 6, itemId: 'magic_scroll', shortKo: '마법', iconKey: 'icon_scroll' },
 ];
 
 /**
@@ -44,15 +48,15 @@ export class QuickslotBarUI {
     this.scene = scene;
     this.container = scene.add.container(0, 0).setScrollFactor(0).setDepth(6004);
 
-    const slotW = 55;
+    const spells = callbacks.onCastSpell;
     const slotH = 36;
-    const gap = 4;
-    const totalW = slotW * 5 + gap * 4;
-    const startX = centerX - totalW / 2 + slotW / 2;
     const cy = topY + slotH / 2;
 
-    const spells = callbacks.onCastSpell;
     if (spells) {
+      const slotW = 55;
+      const gap = 4;
+      const totalW = slotW * 5 + gap * 4;
+      const startX = centerX - totalW / 2 + slotW / 2;
       for (const spell of MAGE_SPELLS) {
         const x = startX + (spell.slot - 1) * (slotW + gap);
         const bg = scene.add.rectangle(x, cy, slotW, slotH, 0x101626, 0.93)
@@ -77,6 +81,12 @@ export class QuickslotBarUI {
       return;
     }
 
+    // 7 slots × 40px + 6 × 2px = 292px (exact width of top-center score plate)
+    const slotW = 40;
+    const gap = 2;
+    const totalW = slotW * 7 + gap * 6;
+    const startX = centerX - totalW / 2 + slotW / 2;
+
     QUICK_ITEMS.forEach((def, idx) => {
       const sx = startX + idx * (slotW + gap);
       const bg = scene.add
@@ -86,8 +96,8 @@ export class QuickslotBarUI {
         .on('pointerdown', () => callbacks.onQuickItem(def.itemId));
 
       const keyBadge = scene.add
-        .text(sx - slotW / 2 + 4, cy - slotH / 2 + 2, `${def.keyNum}`, {
-          fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
+        .text(sx - slotW / 2 + 2, cy - slotH / 2 + 1, `${def.keyNum}`, {
+          fontFamily: UI_FONT, resolution: 2, fontSize: '9.5px',
           fontStyle: 'bold',
           color: '#ffe066',
           backgroundColor: '#2c1122',
@@ -95,19 +105,19 @@ export class QuickslotBarUI {
         })
         .setOrigin(0, 0);
 
-      const resolvedDefIcon = getIconRenderScale(scene, def.iconKey, 23, 0.72);
-      const icon = scene.add.image(sx + 1, cy - 3, resolvedDefIcon.key).setScale(resolvedDefIcon.scale);
+      const resolvedDefIcon = getIconRenderScale(scene, def.iconKey, 20, 0.62);
+      const icon = scene.add.image(sx + 2, cy - 4, resolvedDefIcon.key).setScale(resolvedDefIcon.scale);
 
       const label = scene.add
-        .text(sx - slotW / 2 + 4, cy + slotH / 2 - 2, def.shortKo, {
-          fontFamily: UI_FONT, resolution: 2, fontSize: '10px',
+        .text(sx - slotW / 2 + 2, cy + slotH / 2 - 1, def.shortKo, {
+          fontFamily: UI_FONT, resolution: 2, fontSize: '9px',
           color: '#e9dcce',
         })
         .setOrigin(0, 1);
 
       const countTxt = scene.add
-        .text(sx + slotW / 2 - 3, cy + slotH / 2 - 2, '0', {
-          fontFamily: UI_FONT, resolution: 2, fontSize: '10px',
+        .text(sx + slotW / 2 - 2, cy + slotH / 2 - 1, '0', {
+          fontFamily: UI_FONT, resolution: 2, fontSize: '9.5px',
           fontStyle: 'bold',
           color: '#ffe8a8',
           stroke: '#0d050f',
@@ -128,8 +138,8 @@ export class QuickslotBarUI {
       });
     });
 
-    // Slot 5: Cycle owned primary weapon
-    const wx = startX + 4 * (slotW + gap);
+    // Slot 7: Cycle owned primary weapon
+    const wx = startX + 6 * (slotW + gap);
     const wBg = scene.add
       .rectangle(wx, cy, slotW, slotH, 0x170d24, 0.9)
       .setStrokeStyle(1.5, 0x6c4c8c)
@@ -137,8 +147,8 @@ export class QuickslotBarUI {
       .on('pointerdown', () => callbacks.onCycleWeapon());
 
     const wKey = scene.add
-      .text(wx - slotW / 2 + 4, cy - slotH / 2 + 2, '5', {
-        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
+      .text(wx - slotW / 2 + 2, cy - slotH / 2 + 1, '7', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '9.5px',
         fontStyle: 'bold',
         color: '#9ceeff',
         backgroundColor: '#1b1433',
@@ -146,17 +156,17 @@ export class QuickslotBarUI {
       })
       .setOrigin(0, 0);
 
-    const resolvedWIcon = getIconRenderScale(scene, WEAPON_MAP.iron_default.iconKey, 23, 0.7);
-    const wIcon = scene.add.image(wx + 1, cy - 3, resolvedWIcon.key, resolvedWIcon.frame).setScale(resolvedWIcon.scale);
+    const resolvedWIcon = getIconRenderScale(scene, WEAPON_MAP.iron_default.iconKey, 20, 0.62);
+    const wIcon = scene.add.image(wx + 2, cy - 4, resolvedWIcon.key, resolvedWIcon.frame).setScale(resolvedWIcon.scale);
     const wLabel = scene.add
-      .text(wx - slotW / 2 + 4, cy + slotH / 2 - 2, '무기', {
-        fontFamily: UI_FONT, resolution: 2, fontSize: '10px',
+      .text(wx - slotW / 2 + 2, cy + slotH / 2 - 1, '무기', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '9px',
         color: '#cabbe0',
       })
       .setOrigin(0, 1);
     const wCount = scene.add
-      .text(wx + slotW / 2 - 3, cy + slotH / 2 - 2, '1', {
-        fontFamily: UI_FONT, resolution: 2, fontSize: '11px',
+      .text(wx + slotW / 2 - 2, cy + slotH / 2 - 1, '1', {
+        fontFamily: UI_FONT, resolution: 2, fontSize: '9.5px',
         fontStyle: 'bold',
         color: '#9ceeff',
         stroke: '#0d050f',
@@ -166,7 +176,7 @@ export class QuickslotBarUI {
 
     this.container.add([wBg, wKey, wIcon, wLabel, wCount]);
     this.nodes.push({
-      keyNum: 5,
+      keyNum: 7,
       isWeapon: true,
       bg: wBg,
       keyBadge: wKey,
@@ -177,7 +187,7 @@ export class QuickslotBarUI {
     });
   }
 
-  public flashSlot(keyNum: 1 | 2 | 3 | 4 | 5): void {
+  public flashSlot(keyNum: QuickSlotKey): void {
     const node = this.nodes.find((n) => n.keyNum === keyNum);
     if (!node) return;
     node.flashMs = 240;
@@ -205,12 +215,13 @@ export class QuickslotBarUI {
     items: Array<{ id: RingItemId; count: number }>,
     equippedWeaponId: WeaponId,
     ownedWeaponCount: number,
-    daggerCooldownMs = 0
+    daggerCooldownMs = 0,
+    hammerCooldownMs = 0
   ): void {
     for (const node of this.nodes) {
       if (node.isWeapon) {
         const wDef = WEAPON_MAP[equippedWeaponId] ?? WEAPON_MAP.iron_default;
-        applyIconToImage(this.scene, node.icon, wDef.iconKey, 23, 0.7);
+        applyIconToImage(this.scene, node.icon, wDef.iconKey, 20, 0.62);
         node.countTxt.setText(ownedWeaponCount > 1 ? `↻${ownedWeaponCount}` : '1');
         node.countTxt.setColor(ownedWeaponCount > 1 ? '#7effa8' : '#8a829c');
         node.icon.setAlpha(1);
@@ -220,8 +231,9 @@ export class QuickslotBarUI {
       } else if (node.itemId) {
         const entry = items.find((it) => it.id === node.itemId);
         const count = entry?.count ?? 0;
-        if (node.itemId === 'dagger' && daggerCooldownMs > 0) {
-          node.countTxt.setText((Math.ceil(daggerCooldownMs / 100) / 10).toFixed(1) + '초').setColor('#ffc78c');
+        const cdMs = node.itemId === 'dagger' ? daggerCooldownMs : node.itemId === 'war_hammer' ? hammerCooldownMs : 0;
+        if (cdMs > 0) {
+          node.countTxt.setText((Math.ceil(cdMs / 100) / 10).toFixed(1)).setColor('#ffc78c');
           node.icon.setAlpha(0.32);
           node.bg.setFillStyle(0x24182c, 0.98).setStrokeStyle(1.5, 0xd98756);
           continue;
