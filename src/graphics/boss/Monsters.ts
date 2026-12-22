@@ -1,5 +1,7 @@
+import { VESPER_BREATH, VESPER_SCALE } from '../../data/vesper';
 import { Ink, ink, steel, bone, obsidian, gold } from './Ink';
 import { crown, talons, wing } from './Anatomy';
+import { vesperWingStroke } from './BossFrames';
 import type { BossPose } from './Pose';
 
 const blood = ['#ffd09e', '#dc3844', '#8a1334', '#330e28'];
@@ -162,20 +164,23 @@ export function arachne(d: Ink, p: Extract<BossPose, { kind: 'arachne' }>): void
 
 const frost = ['#f8fff7', '#b2dfef', '#5b80a6', '#302248'];
 
-export function vesper(d: Ink, p: BossPose): void {
+export function vesper(d: Ink, p: Extract<BossPose, { kind: 'vesper' }>): void {
   const { state, t } = p;
   const glow = p.phase === 2 ? '#ba7aff' : '#36dfff';
+  const stroke = vesperWingStroke(p);
+  const sweep = stroke === undefined ? 0 : stroke - 0.2;
+  const anchored = state === 'breath_fire' || stroke !== undefined;
   const rest = state === 'landed_recover',
-    rush = state === 'swoop_rush';
-  const breath = state.startsWith('breath'),
+    rush = state === 'swoop_rush' || state === 'wing_rush';
+  const breath = state.startsWith('breath') || stroke !== undefined,
     roar = breath || state === 'phase2_roar';
   const rise = state === 'swoop_rise';
   const tailLift = state === 'tail_windup';
   const flap = rest ? 0.8 : rush ? -0.55 : rise || state === 'wing_windup' ? 1 :
-    state === 'wing_flap' ? -1 : Math.sin(t * (state === 'wing_buffet' ? 18 : 7.5));
-  const y = rest ? -39 : -58 + Math.sin(t * 5) * 3;
+    stroke !== undefined ? 2 * stroke - 1 : Math.sin(t * (state === 'wing_buffet' ? 18 : 7.5));
+  const y = rest ? -39 : anchored ? -58 : -58 + Math.sin(t * 5) * 3;
   d.at(0, y, 0, () => {
-    d.at(6, -20, -0.29, () => wing(d, 1.08, flap, glow, frost, true));
+    d.at(6, -20, -0.29 + sweep, () => wing(d, 1.08, flap, glow, frost, true));
     let x = -30,
       dy = 3;
     for (let i = 0; i < 10; i++) {
@@ -195,7 +200,7 @@ export function vesper(d: Ink, p: BossPose): void {
       d.glow(x, dy, 30 + 7 * Math.sin(t * 19), glow, 1);
       d.stroke('M-107 -70L-126 -81L-122 -74L-151 -110', '#e9fbff', 2);
     }
-    d.at(-15, -19, rest ? -0.5 : 0.02, () => wing(d, rest ? 1 : 1.4, flap, glow, frost, true), -1, 1);
+    d.at(-15, -19, rest ? -0.5 : 0.02 - sweep, () => wing(d, rest ? 1 : 1.4, flap, glow, frost, true), -1, 1);
     d.oval(-5, 0, 50, 30, d.metal(-28, 58, obsidian));
     d.glow(-5, -5, 48, glow);
     for (let i = -2; i <= 2; i++)
@@ -210,8 +215,14 @@ export function vesper(d: Ink, p: BossPose): void {
       d.limb(side * 22, 8, ex, ey, 8, 5, frost);
       talons(d, ex, ey + 2, 0.95);
     }
-    const hx = rush || rise ? 72 : 56,
-      hy = rest ? 1 : breath ? -20 : -29 + Math.cos(t * 4.5) * 4;
+    const hx = rush || rise ? 72 : anchored ? 50 : 56,
+      hy = rest ? 1 : anchored ? -23 : breath ? -20 : -29 + Math.cos(t * 4.5) * 4;
+    // The body origin already includes y. Pivot the neck in art space.
+    d.c.save();
+    const { pivotX, pivotY, mouthX, mouthY } = VESPER_BREATH;
+    d.c.translate(pivotX, pivotY - y);
+    d.c.rotate(p.neckAngle ?? 0);
+    d.c.translate(-pivotX, y - pivotY);
     d.limb(21, -5, 30, -29, 16, 14, frost);
     d.limb(30, -29, hx, hy, 13, 11, frost);
     d.at(hx, hy, rise ? 0.62 : breath ? 0.08 : rush ? -0.27 : 0, () => {
@@ -231,7 +242,7 @@ export function vesper(d: Ink, p: BossPose): void {
       for (let i = 0; i < 3; i++)
         d.poly([11 + i * 9, 6, 15 + i * 9, i === 2 ? 19 : 13, 18 + i * 9, 6], bone[0], ink, 1.1);
       d.glow(2, -6, 14, glow);
-      if (roar) d.glow(24, 15, 32, glow, 0.94);
+      if (roar && !anchored) d.glow(24, 15, 32, glow, 0.94);
       if (state === 'breath_windup') {
         // Condensing sparks are confined to the open jaws.
         d.at(38, 16, t * 5, () => {
@@ -244,6 +255,8 @@ export function vesper(d: Ink, p: BossPose): void {
         d.oval(38, 16, 6, 6, frost[0], null);
       }
     });
+    if (anchored) d.glow(mouthX / VESPER_SCALE, -mouthY / VESPER_SCALE - y, 32, glow, 0.94);
+    d.c.restore();
     if (state === 'storm_call' || state === 'wing_buffet') {
       d.stroke('M-94 -47L-47 -63L-56 -41L-23 -57L-27 -26L8 -9L40 -31L39 -73L69 -59L93 -101', glow, 2);
     }

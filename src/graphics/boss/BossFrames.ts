@@ -1,3 +1,4 @@
+import { VESPER_GALE } from '../../data/vesper';
 import type { BossPose } from './Pose';
 
 export type IllustratedKind = Exclude<BossPose['kind'], 'corona' | 'malakor' | 'crimson_dragon'>;
@@ -18,6 +19,17 @@ export const layouts = {
   archdemon: { width: 896, height: 608, feet: 574, columns: 3 },
   ignis: { width: 640, height: 800, feet: 732, columns: 2 },
 } satisfies Record<IllustratedKind, typeof standard>;
+
+// 0 = fully raised, 1 = down. Both renderers use the host's attack clock
+// for a fast power stroke and a slower return to the raised pose.
+export function vesperWingStroke(p: BossPose): number | undefined {
+  if (p.kind !== 'vesper') return;
+  if (p.state === 'wing_charge') return 1 - (p.windup ?? 0);
+  if (p.state !== 'wing_flap') return;
+  const beat = ((p.gale?.elapsedMs ?? 0) / VESPER_GALE.beatMs) % 1;
+  const u = beat < 0.3 ? beat / 0.3 : (1 - beat) / 0.7;
+  return u * u * (3 - 2 * u);
+}
 
 // Use only host-supplied state and time. A guest that joins halfway through
 // a move sees the same pose even if the previous animation never played.
@@ -91,10 +103,9 @@ export function bossFrame(p: BossPose): number {
     case 'vesper':
       if (state === 'landed_recover' || (flash && state === 'hover_stalk')) return 8;
       if (state === 'breath_windup' || state === 'swoop_rise') return 3;
-      if (state === 'breath_fire') return 4;
-      if (state === 'swoop_rush') return 5;
+      if (state === 'breath_fire' || state === 'wing_charge' || state === 'wing_flap') return 4;
+      if (state === 'swoop_rush' || state === 'wing_rush') return 5;
       if (state === 'wing_windup') return 0;
-      if (state === 'wing_flap') return (p.mark?.progress ?? 0) < 0.18 ? 1 : 2;
       if (state.startsWith('tail_')) return 6;
       if (state === 'phase2_roar' || state === 'storm_call') return 7;
       return [0, 1, 2, 1][Math.floor(t * (state === 'wing_buffet' ? 12 : 7)) % 4];

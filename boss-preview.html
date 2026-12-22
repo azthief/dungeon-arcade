@@ -557,7 +557,7 @@
         '혀로 적을 삼키는 미믹과 시체를 소환하는 리치',
         '날개를 접는 석화 방어와 거미 여왕의 변신',
         '각 머리의 화염 숨결과 이그니스의 장갑 노심',
-        '그리폰의 깃털과 베스페르의 날갯짓',
+        '베스페르가 목을 움직이며 5초 동안 브레스로 다리를 훑습니다.',
         '오시안의 눈이 금빛으로 빛날 때 등을 돌리면 석화를 피할 수 있습니다.',
         '독사 꼬리와 일식의 군주가 펼치는 마룡의 날개',
       ];
@@ -679,7 +679,7 @@
         pose();
       }
       function pose() {
-        const beat = attack ? t % 4.7 : 0;
+        const beat = attack ? t % (id === 4 ? 8.2 : 4.7) : 0;
         const wind = beat > 1.2 && beat < 2.1,
           hit = beat >= 2.1 && beat < 2.8;
         a.animTime = b.auraTime = b.animTime = t;
@@ -692,17 +692,19 @@
             : 'idle';
         a.tongueExtend = id === 1 && hit ? Math.sin(((beat - 2.1) * Math.PI) / 0.7) * 240 : 0;
         if (id === 1 && beat >= 2.8 && beat < 4.2) a.state = 'swallow';
-        b.state = hit
+        const bossHit = id === 4 ? beat >= 2.1 && beat < 7.1 : hit;
+        b.state = bossHit
           ? ['cleave_hit', 'raise_dead', 'dive_drop', 'forge', 'breath_fire', 'petrify_flash', 'combo_hit1'][id]
           : wind
             ? ['cleave_windup', 'raise_dead', 'dive_leap', 'forge', 'breath_windup', 'petrify_windup', 'nova_windup'][id]
             : 'idle';
         if (id === 1) b.stateTimer = 960 * Math.max(0, (2.1 - beat) / 0.9);
+        if (id === 4) b.stateTimer = 1000 * Math.max(0, (bossHit ? 7.1 : 2.1) - beat);
         b.eyeLookX = -0.8;
         b.eyeLookY = Math.sin(t * 2) * 0.4;
         b.z =
           id === 4
-            ? 53 + Math.sin(t * 3) * 9
+            ? 20 + Math.sin(t * 3) * 8
             : id === 5
               ? 32 + Math.cos(t * 3) * 8
               : id === 2 && form > 1 && (wind || hit)
@@ -767,7 +769,7 @@
         secret.toggleMute();
         busy = false;
         ready = true;
-        await openStage(throne);
+        await openStage(location.hash === '#vesper' ? 4 : throne);
       }
       $('#pause').onclick = () => {
         paused = !paused;

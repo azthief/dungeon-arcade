@@ -62,7 +62,7 @@ test('lightning keeps both hit positions and changes only the branches between t
   assert.ok(boltPath(a, [6000, 348], 3).length <= 33);
 });
 
-test('the rune contracts inside the original enemy warning area for every attack style', () => {
+test('the rune contracts inside the original warning area for ground strikes', () => {
   const marks = [];
   const g = new Proxy(
     {},
@@ -76,6 +76,7 @@ test('the rune contracts inside the original enemy warning area for every attack
     }
   );
   for (const style of Object.keys(strikes)) {
+    if (style === 'gale_lightning') continue;
     let last = Infinity;
     for (const progress of [0, 0.25, 0.5, 0.75, 1]) {
       marks.length = 0;
@@ -84,6 +85,27 @@ test('the rune contracts inside the original enemy warning area for every attack
       assert.ok(marks[2][2] < last);
       last = marks[2][2];
     }
+  }
+});
+
+test('Vesper telegraphs gale lightning above the target without drawing a floor marker', () => {
+  const target = { style: 'gale_lightning', x: 700, groundY: 370, radiusX: 60, radiusY: 40 };
+  const points = [];
+  const g = {
+    clear() { points.length = 0; },
+    lineStyle() { return this; },
+    beginPath() { return this; },
+    moveTo(x, y) { points.push([x, y]); return this; },
+    lineTo(x, y) { points.push([x, y]); return this; },
+    strokePath() { return this; },
+  };
+  let lastY = -Infinity;
+  for (const progress of [0, 0.25, 0.5, 0.75, 1]) {
+    drawStrikeWarning(g, target, progress);
+    const [x, y] = points.reduce((a, b) => a[1] > b[1] ? a : b);
+    assert.equal(x, target.x);
+    assert.ok(y > lastY && y < target.groundY);
+    lastY = y;
   }
 });
 

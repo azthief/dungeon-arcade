@@ -4,7 +4,8 @@ type Target = { x: number; groundY: number; z: number };
 
 export type Beam =
   | { kind: 'eye'; x: number; y: number; tx: number; ty: number; blocked?: boolean }
-  | { kind: 'breath' | 'eclipse'; x: number; lane: number; facing: number };
+  | { kind: 'breath'; x: number; lane: number; endLane?: number; facing: number; reach?: number }
+  | { kind: 'eclipse'; x: number; lane: number; facing: number };
 
 type EyeBeam = Extract<Beam, { kind: 'eye' }>;
 
@@ -36,11 +37,15 @@ function touches(beam: Beam, p: Target): boolean {
   }
 
   const forward = (p.x - beam.x) * beam.facing;
-  const offset = Math.abs(p.groundY - beam.lane);
-  return beam.kind === 'breath'
-    ? forward >= VESPER_BREATH.near && forward <= VESPER_BREATH.reach &&
-      offset <= VESPER_BREATH.halfWidth && p.z < VESPER_BREATH.clearHeight
-    : forward >= 12 && offset <= 34 && p.z < 80;
+  if (beam.kind === 'breath') {
+    const reach = beam.reach ?? VESPER_BREATH.reach;
+    if (forward < VESPER_BREATH.near || forward > reach || p.z >= VESPER_BREATH.clearHeight) return false;
+    // Each hero crosses a different point on the sloping ray.
+    const t = Math.max(0, forward) / reach;
+    const lane = beam.lane + ((beam.endLane ?? beam.lane) - beam.lane) * t;
+    return Math.abs(p.groundY - lane) <= VESPER_BREATH.halfWidth;
+  }
+  return forward >= 12 && Math.abs(p.groundY - beam.lane) <= 34 && p.z < 80;
 }
 
 // One tracker per boss. A blocked or evaded contact still consumes that

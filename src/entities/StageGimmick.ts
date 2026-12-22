@@ -539,7 +539,8 @@ export class StageDynamicEventController {
     arenaMaxX: number,
     bossActive: boolean,
     localHero: Player,
-    cb: StageGimmickCallbacks
+    cb: StageGimmickCallbacks,
+    bossGale = false
   ): void {
     const dtMs = dtSec * 1000;
     this.worldOverlayGfx.clear();
@@ -645,7 +646,12 @@ export class StageDynamicEventController {
     }
 
     // 5. Stage 4: Tempest Wind Gusts across the Spire Bridge!
-    if (this.mechanic === 'tempest_wind') {
+    if (this.mechanic === 'tempest_wind' && bossGale) {
+      // Don't counter the dragon with a second, leftward gust or resume
+      // one without its warning when the dragon lands.
+      this.windPhase = 'calm';
+      this.windTimerMs = 4600;
+    } else if (this.mechanic === 'tempest_wind') {
       const { width, height } = this.scene.scale;
       this.windTimerMs -= dtMs;
       if (this.windPhase === 'calm') {

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { runnerImport } from 'vite';
 
 const {
-  module: { layouts, bossFrame },
+  module: { layouts, bossFrame, vesperWingStroke },
 } = await runnerImport('./src/graphics/boss/BossFrames.ts');
 const json = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const { sprites } = json('public/assets/manifest.json');
@@ -99,6 +99,8 @@ test('special forms show the attack, petrification and exposed core on the host 
     ['lich', 'phase2_roar', 7],
     ['arachne', 'dash_slash', 5],
     ['vesper', 'breath_fire', 4],
+    ['vesper', 'wing_rush', 5],
+    ['vesper', 'wing_charge', 4],
     ['archdemon', 'chain_dash_rush', 8],
     ['ignis', 'idle', 0],
   ])
@@ -113,4 +115,15 @@ test('special forms show the attack, petrification and exposed core on the host 
   assert.equal(pose('arachne', 'stalk', { t: 0.3, moving: true }), 2);
   assert.equal(pose('vesper', 'hover_stalk', { flash: true }), 8);
   assert.equal(pose('archdemon', 'stalk', { flash: true, phase: 3 }), 7);
+});
+
+test('Vesper keeps the open jaw aligned as both wings repeat each downstroke', () => {
+  const pose = { kind: 'vesper', state: 'wing_flap', phase: 1, t: 0, flash: false };
+  for (let start = 0; start < 5000; start += 500) {
+    const sample = elapsedMs => ({ ...pose, gale: { elapsedMs: start + elapsedMs } });
+    assert.equal(vesperWingStroke(sample(0)), 0);
+    assert.equal(vesperWingStroke(sample(150)), 1);
+    assert.ok(vesperWingStroke(sample(425)) < 0.2);
+    assert.equal(bossFrame(sample(150)), 4);
+  }
 });

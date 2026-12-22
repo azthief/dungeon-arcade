@@ -227,17 +227,11 @@ export function casting(d: Ink, p: BossPose) {
       break;
     case 'vesper':
       if (state === 'storm_call') storm(d, t, 60, -172, 82, '#669aff');
-      if (p.windup !== undefined) storm(d, t, 84, -168, 21 + p.windup * 37, '#43dfff');
-      if (state === 'swoop_rush') slipstream(d, t, '#5be6ff', 188);
+      if (state === 'wing_windup') d.at(20, -78, 0, () => sparks(d, t, 62, '#86faff', true));
+      if (state === 'wing_charge') storm(d, t, 72, -64, 12 + (p.windup ?? 0) * 33, '#43dfff');
+      else if (p.windup !== undefined) storm(d, t, 84, -168, 21 + p.windup * 37, '#43dfff');
+      if (state === 'swoop_rush' || state === 'wing_rush') slipstream(d, t, '#5be6ff', 188);
       if (state === 'wing_buffet') gust(d, t, '#87efff', 1.35);
-      if (state === 'wing_windup' || state === 'wing_flap') {
-        const release = state === 'wing_flap';
-        const u = p.mark?.progress ?? 0;
-        d.pair(() => d.at(release ? 50 * u : 46, release ? -12 : -38, 0, () => {
-          d.c.globalAlpha *= release ? 1 - 0.6 * u : 0.32 + 0.5 * u;
-          gust(d, t * (release ? 1.4 : 0.65), '#95f5ff', release ? 1.12 : 0.72);
-        }));
-      }
       break;
     case 'crimson_dragon':
       if (state === 'meteor_roar') storm(d, t, 64, -172, 92, '#ff6e24');

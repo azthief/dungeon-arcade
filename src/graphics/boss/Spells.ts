@@ -1,6 +1,6 @@
 import { Ink } from './Ink';
 import { STAGE1_CONFIG } from '../../data/stage1';
-import { VESPER_BREATH } from '../../data/vesper';
+import { VESPER_BREATH, VESPER_GALE } from '../../data/vesper';
 import type { BossPose, BossMark, BossRay } from './Pose';
 
 const tau = Math.PI * 2;
@@ -99,6 +99,7 @@ export function beam(d: Ink, p: BossPose, ray: BossRay) {
   const c = d.c;
   const eye = kind === 'ossian';
   const sky = kind === 'vesper';
+  const gale = sky && p.state === 'wing_flap';
   const hot = eye ? '#66ffff' : sky ? '#66efff' : '#ffad4c';
   const flame = eye ? (p.phase === 2 ? '#ab40ff' : '#0a92ff') : sky ? '#3657ff' : '#f10846';
   const rim = eye || sky ? flame : '#990abd';
@@ -124,17 +125,19 @@ export function beam(d: Ink, p: BossPose, ray: BossRay) {
       flare(d, 0, 0, r * 0.92, hot, t * 1.3);
       return;
     }
-    const band = eye ? 11 : 30;
+    const band = eye ? 11 : gale ? 17 : sky ? 23 : 30;
     const r = band * 1.9;
     c.fillStyle = d.grad(0, -r, 0, 2 * r, sky ? ['#184cff00', '#6aeaffcb', '#184cff00'] : [
       rim + '00', rim + '56', flame + 'b8', hot, silver, hot, flame + 'b8', rim + '56', rim + '00',
     ]);
     c.fillRect(0, -r, w, 2 * r);
-    if (sky) {
-      for (const side of [-1, 1]) {
-        d.at(0, 0, 0, () => crackle(d, t + side * 0.37, w, 35, '#81bcff', 0.9), 1, side);
-      }
-      crackle(d, t, w, 31, hot, 2.2);
+    if (gale) {
+      // Leave the wind and the hero visible under the sustained breath.
+      crackle(d, t + 0.37, w, 21, '#81bcff', 0.66);
+      crackle(d, t, w, 11, hot, 1.35);
+    } else if (sky) {
+      crackle(d, t + 0.37, w, 27, '#81bcff', 0.8);
+      crackle(d, t, w, 16, hot, 1.75);
     } else {
       // Helical caustics for the eye. The emperor's ray tears the outer
       // edges into burning crescents while keeping a bright, continuous core.
@@ -174,9 +177,9 @@ export function beam(d: Ink, p: BossPose, ray: BossRay) {
       });
     }
     d.at(0, 0, 0, () => {
-      d.glow(0, 0, 58, flame, 0.9);
+      d.glow(0, 0, sky ? 36 : 58, flame, sky ? 0.5 : 0.9);
       if (!sky) wheel(d, -t * 4, eye ? 25 : 41, hot, 8);
-      flare(d, 0, 0, 39 + Math.sin(t * 29) * 5, hot, 1.5);
+      flare(d, 0, 0, (sky ? 16 : 39) + Math.sin(t * 29) * 5, hot, 1.5);
     }, eye || sky ? 1 : 0.58, 1);
     d.glow(w, 0, 41, hot, 0.9);
     d.oval(w, 0, 22, 9, hot + 'b8', null);
@@ -186,30 +189,70 @@ export function beam(d: Ink, p: BossPose, ray: BossRay) {
 
 export const laneWidth = 420;
 
-function vesperLane(d: Ink, p: BossPose, u: number) {
+// The incoming sheet is drawn left to right and mirrored once at the arena
+// centre. All layers follow the same simulation clock, including on guests.
+export function wingGale(d: Ink, gust: NonNullable<Extract<BossPose, { kind: 'vesper' }>['gale']>) {
+  const { elapsedMs: ms, durationMs } = gust;
+  const w = STAGE1_CONFIG.screenWidth;
   const c = d.c;
-  const wings = p.state.startsWith('wing_');
-  const release = p.state === 'wing_flap';
-  const h = wings ? (STAGE1_CONFIG.walkMaxY - STAGE1_CONFIG.walkMinY) / 2 : VESPER_BREATH.halfWidth;
-  const w = laneWidth / 2;
-  c.globalAlpha *= release ? 1 - u : p.state === 'breath_fire' ? 0.55 : 0.5 + 0.5 * u;
-  c.fillStyle = d.grad(0, -h, 0, 2 * h, ['#1d8affe0', '#324ecc42', '#324ecc42', '#1d8affe0']);
-  c.fillRect(-w, -h, 2 * w, 2 * h);
-  c.strokeStyle = wings ? '#b3faff' : '#ffdc7c';
-  c.lineWidth = 1.5;
-  c.strokeRect(-w, -h, 2 * w, 2 * h);
-  const arrows = () => {
-    const count = wings ? 5 : 9;
-    for (let i = 0; i < count; i++) {
-      const a = (i / count + (release ? u : p.t * 0.42)) % 1;
-      d.at(wings ? a * w : (2 * a - 1) * w, 0, 0, () => {
-        c.globalAlpha *= Math.sin(a * Math.PI);
-        d.stroke('M-6 -53 L5 -38 L-6 -23 M-6 23 L5 38 L-6 53', '#d6ffff', 2.2);
+  const beat = ms / VESPER_GALE.beatMs;
+  d.at(-w / 2, 0, 0, () => {
+    c.globalAlpha *= Math.min(1, ms / 100, (durationMs - ms) / 220);
+    // Long, tapered crests peel off the wings in staggered groups. The upper
+    // and lower currents spread apart as they move down the bridge.
+    for (let i = 0; i < 12; i++) {
+      const age = beat - (i % 3) - (i % 4) * 0.11;
+      if (age < 0) continue;
+      const u = (age % 3) / 3;
+      const x = 110 + u * (w + 228);
+      const y = 298 + ((i % 4) - 1.5) * (60 + 52 * u) + 22 * Math.sin(beat * 2.5 + i * 5);
+      const side = i % 2 ? 1 : -1;
+      d.at(x, y, side * (0.04 + 0.05 * Math.sin(i + beat)), () => {
+        c.globalAlpha *= Math.min(1, u * 6, (1 - u) * 6);
+        const plume = d.grad(-300, 0, 314, 0, ['#75daff00', '#7be9ff29', '#b6faff95', '#e6ffffed']);
+        d.path('M-300 5 C-183 41 -94 -48 0 0 C-88 -34 -162 53 -300 5', plume, null);
+        d.stroke('M-245 16 C-156 27 -75 -34 0 0', plume, 1.8);
+        d.stroke('M-212 27 Q-149 24 -98 4', '#a3f1ff69', 1.1);
+        if (i % 5 === 1) {
+          d.stroke('M-158 7 C-61 -6 -43 -61 -10 -39 C16 -17 -25 3 -27 -20 Q-26 -30 -18 -26',
+            plume, 2.1);
+        }
+      }, 0.78 + (i % 3) * 0.17, side * (0.75 + u * 0.5));
+    }
+
+    // Faster filaments and airborne flecks keep the flow readable between beats.
+    for (let i = 0; i < 64; i++) {
+      const travel = (ms * (0.94 + (i % 5) * 0.12) + i * 397) % (w + 180);
+      if (travel > 130 + ms * 1.6) continue;
+      const y = 127 + (i * 137 % 366) + Math.sin(i + beat * 4) * 12;
+      const len = i % 3 ? 22 + i % 7 * 19 : 6 + i % 5;
+      const width = i % 3 ? 1.3 : 2.2;
+      d.at(travel, y, 0.08 * Math.cos(beat * 4 + i), () => {
+        c.globalAlpha *= Math.min(1, travel / 210) * (0.35 + 0.35 * Math.sin(i * 4 + beat) ** 2);
+        d.poly([-len, 0, -6, -width, 2, 0, -6, width],
+          d.grad(-len, 0, len, 0, ['#8fd8ff00', '#a2ecff91', '#f1ffff']), null);
       });
     }
-  };
-  if (wings) d.pair(arrows);
-  else arrows();
+  });
+}
+
+// Spark trails mark the initial aim only, before the moving ray appears.
+function vesperLane(d: Ink, p: BossPose, u: number) {
+  const h = VESPER_BREATH.halfWidth;
+  const w = laneWidth / 2;
+  d.c.globalAlpha *= 0.45 + 0.55 * u;
+  for (const side of [-1, 1]) {
+    d.at(-w, side * h - 8, 0, () => {
+      const mist = d.grad(0, 0, 2 * w, 0, ['#4db4ff00', '#b9fbffcc', '#b9fbffcc', '#4db4ff00']);
+      d.stroke('M0 0 Q120 -10 210 0 T420 0', mist, 2);
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8 + p.t * 0.45) % 1;
+        const x = (1 - a) * 2 * w;
+        const y = Math.sin(i * 3 + a * 17) * 5 - a * 7;
+        d.oval(x, y, 5, 1.6, '#e9ffff', null);
+      }
+    });
+  }
 }
 
 export function tell(d: Ink, p: BossPose, m: BossMark) {

@@ -1,8 +1,9 @@
+import { VESPER_BREATH, VESPER_SCALE } from '../../data/vesper';
 import { eclipse } from './Anatomy';
 import { Ink, ink } from './Ink';
 import { lichAura } from './Lich';
 import { wheel } from './Spells';
-import { bossFrame, layouts, type IllustratedKind } from './BossFrames';
+import { bossFrame, layouts, vesperWingStroke, type IllustratedKind } from './BossFrames';
 import type { BossPose, FistPose } from './Pose';
 
 function draw(d: Ink, art: HTMLImageElement, kind: IllustratedKind, frame: number, dy = 0): void {
@@ -18,6 +19,31 @@ function draw(d: Ink, art: HTMLImageElement, kind: IllustratedKind, frame: numbe
     width / 2,
     height / 2
   );
+}
+
+// The open-jaw cel supplies the two wings, torso and neck independently.
+// Rotate the neck about the same vertebra that anchors the beam.
+function drawVesperBreath(d: Ink, art: HTMLImageElement, stroke: number, neckAngle: number) {
+  const { width, height, feet } = layouts.vesper;
+  const { pivotX, pivotY } = VESPER_BREATH;
+  // Masks and pivots in native atlas pixels, ordered back to front.
+  d.at(-width / 4, -feet / 2, 0, () => {
+    const part = (mask: string, x = 0, y = 0, angle = 0, scale = 1) => {
+      d.at(x, y, angle, () => {
+        d.c.translate(-x, -y);
+        d.c.clip(new Path2D(mask));
+        d.c.drawImage(art, width, height, width, height, 0, 0, width, height);
+      }, scale);
+    };
+    const span = 1 - stroke * 0.2;
+    part('M335 228 L369 179 L389 76 H610 V278 L409 277 L405 302 L390 297 Q380 221 335 228 Z',
+      399, 298, 2 * stroke, span);
+    part('M42 335 H199 L216 370 L289 323 L307 327 L312 334 L323 317 L334 307 L350 297 L349 275 L368 290 L381 292 L377 274 L395 298 L406 301 L407 279 H428 V316 L435 322 L436 332 L431 343 L425 352 V516 H42 Z');
+    part('M421 283 V314 Q421 321 430 321 Q412 326 414 335 Q413 344 424 346 L424 438 H660 V277 H421 Z',
+      width / 2 + 2 * pivotX, feet + 2 * pivotY, neckAngle);
+    part('M55 72 H379 V161 L322 235 L316 259 L351 291 Q364 303 356 313 Q343 322 333 308 L325 319 L313 334 L307 326 L224 366 L204 342 L191 332 H55 Z',
+      347, 302, -1.08 * stroke, span);
+  }, 0.5);
 }
 
 function incantation(d: Ink, t: number, x: number, y: number, color: string, r = 13) {
@@ -87,7 +113,8 @@ export function illustrate(d: Ink, p: BossPose, art: HTMLImageElement) {
   if (azure) d.c.filter = 'hue-rotate(219deg) saturate(1.55)';
   else if (kind === 'griffin' && p.enthralled) d.c.filter = 'hue-rotate(62deg) saturate(1.35)';
   else if (kind === 'vesper' && phase === 2 && frame !== 7) d.c.filter = 'hue-rotate(45deg)';
-  draw(d, art, kind, frame, kind === 'ignis' ? 13 : 0);
+  if (kind === 'vesper' && frame === 4) drawVesperBreath(d, art, vesperWingStroke(p) ?? 0, p.neckAngle ?? 0);
+  else draw(d, art, kind, frame, kind === 'ignis' ? 13 : 0);
   d.c.restore();
 
   switch (p.kind) {
@@ -133,7 +160,12 @@ export function illustrate(d: Ink, p: BossPose, art: HTMLImageElement) {
       if (frame === 5) incantation(d, t, 93, -129, '#ff423b', 15);
       break;
     case 'vesper':
-      if (frame === 4) incantation(d, t, 73, -64, '#4ae5ff', 23);
+      if (frame === 4 && state !== 'wing_charge') {
+        const { pivotX, pivotY, mouthX, mouthY } = VESPER_BREATH;
+        d.at(pivotX, pivotY, p.neckAngle ?? 0, () => {
+          incantation(d, t, mouthX / VESPER_SCALE - pivotX, -mouthY / VESPER_SCALE - pivotY, '#4ae5ff', 23);
+        });
+      }
       break;
     case 'ossian': {
       const color = frame === 5 ? '#ffad28' : phase === 2 ? '#bb78ff' : '#33ffff';

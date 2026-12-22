@@ -232,44 +232,124 @@ test('an ally can stun Ashvael during the warning and interrupt the counter', t 
   assert.equal(boss.guarding, false);
 });
 
-test('Vesper warns the whole party before displacing heroes on both sides at the downstroke', t => {
+function advanceTo(boss, target, state) {
+  for (let i = 0; i < 300 && boss.getArtPose().state !== state; i++) {
+    boss.updateBoss(1 / 60, target, 30, 930);
+  }
+  assert.equal(boss.getArtPose().state, state);
+}
+
+test('Vesper rushes through the party once, turns at the edge and casts a full-bridge storm', t => {
   t.mock.method(Math, 'random', () => 0.76);
-  for (const [phase, distance] of [[1, 180], [2, 216]]) {
-    const left = hero(300, 318);
-    const right = hero(660, 488);
-    const guard = { ...hero(670, 460, -1), guarding: true };
-    const evade = { ...hero(240), evadeInvulnTimer: 1 };
-    const party = [left, right, guard, evade];
+  for (const dir of [-1, 1]) {
+    const target = hero(480 + dir * 170);
+    const ally = hero(480 + dir * 456);
+    const jumper = { ...hero(ally.x), z: 90 };
+    const far = hero(480 - dir * 456);
+    const party = [target, ally, jumper, hero(target.x, 318), far];
+    const struck = [], bolts = [], contacts = [];
     const boss = new BossVesper(scene, 480, 400, {
       getAliveHeroes: () => party,
+      onBossTargetHit(p, damage, knock, launch, source) {
+        assert.equal(Math.sign(p.x - source), dir);
+        assert.ok(damage > 0);
+        struck.push(p);
+      },
+      onBossBeam(beam, hits, now, damage) {
+        assert.equal(beam.kind, 'breath');
+        assert.equal(beam.facing, -dir);
+        if (damage > 0 && hits.contact(beam, far, now)) contacts.push(now);
+      },
+      onSpawnTelegraphStrike: (x, y, damage, style) => bolts.push({ x, y, damage, style }),
       onCameraShake() {},
     });
-    boss.phase = phase;
-    boss.chooseNextPattern(left, 30, 930);
+    boss.chooseNextPattern(target, 30, 930);
     assert.equal(boss.getArtPose().state, 'wing_windup');
-    assert.deepEqual(boss.getArtPose().mark, { shape: 'lane', x: 120, y: 403, width: 720, progress: 0 });
-    advance(boss, left, 0.65);
-    assert.deepEqual(party.map(p => p.x), [300, 660, 670, 240]);
-    advance(boss, left, 0.1);
-    assert.equal(boss.getArtPose().state, 'wing_flap');
-    evade.evadeInvulnTimer = 0;
-    advance(boss, left, 0.4);
-    assert.deepEqual(party.map(p => Math.round(p.x)), [300 - distance, 660 + distance, 670 + distance / 4, 240]);
-    assert.equal(boss.getArtPose().state, 'landed_recover');
     assert.equal(boss.getArtPose().mark, undefined);
+    advanceTo(boss, target, 'wing_rush');
+    assert.equal(boss.facing, dir);
+    advanceTo(boss, target, 'wing_charge');
+    assert.deepEqual(struck, [target, ally]);
+    assert.ok(Math.abs(boss.x - (480 + dir * 450)) <= 100);
+    const edge = boss.x;
+    assert.equal(boss.facing, -dir);
+    assert.equal(boss.getArtPose().mark, undefined);
+    assert.equal(boss.getArtPose().ray, undefined);
+    assert.equal(bolts.length, 0);
+    assert.equal(contacts.length, 0);
+    advanceTo(boss, target, 'wing_flap');
+    const pose = boss.getArtPose();
+    assert.equal(pose.mark, undefined);
+    assert.equal(pose.ray.x, edge - dir * 90);
+    assert.equal(pose.ray.tx, 480 - dir * 480);
+    assert.equal(contacts.length, 1);
+    assert.equal(bolts[0].style, 'gale_lightning');
+    assert.ok((bolts[0].x - target.x) * dir < 0 && bolts[0].damage > 0);
+    // Even if the new target is behind Vesper, the beam and wind stay locked.
+    const behind = hero(edge + dir * 60);
+    advance(boss, behind, 2.6);
+    assert.equal(boss.x, edge);
+    assert.equal(boss.facing, -dir);
+    assert.ok(contacts.length > 1);
+    assert.equal(bolts.length, 2);
+    assert.ok(boss.getArtPose().ray && boss.getArtPose().gale);
+    advanceTo(boss, behind, 'landed_recover');
+    assert.equal(boss.getArtPose().gale, undefined);
+    assert.equal(boss.getArtPose().ray, undefined);
+    assert.equal(boss.performingGale, false);
   }
 });
 
-test('Vesper samples range at release, respects arena edges, and skips captured heroes', () => {
-  const party = [hero(300), hero(840), hero(120), { ...hero(175), captureKind: 'ghoul' }];
-  const boss = new BossVesper(scene, 480, 400, {
-    getAliveHeroes: () => party,
-    onCameraShake() {},
-  });
-  boss.chooseNextPattern(party[0], 30, 930, 'flap');
-  party[0].x = 119;
-  advance(boss, party[0], 1.15);
-  assert.deepEqual(party.map(p => p.x), [119, 930, 30, 175]);
+test('Vesper pushes every lane in one direction and responds to guard and dodge throughout the gale', () => {
+  for (const phase of [1, 2]) {
+    const target = hero(300, 318);
+    const guard = { ...hero(300, 488, -1), guarding: true };
+    const evade = { ...hero(480), evadeInvulnTimer: 1 };
+    const captured = { ...hero(300), captureKind: 'ghoul' };
+    const far = hero(860, 488);
+    const bolts = [];
+    const boss = new BossVesper(scene, 480, 400, {
+      getAliveHeroes: () => [target, guard, evade, captured, far],
+      onSpawnTelegraphStrike: (...args) => bolts.push(args),
+      onCameraShake() {},
+    });
+    boss.phase = phase;
+    boss.chooseNextPattern(target, 30, 930, 'flap');
+    advanceTo(boss, target, 'wing_flap');
+    assert.equal(target.x, 300);
+    advance(boss, target, 0.5);
+    assert.ok(target.x > 300 && guard.x > 300 && far.x > 860);
+    assert.ok(Math.abs((target.x - 300) - 4 * (guard.x - 300)) < 0.001);
+    assert.equal(evade.x, 480);
+    evade.evadeInvulnTimer = 0;
+    guard.facing = 1;
+    const gap = target.x - guard.x;
+    advance(boss, target, 0.5);
+    assert.ok(Math.abs(target.x - guard.x - gap) < 0.001);
+    assert.ok(evade.x > 480);
+    advanceTo(boss, target, 'landed_recover');
+    assert.equal(captured.x, 300);
+    assert.equal(far.x, 930);
+    assert.equal(bolts.length, phase === 1 ? 2 : 3);
+  }
+});
+
+test('a stun or phase transition interrupts the gale without a lingering beam', () => {
+  for (const interrupt of ['stun', 'phase', 'kill']) {
+    const target = hero(70);
+    const boss = new BossVesper(scene, 160, 400, {
+      onSpawnTelegraphStrike() {}, onCameraShake() {}, onPhase2Awaken() {},
+    });
+    boss.chooseNextPattern(target, 30, 930, 'flap');
+    assert.equal(boss.facing, 1, 'starts near the wall and charges across the bridge');
+    advanceTo(boss, target, 'wing_flap');
+    assert.ok(boss.getArtPose().ray);
+    if (interrupt === 'stun') boss.applyStun(400);
+    else boss.takeDamage(interrupt === 'phase' ? 400 : 1000, 1, 0, 0);
+    assert.equal(boss.performingGale, false);
+    assert.equal(boss.getArtPose().ray, undefined);
+    assert.equal(boss.getArtPose().gale, undefined);
+  }
 });
 
 test('Vesper matches the breath warning to the enlarged jaw and selects another move next', t => {
@@ -283,7 +363,7 @@ test('Vesper matches the breath warning to the enlarged jaw and selects another 
     assert.equal(tell.ray, undefined);
     assert.equal(tell.mark.width, 558);
     assert.deepEqual(boss.getHitTargets(), [{ x: 480, groundY: 400, rx: 95, ry: 55 }]);
-    advance(boss, away, 0.83);
+    advanceTo(boss, away, 'breath_fire');
     const { ray } = boss.getArtPose();
     assert.equal(ray.x, boss.x + dir * 90);
     assert.equal(ray.y, boss.groundY - boss.z - 80);
@@ -291,5 +371,48 @@ test('Vesper matches the breath warning to the enlarged jaw and selects another 
     boss.chooseNextPattern(away, 30, 930);
     assert.notEqual(boss.getArtPose().state, 'breath_windup');
     assert.equal(boss.getArtPose().ray, undefined);
+  }
+});
+
+test('both Vesper casts pivot at the neck and sweep twice in five seconds before recovery', () => {
+  for (const move of ['breath', 'flap']) for (const phase of [1, 2]) for (const dir of [-1, 1]) {
+    const heroInLane = hero(480 + 250 * dir);
+    let beam;
+    const boss = new BossVesper(scene, 480, 400, {
+      onCameraShake() {}, onSpawnTelegraphStrike() {},
+      onBossBeam: current => { beam = current; },
+    });
+    boss.phase = phase;
+    boss.chooseNextPattern(heroInLane, 30, 930, move);
+    const state = move === 'flap' ? 'wing_flap' : 'breath_fire';
+    advanceTo(boss, heroInLane, state);
+    const facing = boss.facing;
+    const release = boss.getArtPose();
+    assert.equal(release.ray.ty, 348);
+    for (let tick = 1; tick <= 300; tick++) {
+      beam = undefined;
+      boss.updateBoss(1 / 60, heroInLane, 30, 930);
+      const pose = boss.getArtPose();
+      if (tick === 300) {
+        assert.equal(pose.state, 'landed_recover');
+        assert.equal(pose.ray, undefined);
+        assert.equal(pose.neckAngle, undefined);
+        assert.equal(beam, undefined);
+        break;
+      }
+      assert.equal(pose.state, state);
+      assert.equal(pose.mark, undefined);
+      assert.equal(boss.facing, facing);
+      const { ray, neckAngle } = pose;
+      const cos = Math.cos(neckAngle), sin = Math.sin(neckAngle);
+      assert.ok(Math.abs((ray.x - boss.x) * facing - (90 * cos - 15 * sin)) < 0.001);
+      assert.ok(Math.abs(ray.y - (boss.groundY - boss.z - 95 + 90 * sin + 15 * cos)) < 0.001);
+      assert.equal(beam.x, ray.x);
+      assert.equal(beam.lane, ray.y + 52);
+      assert.equal(beam.endLane, ray.ty + 52);
+      assert.equal(beam.reach, Math.abs(ray.tx - ray.x));
+      if (tick === 38 || tick === 188) assert.ok(neckAngle < -0.2 && ray.ty < 285);
+      if (tick === 112 || tick === 262) assert.ok(neckAngle > 0.2 && ray.ty > 411);
+    }
   }
 });

@@ -9,6 +9,7 @@ import { ProjectileKind } from './Projectile';
 
 export type TelegraphStrikeStyle =
   | 'crimson_lightning'
+  | 'gale_lightning'
   | 'cursed_bolt'
   | 'blood_drain'
   | 'molten_drop'

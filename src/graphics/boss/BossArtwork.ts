@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
+import { STAGE1_CONFIG } from '../../data/stage1';
 import { VESPER_SCALE } from '../../data/vesper';
 import { ASHVAEL_COUNTER } from '../../systems/BossTactics';
 import { resolvePublicAssetUrl } from '../../assets/AssetManifest';
 import { Ink } from './Ink';
 import { ironHand } from './Illustrations';
 import { bossFrame, layouts, type IllustratedKind } from './BossFrames';
-import { beam, tell, laneWidth, rayLength } from './Spells';
+import { beam, tell, laneWidth, rayLength, wingGale } from './Spells';
 import { casting, furnaceHand } from './Casting';
 import { paintBoss } from './Paint';
 import { fist } from './Forge';
@@ -117,6 +118,7 @@ export class BossArtwork {
   private body?: Layer;
   private ray?: Layer;
   private mark?: Layer;
+  private gale?: Layer;
   private fists: Layer[] = [];
   private ground?: Phaser.GameObjects.Graphics;
   private chains?: Phaser.GameObjects.Graphics;
@@ -242,6 +244,13 @@ export class BossArtwork {
         .setScale(Math.hypot(dx, dy) / rayLength, 1);
       layer.draw([time, p.phase, ray.charge !== undefined].join('/'), false, d => beam(d, p, ray));
     } else this.ray?.image.setVisible(false);
+    if (p.kind === 'vesper' && p.gale) {
+      const gust = p.gale;
+      const { screenWidth, screenHeight } = STAGE1_CONFIG;
+      const layer = this.gale ??= new Layer(this.scene, screenWidth, screenHeight, 0, 1);
+      layer.image.setVisible(true).setDepth(4200).setPosition(gust.centerX, 0).setFlipX(facing < 0);
+      layer.draw(String(Math.floor(gust.elapsedMs * 0.03)), false, d => wingGale(d, gust));
+    } else this.gale?.image.setVisible(false);
     if (mark) {
       const layer = this.mark ??= new Layer(this.scene, 456, 200, 100, 1);
       const lane = 'width' in mark;
@@ -300,6 +309,8 @@ export class BossArtwork {
   }
 
   destroy(): void {
+    this.gale?.image.destroy();
+    this.gale = undefined;
     this.ray?.image.destroy();
     this.mark?.image.destroy();
     this.ray = undefined;

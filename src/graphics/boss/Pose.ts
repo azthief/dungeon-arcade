@@ -40,7 +40,8 @@ export type BossPose = {
   | { kind: 'lich'; drift?: 'advance' | 'retreat' }
   | { kind: 'ossian'; lookX: number; lookY: number; barrier: number }
   | { kind: 'arachne'; moving: boolean }
-  | { kind: 'vesper' | 'crimson_dragon' | 'archdemon' | 'corona' | 'malakor' }
+  | { kind: 'vesper'; neckAngle?: number; gale?: { elapsedMs: number; durationMs: number; centerX: number } }
+  | { kind: 'crimson_dragon' | 'archdemon' | 'corona' | 'malakor' }
   | { kind: 'ignis'; open: boolean; hands: FistPose[] }
 );
 

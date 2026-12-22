@@ -6248,7 +6248,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
         this.arenaMaxX,
         Boolean(this.boss && this.boss.alive),
         this.player,
-        gimmickCb
+        gimmickCb,
+        this.boss instanceof BossVesper && this.boss.performingGale
       );
     }
 
@@ -6871,6 +6872,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected updateStrikeTasks(dtMs: number): void {
     for (let i = this.strikeTasks.length - 1; i >= 0; i--) {
       const task = this.strikeTasks[i];
+      if (task.style === 'gale_lightning' && !(this.boss instanceof BossVesper && this.boss.performingGale)) {
+        task.gfx.destroy();
+        this.strikeTasks.splice(i, 1);
+        continue;
+      }
       task.timerMs -= dtMs;
       const progress = Phaser.Math.Clamp(1 - task.timerMs / Math.max(1, task.totalMs), 0, 1);
 
