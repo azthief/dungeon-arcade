@@ -1,5 +1,6 @@
 import { loadStageAssets, registerStageAssets, stageLoadingScreen, streamLaterEncounters } from '../assets/StageAssets';
 import { FateCutIn } from '../graphics/FateCutIn';
+import { showLevelUp } from '../graphics/LevelUp';
 import { awakenings, type BossPhaseEvent, type FateEvent } from '../systems/Awakening';
 import { PassageArt } from '../graphics/PassageArt';
 import { RouteScenery } from '../graphics/RouteScenery';
@@ -55,7 +56,9 @@ import {
   grantHeroXp,
   LEGEND_LIFESTEAL_HP,
   XP_REWARDS,
-  xpProgress,
+  type HeroGrowth,
+  settleStageXp,
+  stageXpProgress,
 } from '../systems/HeroProgression';
 import {
   SUN_BELL_BOSS_DAMAGE_MULT,
@@ -194,6 +197,7 @@ export interface PartyMemberState {
   name: string;
   classId: ClassId;
   player: Player;
+  startXp: number;
   tagText?: Phaser.GameObjects.Text;
   score: number;
   gold: number;
@@ -351,6 +355,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected stageEnded = false;
   protected bossDefeated = false;
   protected resultTransitionStarted = false;
+  private skipGrowth?: () => void;
   protected pendingResultVictory: boolean | null = null;
   protected resultTransitionTimerMs = 0;
   protected stageClearBaseScore = 0;
@@ -543,6 +548,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.stageEnded = false;
     this.bossDefeated = false;
     this.resultTransitionStarted = false;
+    this.skipGrowth = undefined;
     this.pendingResultVictory = null;
     this.resultTransitionTimerMs = 0;
     this.stageClearBaseScore = 0;
@@ -616,6 +622,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       name: localName,
       classId: this.classId,
       player: this.player,
+      startXp: this.player.heroXp,
       score: this.score,
       gold: this.gold,
       kills: this.kills,
@@ -671,6 +678,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           name: m.name,
           classId: m.classId,
           player: p,
+          startXp: p.heroXp,
           tagText: this.createPlayerOverheadTag(m.slot, false, mCls.accentHex),
           score: mCarry?.score ?? 0,
           gold: mCarry?.gold ?? 0,
@@ -1067,6 +1075,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const mergedResult: StageResultData = {
         ...payload.result,
         classId: this.classId,
+        heroLevel: myCarry?.heroLevel ?? this.player.heroLevel,
         gold: myCarry?.gold ?? this.gold,
         carryover: myCarry ?? payload.result.carryover,
       };
@@ -1076,11 +1085,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.scene.stop(parentKey);
         }
       }
-      if (payload.isEnding) {
-        this.scene.start('EndingScene', mergedResult);
-      } else {
-        this.scene.start('ResultScene', mergedResult);
-      }
+      this.showStageResult(mergedResult, payload.isEnding, payload.growth);
     } else if (payload.kind === 'open_shop') {
       coopManager.partyCarryovers = payload.partyCarryovers;
       this.scene.start('StageTransitionScene', {
@@ -1926,8 +1931,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.weaponHudText.setText(`${wName}${bonusStr}${sunTag}${dragonTag}${passiveTag}${skillStr}`).setColor(
       this.player.isHolyEmpowered() || this.player.sunBuffTimerMs > 0 || this.player.dragonSlain ? '#ffe875' : wDef.rarityHex
     );
-    const prog = xpProgress(this.player.heroXp);
-    this.levelBadgeText?.setText(prog.maxLevel ? `LV.${this.player.heroLevel} MAX` : `LV.${this.player.heroLevel}`);
+    const prog = stageXpProgress(this.player.heroLevel, this.player.heroXp);
+    const pending = prog.maxLevel ? ' MAX' : prog.pending ? ' ↑' + prog.pending : '';
+    this.levelBadgeText?.setText(`LV.${this.player.heroLevel}${pending}`);
     this.xpBarFill?.setDisplaySize(Math.round(this.hudXpBarWidth * prog.ratio), 3);
 
     if (this.player.awakened) {
@@ -2993,19 +2999,17 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected awardHeroXp(member: PartyMemberState | undefined, gainXp: number): void {
-    if (!member || gainXp <= 0 || this.stageEnded) return;
+    if (!member || gainXp <= 0 || this.resultTransitionStarted || (this.stageEnded && !this.bossDefeated)) return;
     const p = member.player;
-    const res = grantHeroXp({ level: p.heroLevel, xp: p.heroXp }, gainXp);
-    p.setHeroProgress(res.state.level, res.state.xp, p.cursedSwings);
-    if (res.gainedLevels <= 0) return;
-
-    if (res.maxHpDelta > 0) {
-      p.maxHp += res.maxHpDelta;
-      if (p.alive && !p.awakened) {
-        p.hp = Math.min(p.maxHp, p.hp + res.maxHpDelta + Math.round(p.maxHp * 0.3));
-        p.trailHp = Math.max(p.trailHp, p.hp);
-      }
+    // A secret room shares the parent stage's XP pool. The timed arena has
+    // its own score screen, so it still grants its upgrades during combat.
+    if (this.scene.key !== 'ArenaScene') {
+      p.heroXp += Math.round(gainXp);
+      return;
     }
+    const res = grantHeroXp({ level: p.heroLevel, xp: p.heroXp }, gainXp);
+    this.applyLevelGain(p, res);
+    if (res.gainedLevels <= 0) return;
     soundEngine.playTreasureFanfare();
     this.queueNetEvent({ t: 'sfx', name: 'treasure_fanfare' });
     this.drawPillarVfx(p.x, p.groundY, 60, 0xfff4b2, 0xf2b949, 520);
@@ -3017,6 +3021,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (p === this.player) {
       this.showBanner(detail, '#ffe875', 2200);
       this.refreshHud();
+    }
+  }
+
+  private applyLevelGain(p: Player, res: ReturnType<typeof grantHeroXp>): void {
+    p.setHeroProgress(res.state.level, res.state.xp, p.cursedSwings);
+    if (!res.maxHpDelta) return;
+    p.maxHp += res.maxHpDelta;
+    if (p.alive && !p.awakened) {
+      p.hp = Math.min(p.maxHp, p.hp + res.maxHpDelta + Math.round(p.maxHp * 0.3));
+      p.trailHp = Math.max(p.trailHp, p.hp);
     }
   }
 
@@ -4521,7 +4535,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
         m.gold += this.stageBossGoldBonus;
         m.score += bossScore + this.stageClearBonus;
       }
-      this.awardHeroXp(m, this.stageBossGoldBonus + XP_REWARDS.bossKill);
     }
 
     const isFinalStage = def.id === 'stage5';
@@ -4909,6 +4922,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const def = this.stageDef;
     const totalElapsedSeconds = this.carriedElapsedSeconds + this.stageElapsedSec;
     const remainingHpRatio = Phaser.Math.Clamp(this.player.hp / Math.max(1, this.player.maxHp), 0, 1);
+    // Settle after the last loot pickup, before taking the shop/ending
+    // snapshot. The clear rank still uses health at the end of combat.
+    const growth = victory ? this.partyMembers.map(({ player, slot, classId, startXp }) => {
+      const gain = settleStageXp({ level: player.heroLevel, xp: player.heroXp }, this.stageBossGoldBonus);
+      this.applyLevelGain(player, gain);
+      return { slot, classId, startXp, xp: gain.state.xp, from: gain.previousLevel, to: gain.newLevel };
+    }) : undefined;
 
     const payload: StageResultData = {
       stageId: def.id,
@@ -4942,16 +4962,22 @@ export abstract class BaseStageScene extends Phaser.Scene {
       coopManager.broadcastFromHost({
         kind: 'stage_result',
         result: payload,
+        growth,
         isEnding,
         partyCarryovers,
       });
     }
 
-    if (isEnding) {
-      this.scene.start('EndingScene', payload);
-    } else {
-      this.scene.start('ResultScene', payload);
+    this.showStageResult(payload, isEnding, growth);
+  }
+
+  private showStageResult(payload: StageResultData, isEnding: boolean, growth?: HeroGrowth[]): void {
+    const next = () => this.scene.start(isEnding ? 'EndingScene' : 'ResultScene', payload);
+    if (!growth?.length) {
+      next();
+      return;
     }
+    this.skipGrowth = showLevelUp(this, growth, this.stageDef.stageCode, coopManager.isSolo(), next);
   }
 
   // ==================== WAVES & BOSS ====================
@@ -5682,6 +5708,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     if (input.crtTogglePressed) this.toggleCrt();
     if (input.muteTogglePressed) this.toggleMute();
+    if (this.resultTransitionStarted) {
+      if (input.confirmPressed || input.attackPressed || input.cancelPressed) this.skipGrowth?.();
+      return;
+    }
     if (!this.stageEnded && (input.helpTogglePressed || (this.helpOpen && input.cancelPressed))) {
       this.toggleHelp();
       this.bufferedPresses = null;

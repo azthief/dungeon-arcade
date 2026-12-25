@@ -4,7 +4,6 @@ import type { BossCallbacks } from '../entities/BossBase';
 import { BossCrimsonDragon } from '../entities/BossCrimsonDragon';
 import { FieldPickup } from '../entities/PropAndPickup';
 import { STAGE_DEFS } from '../data/stages';
-import { XP_REWARDS } from '../systems/HeroProgression';
 import { MAX_ECLIPSE } from '../systems/EclipseGauge';
 import { soundEngine } from '../audio/SoundEngine';
 import type { StageSceneInitData } from '../types/game';
@@ -98,7 +97,6 @@ export class DragonLairScene extends BaseStageScene {
       if (m.player.alive) m.player.heal(Math.round(m.player.maxHp * 0.4));
       m.player.eclipse.restore(MAX_ECLIPSE, m.player.eclipse.activeMs);
       this.acquireWeapon('dawn_legend', false, m);
-      this.awardHeroXp(m, XP_REWARDS.bossKill);
     }
     const bx = this.boss?.x ?? 620;
     const by = this.boss?.groundY ?? 410;

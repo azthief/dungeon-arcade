@@ -12,6 +12,8 @@ const {
     grantHeroXp,
     levelBonuses,
     levelForXp,
+    settleStageXp,
+    stageXpProgress,
     shouldDropCursedWeapon,
     xpProgress,
   },
@@ -75,6 +77,26 @@ test('hero XP thresholds advance smoothly from LV.1 to LV.8 with accurate stat m
   assert.equal(xpProgress(cap.state.xp).maxLevel, true);
   assert.equal(xpProgress(cap.state.xp).ratio, 1);
   assert.equal(grantHeroXp(cap.state, 500).gainedLevels, 0);
+});
+
+test('campaign XP stays pending through a secret room until the main boss reward is settled', () => {
+  const hero = { level: 1, xp: 120 + 370 + 400 };
+  assert.deepEqual(stageXpProgress(hero.level, hero.xp), { pending: 2, ratio: 1, maxLevel: false });
+  const clear = settleStageXp(hero, 500);
+  assert.deepEqual(clear.state, { level: 4, xp: 1640 });
+  assert.equal(clear.maxHpDelta, 24);
+  assert.deepEqual(hero, { level: 1, xp: 890 });
+  assert.deepEqual(stageXpProgress(4, 1640), { pending: 0, ratio: 90 / 900, maxLevel: false });
+});
+
+test('a hidden dragon pays a single boss bonus and reaching the cap cannot award another HP upgrade', () => {
+  const dragon = settleStageXp({ level: 5, xp: 4050 }, 2500);
+  assert.deepEqual(dragon.state, { level: 8, xp: 6800 });
+  assert.equal(dragon.maxHpDelta, 24);
+  assert.deepEqual(stageXpProgress(7, 6800), { pending: 1, ratio: 1, maxLevel: false });
+  assert.deepEqual(stageXpProgress(8, 6800), { pending: 0, ratio: 1, maxLevel: true });
+  assert.equal(settleStageXp(dragon.state, 1600).maxHpDelta, 0);
+  assert.equal(settleStageXp({ level: 7, xp: 5000 }, 500).gainedLevels, 0);
 });
 
 test('cursed weapon recoils periodically without killing, then liberates at 30 swings into Dawn Legend', () => {

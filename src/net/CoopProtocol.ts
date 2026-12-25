@@ -425,6 +425,7 @@ export interface ReturnSecretRoomPayload {
 export interface StageResultSyncPayload {
   kind: 'stage_result';
   result: StageResultData;
+  growth?: import('../systems/HeroProgression').HeroGrowth[];
   isEnding: boolean;
   partyCarryovers: Record<number, CarryoverState>;
 }

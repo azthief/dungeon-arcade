@@ -227,6 +227,7 @@ export class Player extends Fighter {
   // scenes never reduce charge that the player has already earned.
   private specialCharge = 0;
   private static readonly SPECIAL_HIT_MS = 600;
+  private static readonly SPECIAL_CHARGE_RATE = 1 / 3;
   private callbacks: PlayerCallbacks;
 
   constructor(
@@ -748,8 +749,8 @@ export class Player extends Fighter {
 
   private chargeSpecial(ms: number): void {
     if (!this.alive || this.specialCharge >= 1 || ms <= 0) return;
-    const rate = this.awakened ? awakenings[this.classDef.id].specialRate : 1;
-    const next = this.specialCharge + ms * rate / this.specialCooldownMs;
+    const boost = this.awakened ? awakenings[this.classDef.id].specialRate : 1;
+    const next = this.specialCharge + ms * Player.SPECIAL_CHARGE_RATE * boost / this.specialCooldownMs;
     this.specialCharge = next >= 1 - 1e-9 ? 1 : next;
   }
 

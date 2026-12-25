@@ -1,4 +1,4 @@
-import type { StageId, WeaponId } from '../types/game';
+import type { ClassId, StageId, WeaponId } from '../types/game';
 
 export const MAX_HERO_LEVEL = 8;
 export const LEVEL_XP_THRESHOLDS = [0, 350, 850, 1550, 2450, 3600, 5000, 6800] as const;
@@ -18,6 +18,27 @@ export const LEGEND_LIFESTEAL_HP = 2;
 export interface HeroLevelState {
   level: number;
   xp: number;
+}
+
+export interface HeroGrowth {
+  classId: ClassId;
+  slot: number;
+  startXp: number;
+  xp: number;
+  from: number;
+  to: number;
+}
+
+// During a stage XP may cross several thresholds. The current level and
+// combat bonuses stay fixed until the party clears the stage.
+export function stageXpProgress(level: number, xp: number) {
+  const progress = xpProgress(xp);
+  const pending = Math.max(0, progress.level - level);
+  return { pending, ratio: pending ? 1 : progress.ratio, maxLevel: level >= MAX_HERO_LEVEL };
+}
+
+export function settleStageXp(hero: HeroLevelState, bossGold: number) {
+  return grantHeroXp(hero, bossGold + XP_REWARDS.bossKill);
 }
 
 export interface LevelBonuses {
