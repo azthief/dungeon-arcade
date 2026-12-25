@@ -373,20 +373,134 @@ test('cultists fire one level shot on their own lane even when the target sidest
   }
 });
 
-test('a serpent bites nearby targets and fans out fireballs from range', () => {
+test('a serpent bites nearby targets and walks into breathing range while the leap is on cooldown', () => {
   for (const distance of [85, 260]) {
     const { p } = actor();
-    const orbs = [];
+    const breaths = [];
     const bites = [];
     const snake = new Enemy(p.scene, 'fire_serpent', distance, 400, {
-      onEnemyFireOrb: (x, y, direction, dmg, vy, kind) => orbs.push([direction, vy, kind]),
+      onSerpentBreathHit: (enemy, hero, damage) => breaths.push([enemy.facing, hero === p, damage]),
       onEnemyMeleeHit: e => bites.push(e.canHitHero(p)),
     });
     snake.magic.sync = () => {};
     snake.attackCooldown = 0;
-    for (let i = 0; i < 65; i++) snake.updateEnemy(1 / 60, p, -500, 500, []);
+    snake.specialCooldown = 3000;
+    for (let i = 0; i < 90; i++) {
+      snake.updateEnemy(1 / 60, p, -500, 500, []);
+      assert.equal(snake.z, 0);
+      if (snake.getSpellPose()?.kind === 'serpent_charge') assert.ok(snake.x <= 220);
+    }
     assert.deepEqual(bites, distance === 85 ? [true] : []);
-    assert.deepEqual(orbs, distance === 85 ? [] : [-82, 0, 82].map(vy => [-1, vy, 'magma_orb']));
+    assert.deepEqual(breaths, distance === 85 ? [] : [[-1, true, 12]]);
+  }
+});
+
+test('a newly arrived serpent leaves room to leap during its initial attack delay', () => {
+  const { p } = actor();
+  const snake = new Enemy(p.scene, 'fire_serpent', 299, 355, {});
+  snake.enterFormation(p.x, 'stage3');
+  snake.magic.sync = () => {};
+  snake.attackCooldown = 900;
+  for (let i = 0; i < 125; i++) snake.updateEnemy(0.01, p, -500, 500, []);
+  assert.ok(snake.z > 0);
+  assert.equal(snake.getSpellPose().kind, 'serpent_leap');
+});
+
+function leapingSerpent(facing) {
+  const { p } = actor();
+  const hits = [];
+  const snake = new Enemy(p.scene, 'fire_serpent', -facing * 350, 385, {
+    onEnemyFireOrb: () => assert.fail('a leaping serpent cannot shoot orbs'),
+    onEnemyMeleeHit: () => assert.fail('landing cannot deal melee damage'),
+    onSerpentBreathHit: (enemy, hero, damage) => hits.push([enemy.z, hero === p, damage]),
+  });
+  snake.magic.sync = snake.spawnLandingDustRing = () => {};
+  snake.attackCooldown = 0;
+  const tick = () => {
+    snake.updateEnemy(0.01, p, -500, 500, []);
+    return snake.getSpellPose()?.kind;
+  };
+  return { p, snake, hits, tick };
+}
+
+test('a serpent leaps to 140px in front of the original target and breathes for one second after landing', () => {
+  for (const facing of [-1, 1]) for (const sidestep of [false, true]) {
+    const { p, snake, hits, tick } = leapingSerpent(facing);
+    let peak = 0, charge = 0, breath = 0;
+    for (let i = 0; i < 220; i++) {
+      const pose = tick();
+      if (sidestep && i === 40) {
+        assert.ok(snake.z > 0);
+        p.x += facing * 30;
+        p.groundY += 60;
+      }
+      peak = Math.max(peak, snake.z);
+      if (pose === 'serpent_charge' || pose === 'serpent_breath') {
+        assert.deepEqual([snake.x, snake.groundY, snake.z, snake.facing], [-140 * facing, 400, 0, facing]);
+        if (pose === 'serpent_charge') charge++;
+        else breath++;
+      }
+      if (!breath) assert.deepEqual(hits, []);
+    }
+    assert.ok(peak > 70 && peak < 95);
+    assert.ok(charge >= 25 && charge <= 35);
+    assert.equal(breath, 100);
+    assert.deepEqual(hits, sidestep ? [] : [[0, true, 12]]);
+  }
+});
+
+test('taking damage or being stunned in flight cancels a serpent’s landing breath', () => {
+  for (const stun of [false, true]) {
+    const { p, snake, hits, tick } = leapingSerpent(1);
+    for (let i = 0; i < 45; i++) tick();
+    assert.ok(snake.z > 0);
+    if (stun) snake.applyStun(600);
+    else snake.takeDamage(1, -1, 0, 0);
+    p.x = 480; // Keep the next ordinary attack out of range.
+    for (let i = 0; i < 100; i++) {
+      const pose = tick();
+      assert.notEqual(pose, 'serpent_charge');
+      assert.notEqual(pose, 'serpent_breath');
+    }
+    assert.equal(snake.z, 0);
+    assert.deepEqual(hits, []);
+  }
+});
+
+test('the breath cone extends 200px from the mouth and catches late entrants once each until interrupted', () => {
+  for (const facing of [-1, 1]) {
+    const { p } = actor();
+    const mouth = facing * 26;
+    const hero = (dx, dy = 0, z = 0) => ({
+      alive: true, x: mouth + facing * dx, groundY: 400 + dy, z, isLowProfile: () => false,
+    });
+    const tip = hero(200);
+    const sidestep = hero(40, 40);
+    const jumping = hero(120, 0, 100);
+    const party = [tip, sidestep, jumping, hero(201), hero(-50), hero(170, -65)];
+    const hits = [];
+    const snake = new Enemy(p.scene, 'fire_serpent', 0, 400, {
+      getAliveHeroes: () => party,
+      onSerpentBreathHit: (enemy, player) => hits.push(player),
+    });
+    snake.magic.sync = () => {};
+    snake.facing = facing;
+    snake.state = 'windup';
+    snake.attackVariant = 'ranged';
+    snake.stateTimer = 10;
+    const advance = () => {
+      for (let i = 0; i < 25; i++) snake.updateEnemy(0.01, tip, -500, 500, []);
+    };
+    advance();
+    assert.deepEqual(hits, [tip]);
+    sidestep.x = mouth + facing * 170; // Same lane offset is inside the wider end of the cone.
+    advance();
+    assert.deepEqual(hits, [tip, sidestep]);
+    snake.applyStun(600);
+    jumping.z = 0;
+    advance();
+    assert.equal(snake.getSpellPose(), undefined);
+    assert.deepEqual(hits, [tip, sidestep]);
   }
 });
 

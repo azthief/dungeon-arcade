@@ -4,15 +4,16 @@ import { STAGE_DEFS } from '../data/stages';
 import { STAGE1_CONFIG } from '../data/stage1';
 import { CarryoverState, SecretDoorPlacement, StageId } from '../types/game';
 import { InputSnapshot } from '../systems/InputManager';
-import { FieldPickup } from '../entities/PropAndPickup';
+import { FieldPickup, OpenChest } from '../entities/PropAndPickup';
 import { PlayerHitboxEvent } from '../entities/Player';
 import { Projectile } from '../entities/Projectile';
 import { SecretMidBoss } from '../entities/SecretMidBoss';
-import { mountSecretVault, preloadSecretVault } from '../graphics/SecretVault';
+import { doorPrompt, mountSecretDoor } from '../graphics/SecretDoor';
+import { mountSecretVault, preloadSecretVault, vaultExitX } from '../graphics/SecretVault';
 import { shouldDropCursedWeapon, XP_REWARDS } from '../systems/HeroProgression';
 import { getArcadePostFX } from '../graphics/Pipelines';
 import { soundEngine } from '../audio/SoundEngine';
-import { resolvePropSprite, resolveSecretDoorSprite, SecretDoorVisualState } from '../assets/AssetManifest';
+import { resolvePropSprite } from '../assets/AssetManifest';
 import { coopManager } from '../net/CoopManager';
 import { WorldSnapshot } from '../net/CoopProtocol';
 
@@ -28,17 +29,13 @@ export class SecretRoomScene extends BaseStageScene {
   private doorDef!: SecretDoorPlacement;
   private roomCleared = false;
   private chestSpawned = false;
-  private chestOpened = false;
+  private openGrandChestState?: OpenChest;
   private exitingRoom = false;
 
   private exitDoorX = 128;
-  private exitDoorSprite?: Phaser.GameObjects.Sprite;
-  private exitDoorGlow?: Phaser.GameObjects.Image;
-  private exitDoorSeamGlow?: Phaser.GameObjects.Image;
-  private exitDoorFloorSpill?: Phaser.GameObjects.Image;
-  private exitDoorSconces: Phaser.GameObjects.Image[] = [];
+  private exitDoor!: ReturnType<typeof mountSecretDoor>;
   private exitPrompt?: Phaser.GameObjects.Container;
-  private lockBanner?: Phaser.GameObjects.Text;
+  private lockBanner?: Phaser.GameObjects.Container;
 
   private grandChestX = 520;
   private grandChestY = 402;
@@ -53,7 +50,7 @@ export class SecretRoomScene extends BaseStageScene {
 
   public override init(data?: SecretRoomInitData): void {
     const stageId: StageId = data?.stageId ?? 'stage1';
-    this.exitDoorX = stageId === 'stage1' ? 66 : 128;
+    this.exitDoorX = vaultExitX(stageId);
     this.parentSceneKey = data?.parentSceneKey ?? 'Stage1Scene';
     this.doorDef = data?.doorDef ?? STAGE_DEFS[stageId].secretDoors[0];
     super.init({
@@ -72,7 +69,7 @@ export class SecretRoomScene extends BaseStageScene {
     const { width, height } = this.scale;
     this.roomCleared = false;
     this.chestSpawned = false;
-    this.chestOpened = false;
+    this.openGrandChestState = undefined;
     this.exitingRoom = false;
 
     soundEngine.playBgm('secret');
@@ -90,7 +87,7 @@ export class SecretRoomScene extends BaseStageScene {
         scale: { start: 1.0, end: 0.25 },
         lifespan: 3400,
         frequency: 115,
-        tint: [0xffe066, 0xc77dff, 0x7ef2ff],
+        tint: this.stageDef.id === 'stage2b' ? [0xffd894, 0xff9371, 0xff4e5b] : [0xffe066, 0xc77dff, 0x7ef2ff],
       })
       .setScrollFactor(0)
       .setDepth(8);
@@ -104,115 +101,15 @@ export class SecretRoomScene extends BaseStageScene {
     }
   }
 
-  private applyExitDoorState(state: SecretDoorVisualState): void {
-    const resolved = resolveSecretDoorSprite(this, state, 146);
-    this.exitDoorSprite
-      ?.setTexture(resolved.textureKey, resolved.frameIndex)
-      .setOrigin(resolved.originX, resolved.originY)
-      .setScale(resolved.scale);
-    if (resolved.isExternal && state === 'sealed') {
-      this.exitDoorSprite?.setTint(0x7c748a);
-    } else {
-      this.exitDoorSprite?.clearTint();
-    }
-    const unlocked = state !== 'sealed';
-    this.exitDoorGlow?.setVisible(unlocked);
-    this.exitDoorSeamGlow?.setVisible(unlocked);
-    this.exitDoorFloorSpill?.setVisible(unlocked);
-    this.exitDoorSconces.forEach((sg) => sg.setVisible(unlocked));
-  }
-
   protected override buildStageEntities(): void {
     // Exit / Return portal door on the left wall (locked until ambush is cleared)
     const doorY = STAGE1_CONFIG.walkMinY + 2;
-    const resolvedSealed = resolveSecretDoorSprite(this, 'sealed', 146);
+    this.exitDoor = mountSecretDoor(this, this.exitDoorX, doorY, true);
 
-    this.add
-      .image(this.exitDoorX, doorY + 4, 'fx_soft_glow')
-      .setDisplaySize(134, 22)
-      .setTint(0x050208)
-      .setAlpha(0.72)
-      .setDepth(10);
-    this.exitDoorFloorSpill = this.add
-      .image(this.exitDoorX, doorY + 11, 'fx_soft_glow')
-      .setDisplaySize(124, 34)
-      .setTint(0x52ffaa)
-      .setAlpha(0.45)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(11)
-      .setVisible(false);
-    this.exitDoorGlow = this.add
-      .image(this.exitDoorX, doorY - 64, 'fx_soft_glow')
-      .setDisplaySize(156, 174)
-      .setTint(0x52ffaa)
-      .setAlpha(0.42)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(12)
-      .setVisible(false);
-    this.exitDoorSprite = this.add
-      .sprite(this.exitDoorX, doorY, resolvedSealed.textureKey, resolvedSealed.frameIndex)
-      .setOrigin(resolvedSealed.originX, resolvedSealed.originY)
-      .setScale(resolvedSealed.scale)
-      .setDepth(14);
-    if (resolvedSealed.isExternal) {
-      this.exitDoorSprite.setTint(0x7c748a);
-    }
-    this.exitDoorSeamGlow = this.add
-      .image(this.exitDoorX, doorY - 58, 'fx_soft_glow')
-      .setDisplaySize(48, 114)
-      .setTint(0x8effc8)
-      .setAlpha(0.5)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(15)
-      .setVisible(false);
-
-    this.exitDoorSconces = [];
-    for (const side of [-1, 1] as const) {
-      const sg = this.add
-        .image(this.exitDoorX + side * 52, doorY - 82, 'fx_soft_glow')
-        .setDisplaySize(60, 60)
-        .setTint(0xffaa44)
-        .setAlpha(0.45)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(15)
-        .setVisible(false);
-      this.tweens.add({
-        targets: sg,
-        alpha: 0.65,
-        scaleX: sg.scaleX * 1.14,
-        scaleY: sg.scaleY * 1.14,
-        duration: 440 + (side > 0 ? 90 : 0),
-        yoyo: true,
-        repeat: -1,
-      });
-      this.exitDoorSconces.push(sg);
-    }
-
-    this.lockBanner = this.add
-      .text(Math.max(82, this.exitDoorX), doorY - 150, '봉인됨 (중간보스 격파 필요)', {
-        fontSize: '10.5px',
-        fontStyle: 'bold',
-        color: '#ff8a9e',
-        backgroundColor: 'rgba(18, 6, 16, 0.88)',
-        padding: { x: 6, y: 2 },
-      })
-      .setOrigin(0.5)
-      .setDepth(4400);
-
-    const promptBg = this.add
-      .rectangle(0, 0, 218, 28, 0x0e1d1a, 0.94)
-      .setStrokeStyle(1.5, 0x7effb2);
-    const promptTxt = this.add
-      .text(0, 0, '[↑ / E] 원래 스테이지로 복귀', {
-        fontSize: '11.5px',
-        fontStyle: 'bold',
-        color: '#9cffc4',
-      })
-      .setOrigin(0.5);
-    this.exitPrompt = this.add
-      .container(Math.max(118, this.exitDoorX), doorY - 158, [promptBg, promptTxt])
-      .setDepth(4500)
-      .setVisible(false);
+    // Party cards occupy the left side through y = 150.
+    const labelY = coopManager.isCoop() ? 168 : this.exitDoor.top - 16;
+    this.lockBanner = doorPrompt(this, this.exitDoorX, labelY, '중간보스 격파 시 개방', '#ff9f9e').setVisible(true);
+    this.exitPrompt = doorPrompt(this, this.exitDoorX, labelY, '↑ / E   스테이지 복귀', '#a0f3bd');
 
     // Spawn Stage-Specific Secret Room Mid-Boss + Escort Guard (Host & Solo only; Guest renders from Host snapshots)
     this.waveActive = true;
@@ -286,6 +183,7 @@ export class SecretRoomScene extends BaseStageScene {
       },
       onCameraShake: (dur, inten) => this.cameras.main.shake(dur, inten),
       onFloatingText: (x, y, text, color) => this.spawnFloatingText(x, y, text, color, '16px'),
+      onBossImpactVfx: (ev) => this.emitBossImpactVfx(ev),
     });
     this.boss = midBoss;
     this.applyDifficultyToBoss(midBoss);
@@ -299,6 +197,10 @@ export class SecretRoomScene extends BaseStageScene {
   }
 
   protected override onStageIntro(): void {
+    if (this.stageDef.id === 'stage2b') {
+      // Fit the banner between the quick slots and the eclipse in the glass.
+      this.waveBannerText.setY(124).setFontSize(17).setPadding(12, 3);
+    }
     this.stageHudLabel.setText(`SECRET ROOM · ${this.doorDef.roomTitleKo}`).setColor('#d8a6ff');
     this.cameras.main.fadeIn(280, 8, 4, 14);
     if (this.boss instanceof SecretMidBoss) {
@@ -390,20 +292,16 @@ export class SecretRoomScene extends BaseStageScene {
       .setDepth(4500);
   }
 
-  private openGrandChest(): void {
-    if (!this.chestSpawned || this.chestOpened) return;
-    this.chestOpened = true;
-    const resolvedOpen = resolvePropSprite(this, 'pickup_chest_open', 'prop_grand_chest', 70, 0.92);
-    if (resolvedOpen.isExternal) {
-      this.grandChestSprite
-        ?.setTexture(resolvedOpen.textureKey, 0)
-        .setOrigin(resolvedOpen.originX, resolvedOpen.originY)
-        .setScale(resolvedOpen.scale);
-    } else {
-      this.grandChestSprite?.setFrame(1);
-    }
+  private showOpenedGrandChest(): OpenChest | undefined {
+    if (!this.chestSpawned || this.openGrandChestState || !this.grandChestSprite) return;
     this.grandChestPrompt?.setVisible(false);
-    this.grandChestGlow?.setFillStyle(0xffe066, 0.14);
+    this.openGrandChestState = new OpenChest(this.grandChestSprite, this.grandChestGlow);
+    return this.openGrandChestState;
+  }
+
+  private openGrandChest(): void {
+    const chest = this.showOpenedGrandChest();
+    if (!chest) return;
 
     soundEngine.playTreasureFanfare();
     this.cameras.main.flash(220, 255, 240, 190, false);
@@ -413,15 +311,17 @@ export class SecretRoomScene extends BaseStageScene {
     // Drop large gold cache + rare primary weapon + bonus scroll/meat!
     const goldPerPile = Math.round(this.doorDef.rewardGold / 2);
     this.pickups.push(
-      new FieldPickup(this, 'gold', this.grandChestX - 58, this.grandChestY + 14, { goldValue: goldPerPile })
+      new FieldPickup(this, 'gold', this.grandChestX - 58, this.grandChestY + 14, { chest, goldValue: goldPerPile })
     );
     this.pickups.push(
       new FieldPickup(this, 'gold', this.grandChestX + 58, this.grandChestY + 14, {
+        chest,
         goldValue: this.doorDef.rewardGold - goldPerPile,
       })
     );
     this.pickups.push(
       new FieldPickup(this, 'weapon', this.grandChestX, this.grandChestY + 26, {
+        chest,
         weaponId: this.doorDef.rewardWeaponId,
       })
     );
@@ -429,15 +329,16 @@ export class SecretRoomScene extends BaseStageScene {
     if (partyNeedsCursed) {
       this.pickups.push(
         new FieldPickup(this, 'weapon', this.grandChestX + 74, this.grandChestY - 6, {
+          chest,
           weaponId: 'cursed_blade',
         })
       );
       this.spawnFloatingText(this.grandChestX + 74, this.grandChestY - 58, '⚠ 저주받은 무기 발견!', '#cf8aff', '15px');
     }
     this.pickups.push(
-      new FieldPickup(this, this.doorDef.rewardExtraDrop ?? 'scroll', this.grandChestX - 30, this.grandChestY - 12)
+      new FieldPickup(this, this.doorDef.rewardExtraDrop ?? 'scroll', this.grandChestX - 30, this.grandChestY - 12, { chest })
     );
-    this.pickups.push(new FieldPickup(this, 'meat', this.grandChestX + 34, this.grandChestY - 10));
+    this.pickups.push(new FieldPickup(this, 'meat', this.grandChestX + 34, this.grandChestY - 10, { chest }));
   }
 
   protected override handlePlayerMeleeHitbox(
@@ -447,7 +348,7 @@ export class SecretRoomScene extends BaseStageScene {
     super.handlePlayerMeleeHitbox(evt, actor);
     if (
       this.chestSpawned &&
-      !this.chestOpened &&
+      !this.openGrandChestState &&
       Math.abs(this.grandChestX - evt.x) <= evt.rangeX + 24 &&
       Math.abs(this.grandChestY - evt.groundY) <= evt.rangeY + 18
     ) {
@@ -458,35 +359,26 @@ export class SecretRoomScene extends BaseStageScene {
   protected override getSecretRoomNetState(): WorldSnapshot['secretRoom'] {
     return {
       cleared: this.roomCleared,
+      exitPrompt: this.exitPrompt?.visible || undefined,
       chestSpawned: this.chestSpawned,
-      chestOpened: this.chestOpened,
+      chestOpened: !!this.openGrandChestState,
+      chestEmpty: this.openGrandChestState?.empty,
     };
   }
 
   protected override applySecretRoomNetState(state: NonNullable<WorldSnapshot['secretRoom']>): void {
+    this.exitPrompt?.setVisible(state.cleared && !!state.exitPrompt);
     if (state.cleared && !this.roomCleared) {
       this.roomCleared = true;
       this.waveActive = false;
-      this.applyExitDoorState('open');
+      this.exitDoor.setState('open');
       this.lockBanner?.setVisible(false);
     }
     if (state.chestSpawned && !this.chestSpawned) {
       this.spawnGrandTreasureChest();
     }
-    if (state.chestOpened && !this.chestOpened) {
-      this.chestOpened = true;
-      const resolvedOpen = resolvePropSprite(this, 'pickup_chest_open', 'prop_grand_chest', 70, 0.92);
-      if (resolvedOpen.isExternal) {
-        this.grandChestSprite
-          ?.setTexture(resolvedOpen.textureKey, 0)
-          .setOrigin(resolvedOpen.originX, resolvedOpen.originY)
-          .setScale(resolvedOpen.scale);
-      } else {
-        this.grandChestSprite?.setFrame(1);
-      }
-      this.grandChestPrompt?.setVisible(false);
-      this.grandChestGlow?.setFillStyle(0xffe066, 0.14);
-    }
+    if (state.chestOpened) this.showOpenedGrandChest();
+    if (state.chestEmpty) this.openGrandChestState?.setEmpty();
   }
 
   protected override updateWaves(): void {
@@ -502,18 +394,8 @@ export class SecretRoomScene extends BaseStageScene {
       this.spawnGrandTreasureChest();
 
       // Unlock the glowing return door on the left wall
-      this.applyExitDoorState('open');
+      this.exitDoor.setState('open');
       this.lockBanner?.setVisible(false);
-      if (this.exitDoorGlow) {
-        this.tweens.add({
-          targets: [this.exitDoorGlow, this.exitDoorSeamGlow, this.exitDoorFloorSpill].filter(Boolean),
-          alpha: '+=0.18',
-          duration: 750,
-          yoyo: true,
-          repeat: -1,
-          ease: 'Sine.easeInOut',
-        });
-      }
       this.showBanner('★ 중간보스 격파! 고급 보물상자 출현 & 귀환 문 개방 ★', '#8effb2', 2600);
     }
   }
@@ -525,7 +407,7 @@ export class SecretRoomScene extends BaseStageScene {
     if (this.exitingRoom || this.stageEnded || coopManager.isGuest()) return false;
 
     // Auto-open grand chest if any alive party member walks right up to it
-    if (this.chestSpawned && !this.chestOpened) {
+    if (this.chestSpawned && !this.openGrandChestState) {
       const nearChest = this.partyMembers.some(
         (m) =>
           m.player.alive &&

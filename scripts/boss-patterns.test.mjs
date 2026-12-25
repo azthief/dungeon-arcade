@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runnerImport } from 'vite';
+import sharp from 'sharp';
 
 const config = {
   resolve: { alias: { phaser: 'virtual:phaser' } },
@@ -20,13 +21,15 @@ const { module: { BossOssian } } = await runnerImport('./src/entities/BossOssian
 const { module: { BossLich } } = await runnerImport('./src/entities/BossLich.ts', config);
 const { module: { BossMalakor } } = await runnerImport('./src/entities/BossMalakor.ts', config);
 const { module: { BossCarmilla } } = await runnerImport('./src/entities/BossCarmilla.ts', config);
+const { module: { BossIgnis } } = await runnerImport('./src/entities/BossIgnis.ts', config);
 const { module: { BossAshvael } } = await runnerImport('./src/entities/BossAshvael.ts', config);
 const { module: { chooseBossMove, ASHVAEL_COUNTER } } = await runnerImport('./src/systems/BossTactics.ts', config);
 const { module: { BossVesper } } = await runnerImport('./src/entities/BossVesper.ts', config);
+const { module: { BossCrimsonDragon } } = await runnerImport('./src/entities/BossCrimsonDragon.ts', config);
 const { module: { SecretMidBoss } } = await runnerImport('./src/entities/SecretMidBoss.ts', config);
 globalThis.window = {};
 
-const draw = new Proxy({ active: false, visible: false }, { get: (obj, key) => obj[key] ?? (() => draw) });
+const draw = new Proxy({ active: false, visible: false, anims: { timeScale: 1 } }, { get: (obj, key) => obj[key] ?? (() => draw) });
 const scene = { add: draw, anims: { exists: () => false }, time: { now: 0 } };
 const hero = (x, groundY = 400, facing = 1) => ({ alive: true, x, groundY, facing, z: 0 });
 function advance(boss, target, seconds, minions = 0) {
@@ -69,6 +72,482 @@ test('the lich raises fresh corpses between spells but never overfills a live gr
   assert.equal(summons.length, 4);
   advance(boss, player, 4, 2);
   assert.equal(summons.length, 5);
+});
+
+test('the lich releases a single seal and a fan of skulls from the same point in both phases', t => {
+  t.mock.method(Math, 'random', () => 0.4);
+  for (const phase of [1, 2]) for (const facing of [-1, 1]) {
+    const shots = [], bursts = [];
+    const boss = new BossLich(scene, 480, 417, {
+      onSpawnProjectile: (...args) => shots.push(args),
+      onBossImpactVfx: ({ t, kind, x, y, z, facing }) => bursts.push({ t, kind, x, y, z, facing }),
+    });
+    boss.phase = phase;
+    const target = hero(480 + facing * 200, 417);
+    // A full group prevents the lich from starting with a summon.
+    advance(boss, target, 1.9, 3);
+    assert.equal(boss.getArtPose().state, 'soul_volley');
+    assert.deepEqual([shots, bursts], [[], []]);
+    advance(boss, target, 0.6, 3);
+    const x = 480 + facing * 42;
+    const lanes = phase === 1 ? [-58, 0, 58] : [-90, -45, 0, 45, 90];
+    assert.deepEqual(shots, lanes.map(vy => [
+      'soul_orb', x, 417, 44, facing * (phase === 1 ? 285 : 330), vy, phase === 1 ? 14 : 17, 2400, 'lich_skull',
+    ]));
+    assert.deepEqual(bursts, [{ t: 'boss_fx', kind: 'lich_volley', x, y: 417, z: 44, facing }]);
+  }
+});
+
+test('Ossian charges and releases one skull barrage at the muzzle in either direction', () => {
+  for (const phase of [1, 2]) for (const facing of [-1, 1]) {
+    const shots = [], bursts = [];
+    const boss = new BossOssian(scene, 480, 417, {
+      onSpawnProjectile: (...args) => shots.push(args),
+      onBossImpactVfx: ({ t, kind, x, y, z, facing }) => bursts.push({ t, kind, x, y, z, facing }),
+    });
+    boss.phase = phase;
+    const target = hero(480 + facing * 200, 417);
+    boss.chooseNextPattern(target, 30, 930, 0, 'barrage');
+    advance(boss, target, 0.25);
+    const pose = boss.getArtPose();
+    assert.equal(pose.state, 'barrage_windup');
+    assert.ok(pose.windup > 0 && pose.windup < 1);
+    advance(boss, target, 0.25);
+    assert.deepEqual([shots, bursts], [[], []]);
+    advance(boss, target, 0.05);
+    assert.equal(boss.getArtPose().state, 'barrage_fire');
+    assert.equal(bursts.length, 1);
+    advanceTo(boss, target, 'recover');
+    const x = 480 + facing * 42;
+    const lanes = phase === 1 ? [-58, 0, 58] : [-92, -46, 0, 46, 92];
+    assert.deepEqual(shots, lanes.map(vy => [
+      'soul_orb', x, 417, 46, facing * (phase === 1 ? 275 : 320), vy, phase === 1 ? 14 : 18, 2150, 'ossian_skull',
+    ]));
+    assert.deepEqual(bursts, [{ t: 'boss_fx', kind: 'ossian_barrage', x, y: 417, z: 46, facing }]);
+  }
+});
+
+test('Ossian opens one rift at the teleport destination and launches a skull to each side', t => {
+  t.mock.method(Math, 'random', () => 0.5);
+  for (const phase of [1, 2]) for (const facing of [-1, 1]) {
+    const shots = [], bursts = [];
+    const boss = new BossOssian(scene, 480, 417, {
+      onCameraShake() {},
+      onSpawnProjectile: (...args) => shots.push(args),
+      onBossImpactVfx: ({ t, kind, x, y, z }) => bursts.push({ t, kind, x, y, z }),
+    });
+    boss.phase = phase;
+    const target = hero(480 + facing * 200);
+    boss.chooseNextPattern(target, 30, 930, 0, 'warp');
+    advanceTo(boss, target, 'teleport_arrive');
+    assert.equal(boss.facing, facing);
+    advance(boss, target, 0.15);
+    const { windup } = boss.getArtPose();
+    assert.ok(windup > 0 && windup < 1);
+    assert.deepEqual([shots, bursts], [[], []]);
+    advance(boss, target, 1 / 60);
+    assert.equal(shots.length, 2);
+    assert.equal(bursts.length, 1);
+    advanceTo(boss, target, 'recover');
+    const x = facing === 1 ? 195 : 765;
+    assert.deepEqual(shots.sort((a, b) => a[4] - b[4]), [-1, 1].map(dir => [
+      'soul_orb', x + dir * 24, 385, 44, dir * 240, 0, 14, 1500, 'ossian_skull',
+    ]));
+    assert.deepEqual(bursts, [{ t: 'boss_fx', kind: 'ossian_warp', x, y: 385, z: 44 }]);
+  }
+});
+
+test('Ossian’s skull, trail and rift ship as transparent WebP textures', async () => {
+  for (const name of ['ossian_skull', 'ossian_trail', 'ossian_rift']) {
+    const { format, hasAlpha } = await sharp('public/assets/spells/' + name + '.webp').metadata();
+    assert.deepEqual([format, hasAlpha], ['webp', true], name);
+  }
+});
+
+test('the lich skull, spectral trail and casting seal ship as transparent WebP textures', async () => {
+  for (const name of ['lich_skull', 'lich_trail', 'lich_seal']) {
+    const { format, hasAlpha } = await sharp('public/assets/spells/' + name + '.webp').metadata();
+    assert.deepEqual([format, hasAlpha], ['webp', true], name);
+  }
+});
+
+function carmillaAttack(phase, facing, move) {
+  const shots = [], venom = [], bursts = [];
+  const boss = new BossCarmilla(scene, 480, 417, {
+    onCameraShake() {},
+    onBossMeleeHit() {},
+    onSpawnProjectile: (...args) => shots.push(args),
+    onCarmillaWeb: (source, target, damage) => {
+      const web = { active: true, destroy() { this.active = false; } };
+      venom.push({ source, target, damage, web });
+      return web;
+    },
+    onBossImpactVfx: event => bursts.push(event),
+  });
+  boss.phase = phase;
+  boss.facing = facing;
+  const target = hero(480 + facing * 200, 417);
+  boss.chooseNextPattern(target, move);
+  return { boss, target, shots, venom, bursts };
+}
+
+test('Carmilla releases a single blood crescent on the original frame, with separate venom in phase two', () => {
+  for (const phase of [1, 2]) for (const facing of [-1, 1]) {
+    const { boss, target, shots, venom, bursts } = carmillaAttack(phase, facing, 'wave');
+    advance(boss, target, 0.25);
+    const pose = boss.getArtPose();
+    assert.equal(pose.state, 'wave_windup');
+    assert.ok(pose.windup > 0 && pose.windup < 1);
+    // At 60 Hz the 540/420 ms windup ends on frame 33/26, followed by six frames of wave_fire.
+    const release = phase === 1 ? 39 : 32;
+    advance(boss, target, (release - 15 - 1) / 60);
+    assert.equal(boss.getArtPose().state, 'wave_fire');
+    assert.deepEqual([shots, venom, bursts], [[], [], []]);
+    advance(boss, target, 1 / 60);
+    assert.deepEqual([shots.length, venom.length, bursts.length], [1, phase === 1 ? 0 : 1, 1]);
+    advanceTo(boss, target, 'recover');
+    const x = 480 + facing * 40;
+    assert.deepEqual(shots, [[
+      'blood_wave', x, 417, 30, facing * (phase === 1 ? 555 : 860), 0, phase === 1 ? 18 : 22, 1900, 'carmilla_wave',
+    ]]);
+    assert.deepEqual(venom.map(v => [v.target, v.damage]), phase === 1 ? [] : [
+      [{ x: target.x, y: target.groundY, snare: false }, 16],
+    ]);
+    assert.deepEqual(bursts.map(({ t, kind, x, y, z, facing }) => ({ t, kind, x, y, z, facing })), [
+      { t: 'boss_fx', kind: 'carmilla_wave', x, y: 417, z: 30, facing },
+    ]);
+  }
+});
+
+test('Carmilla’s dive sends two faster crescents or one aimed venom net from the landing point', () => {
+  for (const phase of [1, 2]) for (const facing of [-1, 1]) {
+    const { boss, target, shots, venom, bursts } = carmillaAttack(phase, facing, 'dive');
+    const landing = phase === 1 ? 60 : 52;
+    advance(boss, target, (landing - 1) / 60, 2);
+    assert.equal(boss.getArtPose().state, 'dive_drop');
+    assert.deepEqual([shots, venom, bursts], [[], [], []]);
+    advance(boss, target, 1 / 60, 2);
+    assert.equal(boss.z, 0);
+    const { x, groundY: y } = boss;
+    assert.deepEqual([shots.length, venom.length, bursts.length], phase === 1 ? [2, 0, 1] : [0, 1, 1]);
+    advanceTo(boss, target, 'recover');
+    assert.deepEqual(bursts.map(({ t, kind, x, y }) => ({ t, kind, x, y })), [
+      { t: 'boss_fx', kind: 'blood_dive', x, y },
+    ]);
+    assert.deepEqual(shots.sort((a, b) => b[4] - a[4]), phase === 2 ? [] : [1, -1].map(dir => [
+      'blood_wave', x + dir * 38, y, 16, dir * 495, 0, 19, 1400, 'carmilla_wave',
+    ]));
+    assert.deepEqual(venom.map(v => [v.target, v.damage]), phase === 1 ? [] : [
+      [{ x: target.x, y: target.groundY, snare: false }, 14],
+    ]);
+  }
+});
+
+function castSnare(facing = 1) {
+  const { boss, target, shots, venom } = carmillaAttack(2, facing, 'snare');
+  boss.hp = 200;
+  const aim = { x: target.x, y: target.groundY, snare: true };
+  assert.deepEqual(boss.getArtPose().webTarget, aim);
+  target.x -= facing * 70;
+  advanceTo(boss, target, 'snare_flight');
+  assert.deepEqual([shots.length, venom.length, venom[0].target, venom[0].damage], [0, 1, aim, 0]);
+  const victim = {
+    ...hero(480 + facing * 300, 360), hits: [], completed: false,
+    tryCapture(source, kind) { this.captor = source; return kind === 'carmilla'; },
+    isCapturedBy(source) { return source === this.captor; },
+    releaseCapture(source) { if (this.isCapturedBy(source)) this.captor = undefined; },
+    takeCarmillaBite(source, damage) {
+      assert.equal(source, this.captor);
+      this.hits.push(damage);
+      return this.hits.length === 1 ? 2 : damage;
+    },
+    finishCarmillaBite(source) { this.releaseCapture(source); this.completed = true; },
+    syncVisuals() {},
+  };
+  return { boss, target, victim, web: venom[0].web };
+}
+
+test('only the spider form can choose the snare and it cannot immediately chain another one', t => {
+  t.mock.method(Math, 'random', () => 0.999);
+  const { boss, target } = carmillaAttack(1, 1, 'wave');
+  boss.chooseNextPattern(target);
+  assert.notEqual(boss.getArtPose().state, 'snare_windup');
+  boss.phase = 2;
+  boss.chooseNextPattern(target);
+  assert.equal(boss.getArtPose().state, 'snare_windup');
+  boss.chooseNextPattern(target, 'wave');
+  boss.chooseNextPattern(target);
+  assert.notEqual(boss.getArtPose().state, 'snare_windup');
+});
+
+test('Carmilla reels the intercepted hero to her fangs, drains actual HP six times and releases after three seconds', () => {
+  for (const facing of [-1, 1]) {
+    const { boss, target, victim, web } = castSnare(facing);
+    assert.equal(boss.catchWeb({ active: true }, victim), false);
+    assert.equal(boss.catchWeb(web, victim), true);
+    web.destroy();
+    assert.equal(boss.catchWeb(web, target), false);
+    advance(boss, target, 0.25);
+    assert.equal(boss.getArtPose().state, 'web_pull');
+    assert.ok(Math.abs(victim.x - boss.x) < 300 && Math.abs(victim.x - boss.x) > 76);
+    advance(boss, target, 0.25);
+    assert.equal(boss.getArtPose().state, 'devour');
+    assert.deepEqual(boss.getArtPose().prey, { x: boss.x + facing * 76, y: boss.groundY + 8 });
+    for (let i = 0; i < 6; i++) {
+      advance(boss, target, 29 / 60);
+      assert.equal(victim.hits.length, i);
+      assert.equal(victim.completed, false);
+      advance(boss, target, 1 / 60);
+      assert.equal(boss.hp, 202 + 4 * i);
+    }
+    assert.deepEqual(victim.hits, Array(6).fill(4));
+    assert.equal(victim.completed, true);
+    assert.equal(boss.getArtPose().state, 'recover');
+    assert.equal(boss.getArtPose().prey, undefined);
+  }
+});
+
+test('a missed net, a rescued hero, or an interrupted caster cannot finish a bite', () => {
+  for (const how of ['miss', 'cleanse', 'stun', 'kill']) {
+    const { boss, target, victim, web } = castSnare();
+    if (how !== 'miss') boss.catchWeb(web, victim);
+    web.destroy();
+    advance(boss, target, 0.8);
+    if (how === 'stun') boss.applyStun(1500);
+    if (how === 'cleanse') victim.releaseCapture(boss);
+    if (how === 'kill') boss.takeDamage(999, 1, 0, 0);
+    assert.equal(victim.captor, undefined, how);
+    advance(boss, target, 0.1);
+    assert.equal(victim.captor, undefined, how);
+    assert.equal(victim.completed, false, how);
+    assert.equal(boss.getArtPose().prey, undefined, how);
+    assert.deepEqual(victim.hits, [], how);
+  }
+});
+
+test('the secret gargoyle keeps its own unskinned blood cross', () => {
+  const shots = [];
+  const boss = new SecretMidBoss(scene, 'stage2b', 480, 417, {
+    onSpawnProjectile: (...args) => shots.push(args),
+  });
+  boss.state = 'blood_cross';
+  boss.stateTimer = 700;
+  advance(boss, hero(120), 0.5);
+  assert.deepEqual(shots, [-55, 55, 55, -55].map(vy => ['blood_wave', 438, 417, 34, -340, vy, 16, 1750]));
+});
+
+test('Carmilla’s crescent, trail and seal ship as transparent WebP textures', async () => {
+  for (const name of ['carmilla_wave', 'carmilla_trail', 'carmilla_seal']) {
+    const { format, hasAlpha } = await sharp('public/assets/spells/' + name + '.webp').metadata();
+    assert.deepEqual([format, hasAlpha], ['webp', true], name);
+  }
+});
+
+function firstIgnisAttack(phase, lane) {
+  const shots = [], bursts = [], hits = [], warnings = [], charges = [];
+  let frame = 0;
+  const boss = new BossIgnis(scene, 800, 408, {
+    onCameraShake() {},
+    onBossMeleeHit: (...hit) => hits.push([frame, ...hit]),
+    onSpawnProjectile: (...shot) => shots.push([frame, ...shot]),
+    onBossImpactVfx: event => bursts.push({ frame, ...event }),
+  });
+  boss.phase = phase;
+  const target = hero(300, lane);
+  for (frame = 1; frame <= 200; frame++) {
+    boss.updateBoss(1 / 60, target, 30, 930);
+    const { waveLanes, orbFan } = boss.getArtPose();
+    if (waveLanes) warnings.push([frame, ...waveLanes]);
+    if (orbFan !== undefined) charges.push([frame, orbFan]);
+  }
+  return { boss, shots, bursts, hits, warnings, charges };
+}
+
+test('Ignis launches one burst per core lane and only an overheated fist adds a third wave', t => {
+  // Target each hand in turn. The faster phase-two slam now lands before the twin waves.
+  t.mock.method(Math, 'random', () => 0.62);
+  for (const phase of [1, 2]) for (const lane of [372, 444]) {
+    const { boss, shots, bursts, hits, warnings, charges } = firstIgnisAttack(phase, lane);
+    assert.deepEqual(charges, []);
+    const hand = boss.getHitTargets().find(h => h.partId === (lane === 372 ? 'left_hand' : 'right_hand'));
+    assert.ok(hand);
+    const slamFrame = phase === 1 ? 187 : 160;
+    assert.deepEqual(hits, [[slamFrame, phase === 1 ? 18 : 24, 220, 220]]);
+    const slams = bursts.filter(ev => ev.kind === 'fist_slam');
+    assert.deepEqual(slams.map(({ frame, t, x, y }) => [frame, t, x, y]), [[slamFrame, 'boss_fx', hand.x, hand.groundY]]);
+
+    assert.deepEqual(warnings, Array.from({ length: 36 }, (_, i) => [142 + i, 371, 437]));
+    const expected = [371, 437].map(y => [178, 'lava_wave', boss.x - 86 * 1.2, y, 10, -275 * 2.5, 0, 18, 2200, 'ignis_wave']);
+    if (phase === 2) expected.unshift([slamFrame, 'lava_wave', hand.x - 28 * 1.2, hand.groundY, 10, -280, 0, 17, 1750, 'ignis_wave']);
+    const byOrigin = (a, b) => a[2] - b[2] || a[3] - b[3];
+    assert.deepEqual(shots.sort(byOrigin), expected);
+    const launches = bursts.filter(ev => ev.kind !== 'fist_slam')
+      .map(({ frame, t, kind, x, y, z, facing }) => [frame, t, x, y, z, facing, kind]);
+    assert.deepEqual(launches.sort(byOrigin), expected.map(([frame, , x, y, z]) => [frame, 'boss_fx', x, y, z, -1, 'ignis_wave']));
+  }
+});
+
+test('Ignis locks two different random paths before firing, even on equal rolls', t => {
+  const rolls = [];
+  t.mock.method(Math, 'random', () => rolls.shift() ?? 0.1);
+  for (const [a, b, expected] of [[0, 0, [326, 392]], [0.99, 0.01, [327, 463]], [0.999, 0.999, [398, 464]]]) {
+    const shots = [];
+    const boss = new BossIgnis(scene, 800, 408, {
+      onSpawnProjectile: (_kind, x, y) => shots.push(y),
+    });
+    boss.introTimerMs = 0;
+    boss.coreActionTimerMs = 601;
+    rolls.push(0.55, a, b);
+    boss.updateBoss(0.001, hero(300, 320), 30, 930);
+    assert.deepEqual(boss.getArtPose().waveLanes, expected);
+    boss.updateBoss(0.599, hero(790, 480), 30, 930);
+    assert.deepEqual(boss.getArtPose().waveLanes, expected);
+    assert.deepEqual(shots, []);
+    boss.updateBoss(0.001, hero(790, 480), 30, 930);
+    assert.deepEqual(shots, expected);
+    assert.equal(boss.getArtPose().waveLanes, undefined);
+  }
+});
+
+test('Ignis requires both fists, summons once per opening and immediately reforges at half HP', () => {
+  const swords = [], transitions = [];
+  const boss = new BossIgnis(scene, 800, 408, {
+    onCameraShake() {},
+    onSummonMinion: kind => swords.push(kind),
+    onPhase2Awaken: b => transitions.push(b.getArtPose()),
+  });
+  const target = hero(300);
+  const strike = (part, amount = 95) => boss.takePartDamage(part, amount, 1, 0, 0);
+  const coreMult = () => boss.getHitTargets().find(t => t.partId === 'core').damageMult;
+  const hands = pose => pose.hands.map(h => [h.state, h.hp]);
+  const full = [['hover', 1], ['hover', 1]];
+  boss.introTimerMs = 0;
+  boss.handCooldownMs = boss.coreActionTimerMs = 30000;
+  strike('right_hand');
+  boss.applyStun(600);
+  advance(boss, target, 0.25);
+  boss.takeDamage(500, 1, 0, 0);
+  assert.equal(boss.hp, 580);
+  advance(boss, target, 9);
+  assert.deepEqual(hands(boss.getArtPose()), [['hover', 1], ['broken', 0]]);
+  assert.equal(coreMult(), 0);
+  strike('left_hand', 94);
+  strike('core');
+  assert.equal(boss.hp, 580);
+  assert.equal(boss.getArtPose().open, false);
+  assert.deepEqual(swords, []);
+
+  strike('left_hand', 1);
+  strike('left_hand');
+  assert.equal(boss.getArtPose().open, true);
+  assert.equal(coreMult(), 1.45);
+  assert.deepEqual(swords, ['flaming_sword']);
+  strike('core', 290);
+  assert.equal(transitions.length, 1);
+  assert.equal(transitions[0].phase, 2);
+  assert.equal(transitions[0].open, false);
+  assert.deepEqual(hands(transitions[0]), full);
+  assert.equal(coreMult(), 0);
+  strike('core');
+  assert.equal(boss.hp, 290);
+
+  strike('left_hand');
+  assert.equal(coreMult(), 0);
+  strike('right_hand');
+  assert.deepEqual(swords, ['flaming_sword', 'flaming_sword']);
+  advance(boss, target, 7);
+  boss.updateBoss(0.499, target, 30, 930);
+  assert.equal(coreMult(), 1.45);
+  boss.updateBoss(0.002, target, 30, 930);
+  assert.equal(coreMult(), 0);
+  assert.deepEqual(hands(boss.getArtPose()), full);
+  assert.equal(swords.length, 2);
+});
+
+test('Ignis accelerates phase-two fist travel by 50% while keeping the grounded punish window', () => {
+  const boss = new BossIgnis(scene, 800, 408, {});
+  boss.introTimerMs = 0;
+  boss.phase = 2;
+  const h = boss.leftHand;
+  Object.assign(h, { state: 'sweeping', timerMs: 150, x: 600 });
+  boss.updateBoss(0.1, hero(120), 30, 930);
+  assert.equal(h.x, 600 - 520 * 1.5 * 0.1);
+  assert.equal(h.state, 'embedded');
+  assert.equal(h.timerMs, 1100);
+  boss.updateBoss(0.1, hero(120), 30, 930);
+  assert.equal(h.timerMs, 1000);
+  const fist = boss.getHitTargets()[0];
+  assert.deepEqual([fist.partId, fist.rx, fist.ry], ['left_hand', 56 * 1.2, 38 * 1.2]);
+  Object.assign(h, { state: 'slamming', timerMs: 210, z: 138 });
+  boss.updateBoss(0.1, hero(120), 30, 930);
+  assert.ok(Math.abs(h.z - (138 - 820 * 1.5 * 0.1)) < 1e-6);
+});
+
+test('Ignis charges the exact orb count for 600ms and flashes once at the fan origin in either phase', t => {
+  t.mock.method(Math, 'random', () => 0.1);
+  for (const phase of [1, 2]) {
+    const { boss, shots, bursts, warnings, charges } = firstIgnisAttack(phase, 372);
+    const x = boss.x - 82 * 1.2;
+    const lanes = phase === 1 ? [-60, 0, 60] : [-95, -45, 0, 45, 95];
+    assert.deepEqual(warnings, []);
+    assert.deepEqual(charges, Array.from({ length: 36 }, (_, i) => [142 + i, lanes.length]));
+    assert.deepEqual(bursts, [{
+      frame: 178, t: 'boss_fx', kind: 'ignis_orb', x, y: 408, z: 44, facing: -1, orbFan: lanes.length,
+    }]);
+    assert.deepEqual(shots, lanes.map(vy => [
+      178, 'magma_orb', x, 408, 44, phase === 1 ? -260 : -310, vy, phase === 1 ? 14 : 17, 2100, 'ignis_orb',
+    ]));
+  }
+});
+
+test('other bosses keep their own magma orbs and lava waves without Ignis effects', () => {
+  const waves = [], orbs = [], effects = [];
+  const callbacks = {
+    onSpawnProjectile: (...shot) => {
+      if (shot[0] === 'lava_wave') waves.push(shot);
+      if (shot[0] === 'magma_orb') orbs.push(shot);
+    },
+    onBossImpactVfx: ev => effects.push(ev.kind),
+  };
+  const cerberus = new SecretMidBoss(scene, 'stage3', 480, 396, callbacks);
+  cerberus.state = 'tri_breath';
+  cerberus.stateTimer = 1100;
+  advance(cerberus, hero(130), 0.6);
+  const dragon = new BossCrimsonDragon(scene, 480, 396, callbacks);
+  dragon.state = 'wing_buffet';
+  dragon.stateTimer = 380;
+  advance(dragon, hero(130), 0.1);
+  const ashvael = new BossAshvael(scene, 480, 396, callbacks);
+  ashvael.round = 2;
+  ashvael.state = 'beam_fire';
+  ashvael.stateTimer = 25;
+  advance(ashvael, hero(130), 0.1);
+  assert.deepEqual(orbs, [
+    ...[-70, 0, 70].map(vy => ['magma_orb', 432, 396, 34, -320, vy, 15, 1900]),
+    ...[-72, 0, 72].map(vy => ['magma_orb', 408, 396, 46, -295, vy, 16, 2200]),
+  ]);
+  assert.deepEqual(waves, [
+    ['lava_wave', 436, 396, 10, -290, 0, 17, 1750],
+    ['lava_wave', 432, 368, 12, -320, 0, 22, 1950],
+    ['lava_wave', 432, 446, 12, -320, 0, 22, 1950],
+  ]);
+  assert.ok(!effects.includes('ignis_wave'));
+  assert.ok(!effects.includes('ignis_orb'));
+});
+
+test('Ignis, Vesper and Ashvael ship with transparent WebP spell effects', async () => {
+  for (const name of [
+    'ignis_wave', 'ignis_trail', 'ignis_burst',
+    'ignis_orb', 'ignis_orb_trail', 'ignis_orb_burst',
+    'vesper_bolt', 'vesper_trail', 'vesper_burst',
+    'ashvael_slash', 'ashvael_trail', 'ashvael_eclipse',
+  ]) {
+    const image = sharp('public/assets/spells/' + name + '.webp');
+    const { format, hasAlpha } = await image.metadata();
+    assert.deepEqual([format, hasAlpha], ['webp', true], name);
+    const alpha = (await image.stats()).channels.at(-1);
+    assert.ok(alpha.min === 0 && alpha.max > 0, name);
+  }
 });
 
 test('both gargoyles block spells and cap physical hits until their own stone breaks', t => {
@@ -175,6 +654,102 @@ test('humanoid bosses face their guard towards the target and drop it when flank
   }
 });
 
+function ashvaelAttack(move, phase, facing) {
+  const shots = [], bursts = [];
+  const boss = new BossAshvael(scene, 480, 400, {
+    onCameraShake() {}, onBossMeleeHit() {},
+    onSpawnProjectile: (...args) => shots.push(args),
+    onBossImpactVfx: event => bursts.push(event),
+  });
+  if (phase === 3) boss.completeTrueFinalTransform();
+  else boss.phase = phase;
+  const target = hero(480 + facing * 200);
+  boss.chooseNextPattern(200, 0, 0, target, move);
+  return { boss, shots, bursts, tick: ms => boss.updateBoss(ms / 1000, target, 30, 930) };
+}
+
+test('Ashvael swings and launches each eclipse at 2.1x speed after the original warning', () => {
+  const swingMs = 120 / 2.1;
+  for (const phase of [1, 2]) for (const facing of [-1, 1]) for (const slash of ['wave', 'heavy']) {
+    const wave = slash === 'wave';
+    const { boss, shots, bursts, tick } = ashvaelAttack(wave ? 'wave3' : 'combo', phase, facing);
+    if (wave) tick(280); // Halfway through the 560 ms windup.
+    else tick(520); // The first melee hit keeps its original tempo.
+    assert.equal(boss.sprite.anims.timeScale, 1);
+    tick(280);
+    assert.equal(boss.sprite.anims.timeScale, 2.1);
+    tick(swingMs / 2);
+    const pose = boss.getArtPose();
+    assert.equal(pose.slash, slash);
+    assert.ok(pose.windup > 0 && pose.windup < 1);
+    tick(swingMs / 2 - 1);
+    assert.deepEqual([shots, bursts], [[], []]);
+    const x = boss.x + facing * (wave ? 46 : 50), z = wave ? 30 : 24;
+    tick(1);
+    assert.equal(boss.getArtPose()?.slash, undefined);
+    assert.deepEqual([shots.length, bursts.length], [wave ? 3 : 1, 1]);
+    assert.equal(boss.stateTimer, wave ? 260 : 220);
+    tick(300); // No duplicate release during the follow-through.
+    tick(1);
+    assert.equal(boss.sprite.anims.timeScale, 1);
+    assert.deepEqual(bursts.map(({ t, kind, slash, x, y, z, facing }) => ({ t, kind, slash, x, y, z, facing })), [
+      { t: 'boss_fx', kind: 'ashvael_slash', slash, x, y: 400, z, facing },
+    ]);
+    assert.deepEqual(shots, (wave ? [-163.8, 0, 163.8] : [0]).map(vy => [
+      'eclipse_slash', x, 400, z, facing * (wave ? 735 : 819), vy,
+      (wave ? 17 : 18) + 2 * phase, wave ? 2100 : 1450, 'ashvael_slash',
+    ]));
+  }
+});
+
+test('transformed Ashvael keeps a single nova with eight outward eclipse blades', () => {
+  const { boss, shots, bursts, tick } = ashvaelAttack('nova', 3, -1);
+  tick(430);
+  const pose = boss.getArtPose();
+  assert.equal(pose.slash, 'nova');
+  assert.ok(pose.windup > 0 && pose.windup < 1);
+  tick(430);
+  assert.equal(boss.sprite.anims.timeScale, 2.1);
+  tick(100 / 2.1 - 1);
+  assert.deepEqual([shots, bursts], [[], []]);
+  tick(1);
+  assert.equal(boss.getArtPose().slash, undefined);
+  assert.equal(shots.length, 8);
+  tick(320);
+  assert.deepEqual(bursts.map(ev => ev.kind), ['eclipse_nova']);
+  const lanes = [[360, 0], [-360, 0], [310, -95], [310, 95], [-310, -95], [-310, 95], [180, -145], [-180, 145]];
+  assert.deepEqual(shots, lanes.map(([vx, vy]) => [
+    'eclipse_slash', 480 + Math.sign(vx) * 28, 400, 24, vx * 2.1, vy * 2.1, 22, 1950, 'ashvael_slash',
+  ]));
+});
+
+test('Ashvael scales both axes of the five-blade wave and restores normal animation speed on stun', () => {
+  const { shots, tick } = ashvaelAttack('wave3', 3, -1);
+  tick(440);
+  tick(120 / 2.1);
+  assert.deepEqual(shots.map(shot => shot.slice(4, 6)), [-231, -115.5, 0, 115.5, 231].map(vy => [-882, vy]));
+  const interrupted = ashvaelAttack('wave3', 1, 1);
+  interrupted.tick(560);
+  assert.equal(interrupted.boss.sprite.anims.timeScale, 2.1);
+  assert.ok(interrupted.boss.applyStun(500));
+  assert.equal(interrupted.boss.sprite.anims.timeScale, 1);
+  interrupted.tick(80);
+  assert.deepEqual(interrupted.shots, []);
+});
+
+test('the chimera keeps its two original roar projectiles without Ashvael’s eclipse effect', () => {
+  const shots = [], effects = [];
+  const chimera = new SecretMidBoss(scene, 'stage5', 480, 400, {
+    onCameraShake() {},
+    onSpawnProjectile: (...args) => shots.push(args),
+    onBossImpactVfx: event => effects.push(event.kind),
+  });
+  chimera.state = 'lion_roar';
+  advance(chimera, hero(100), 0.1);
+  assert.deepEqual(effects, ['roar_wave']);
+  assert.deepEqual(shots, [1, -1].map(dir => ['eclipse_slash', 480 + dir * 36, 400, 22, dir * 330, 0, 18, 1500]));
+});
+
 test('Ashvael counters only an early frontal melee hit, locked to the original lane', t => {
   t.mock.method(Math, 'random', () => 0);
   const player = hero(300);
@@ -238,6 +813,101 @@ function advanceTo(boss, target, state) {
   }
   assert.equal(boss.getArtPose().state, state);
 }
+
+test('Vesper warns before electrifying the bridge and hits each exposed hero only once', () => {
+  const party = [hero(280), hero(300), hero(320), hero(340)];
+  const [rim, corner, jumper, late] = party;
+  const struck = [];
+  const boss = new BossVesper(scene, 720, 400, {
+    getAliveHeroes: () => party, onCameraShake() {},
+    onBossTargetHit: p => struck.push(p),
+    onSpawnProjectile: () => assert.fail('unexpected bolt fan'),
+    onSpawnTelegraphStrike: () => assert.fail('unexpected delayed strike'),
+  });
+  boss.chooseNextPattern(rim, 30, 930, 'eye');
+  const { state, eye } = boss.getArtPose();
+  assert.equal(state, 'storm_eye');
+  assert.equal(eye.elapsedMs, 0);
+  assert.ok(eye.warningMs >= 1650);
+  assert.equal(eye.durationMs, 1250);
+  assert.equal(eye.fromX, eye.toX);
+  const { x, y } = eye;
+  Object.assign(rim, { x: x + 111, groundY: y });
+  Object.assign(corner, { x: x + 90, groundY: y + 40 }); // In the bounding box, outside the ellipse.
+  Object.assign(jumper, { x, groundY: y + 55, z: 90 });
+  Object.assign(late, { x, groundY: y });
+  boss.updateBoss((eye.warningMs - 1) / 1000, rim, 30, 930);
+  assert.deepEqual(struck, []);
+  advance(boss, rim, 0.2);
+  assert.equal(boss.getArtPose().eye.x, x);
+  assert.deepEqual(struck, [corner, jumper]);
+  late.x += 113;
+  advanceTo(boss, rim, 'landed_recover');
+  assert.deepEqual(struck, [corner, jumper, late]);
+  assert.equal(boss.getArtPose().eye, undefined);
+});
+
+test('in phase two, following the moving eye protects a hero while staying behind does not', () => {
+  for (const dir of [-1, 1]) {
+    const runner = hero(480 + dir * 240), camper = hero(runner.x);
+    const struck = [];
+    const boss = new BossVesper(scene, 480, 400, {
+      getAliveHeroes: () => [runner, camper], onCameraShake() {},
+      onBossTargetHit: p => struck.push(p),
+    });
+    boss.phase = 2;
+    boss.chooseNextPattern(runner, 30, 930, 'eye');
+    const { fromX, toX, y, warningMs, durationMs } = boss.getArtPose().eye;
+    assert.equal(Math.abs(toX - fromX), 240);
+    assert.equal(durationMs, 2200);
+    runner.x = camper.x = fromX;
+    runner.groundY = camper.groundY = y;
+    boss.updateBoss(warningMs / 1000, runner, 30, 930);
+    assert.equal(boss.getArtPose().eye.x, fromX);
+    for (let i = 0; i < 132; i++) {
+      runner.x = boss.getArtPose().eye.x;
+      boss.updateBoss(1 / 60, runner, 30, 930);
+    }
+    assert.ok(Math.abs(runner.x - toX) < 4);
+    assert.deepEqual(struck, [camper]);
+    assert.equal(boss.getArtPose().state, 'landed_recover');
+    assert.ok(Math.abs(boss.x - toX) <= 160);
+    assert.equal(boss.isInvulnerable(), false);
+  }
+});
+
+test('a party split across the bridge can reach the same shelter before the first flash', () => {
+  const party = [hero(34, 318), hero(926, 488)];
+  const boss = new BossVesper(scene, 540, 400, { getAliveHeroes: () => party });
+  boss.phase = 2;
+  boss.chooseNextPattern(party[1], 34, 926, 'eye');
+  const { fromX, toX, y, warningMs } = boss.getArtPose().eye;
+  for (const x of [fromX, toX]) assert.ok(x - 112 >= 34 && x + 112 <= 926);
+  for (const p of party) {
+    const distance = Math.hypot(Math.abs(p.x - fromX) - 72, (p.groundY - y) / 0.68);
+    assert.ok((warningMs - 350) * 172 / 1000 >= distance);
+  }
+});
+
+test('interrupting the eye cancels its shelter and damage together', () => {
+  for (const interrupt of ['stun', 'phase', 'kill']) {
+    const target = hero(220);
+    const boss = new BossVesper(scene, 720, 400, {
+      onCameraShake() {}, onPhase2Awaken() {},
+      onBossTargetHit: () => assert.fail('interrupted storm hit'),
+    });
+    boss.chooseNextPattern(target, 30, 930, 'eye');
+    const { x, y, warningMs } = boss.getArtPose().eye;
+    Object.assign(target, { x, groundY: y });
+    boss.updateBoss(warningMs / 1000 + 0.1, target, 30, 930);
+    if (interrupt === 'stun') assert.equal(boss.applyStun(400), true);
+    else boss.takeDamage(interrupt === 'phase' ? 400 : 1000, 1, 0, 0);
+    assert.equal(boss.getArtPose().eye, undefined);
+    target.x += 125;
+    advance(boss, target, 0.2);
+    assert.equal(boss.getArtPose().eye, undefined);
+  }
+});
 
 test('Vesper rushes through the party once, turns at the edge and casts a full-bridge storm', t => {
   t.mock.method(Math, 'random', () => 0.76);
@@ -388,6 +1058,7 @@ test('both Vesper casts pivot at the neck and sweep twice in five seconds before
     advanceTo(boss, heroInLane, state);
     const facing = boss.facing;
     const release = boss.getArtPose();
+    assert.equal(release.breathMs, 0);
     assert.equal(release.ray.ty, 348);
     for (let tick = 1; tick <= 300; tick++) {
       beam = undefined;
@@ -395,12 +1066,14 @@ test('both Vesper casts pivot at the neck and sweep twice in five seconds before
       const pose = boss.getArtPose();
       if (tick === 300) {
         assert.equal(pose.state, 'landed_recover');
+        assert.equal(pose.breathMs, undefined);
         assert.equal(pose.ray, undefined);
         assert.equal(pose.neckAngle, undefined);
         assert.equal(beam, undefined);
         break;
       }
       assert.equal(pose.state, state);
+      assert.ok(Math.abs(pose.breathMs - tick * 1000 / 60) < 0.001);
       assert.equal(pose.mark, undefined);
       assert.equal(boss.facing, facing);
       const { ray, neckAngle } = pose;
@@ -415,4 +1088,100 @@ test('both Vesper casts pivot at the neck and sweep twice in five seconds before
       if (tick === 112 || tick === 262) assert.ok(neckAngle > 0.2 && ray.ty > 411);
     }
   }
+});
+
+test('Vesper seeks to a late guest pose, stops on interruption and limits simultaneous thunder', async () => {
+  const { module: { soundEngine: sound } } = await runnerImport('./src/audio/SoundEngine.ts', config);
+  const starts = [], stops = [];
+  const node = () => ({
+    connect: other => other,
+    gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} },
+    playbackRate: {},
+    start(at, offset = 0) { starts.push([this.buffer.id, offset]); },
+    stop(at) { stops.push(at); },
+  });
+  const ctx = sound.ctx = { currentTime: 10, state: 'running', createGain: node, createBufferSource: node };
+  sound.sfxGain = node();
+  for (const id of ['lightning', 'vesper_breath', 'wing']) {
+    sound.externalSfxBuffers.set(id, { id, duration: 5.18 });
+    sound.externalSfxConfigs.set(id, { volume: 0.7 });
+  }
+  sound.syncBreath(1250, 2);
+  ctx.currentTime += 0.1;
+  sound.syncBreath(1350, 2);
+  ctx.currentTime += 0.2;
+  sound.syncBreath(1550, 3);
+  assert.deepEqual(starts.splice(0), [['wing', 0], ['vesper_breath', 1.25], ['wing', 0]]);
+  sound.toggleMute();
+  sound.syncBreath(1650, 3);
+  assert.equal(starts.length, 0);
+  assert.equal(stops.length, 1);
+  sound.toggleMute();
+  sound.syncBreath(2100);
+  ctx.currentTime += 1.5;
+  sound.syncBreath(2200);
+  assert.deepEqual(starts.splice(0), [['vesper_breath', 2.1], ['vesper_breath', 2.2]]);
+  sound.stopBreath();
+  sound.stopBreath();
+  assert.equal(stops.length, 3);
+  assert.ok(stops.at(-1) > ctx.currentTime && stops.at(-1) < ctx.currentTime + 0.2);
+  for (let i = 0; i < 5; i++) sound.playLightning();
+  assert.equal(starts.length, 1);
+  ctx.currentTime += 0.2;
+  sound.playLightning();
+  assert.equal(starts.length, 2);
+});
+
+test('Minotaur wall-crash drops falling_rock masonry and Mimic spits cursed_coin projectiles', t => {
+  t.mock.method(Math, 'random', () => 0);
+  const strikes = [];
+  const bursts = [];
+  const minotaur = new SecretMidBoss(scene, 'stage1', 460, 400, {
+    getAliveHeroes: () => [hero(120)],
+    onBossTargetHit() {},
+    onBossMeleeHit() {},
+    onSpawnProjectile() {},
+    onCameraShake() {},
+    onSpawnTelegraphStrike: (_x, _y, _dmg, style) => strikes.push(style),
+    onBossImpactVfx: ev => bursts.push(ev.kind),
+  });
+  advance(minotaur, hero(120), 3.3);
+  assert.ok(strikes.length >= 2 && strikes.every(s => s === 'falling_rock'));
+  assert.ok(bursts.includes('earth_slam'));
+
+  t.mock.method(Math, 'random', () => 0.26);
+  const projectiles = [];
+  const mimic = new SecretMidBoss(scene, 'stage2a', 400, 400, {
+    onSpawnProjectile: kind => projectiles.push(kind),
+  });
+  advance(mimic, hero(40), 2.2);
+  assert.ok(projectiles.length >= 4 && projectiles.every(k => k === 'cursed_coin'));
+});
+
+test('Crimson Dragon exposes breathMs during dragonfire and a fire gale during wing_flap', () => {
+  const bursts = [];
+  const dragon = new BossCrimsonDragon(scene, 680, 400, {
+    getAliveHeroes: () => [hero(420)],
+    onCameraShake() {},
+    onBossTargetHit() {},
+    onBossImpactVfx: ev => bursts.push(ev.kind),
+  });
+  dragon.state = 'breath_windup';
+  dragon.stateTimer = 50;
+  dragon.facing = -1;
+  assert.equal(dragon.getArtPose().mark?.shape, 'lane');
+  advance(dragon, hero(420), 0.25);
+  const breathPose = dragon.getArtPose();
+  assert.equal(breathPose.state, 'breath_fire');
+  assert.ok(breathPose.ray && breathPose.breathMs > 0);
+  assert.equal(breathPose.mark, undefined);
+
+  dragon.state = 'wing_windup';
+  dragon.stateTimer = 50;
+  advance(dragon, hero(420), 0.12);
+  const flapPose = dragon.getArtPose();
+  assert.equal(flapPose.state, 'wing_flap');
+  assert.equal(flapPose.gale?.fire, true);
+  assert.equal(flapPose.mark, undefined);
+  assert.ok(bursts.includes('roar_wave'));
 });

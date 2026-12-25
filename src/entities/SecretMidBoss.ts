@@ -130,6 +130,10 @@ export const MID_BOSS_BY_STAGE: Record<StageId, MidBossProfile> = {
   },
 };
 
+export function midBossEntrance(stageId: StageId) {
+  return stageId === 'stage4b' ? 'enthralled_griffin' : MID_BOSS_BY_STAGE[stageId].archetype;
+}
+
 type MidBossAction =
   | 'intro'
   | 'stalk'
@@ -214,6 +218,14 @@ export class SecretMidBoss extends BossBase {
     super(scene, 'enemy_malakor', x, groundY, prof.maxHp, 1.85);
     this.profile = prof;
     this.archetype = prof.archetype;
+    this.elementalResistances =
+      prof.archetype === 'cerberus' || prof.archetype === 'chimera'
+        ? ['fire']
+        : prof.archetype === 'griffin' || (prof.archetype === 'gargoyle' && azure)
+          ? ['lightning']
+          : prof.archetype === 'gargoyle'
+            ? ['dark']
+            : [];
     this.displayNameKo = azure ? '창공의 가고일 감시자' : prof.nameKo;
     this.displayNameEn = azure ? 'AZURE GARGOYLE SENTINEL' : prof.nameEn;
     this.introBannerKo = prof.bannerKo;
@@ -232,7 +244,8 @@ export class SecretMidBoss extends BossBase {
       this.enterStoneGuard(azure ? 6150 : 2850);
       this.lastMove = 'stone';
     }
-    if (!azure) soundEngine.playBossRoar();
+    // The paired stone guardians share one entrance and awaken independently.
+    if (!azure) soundEngine.playBossEntrance(midBossEntrance(stageId));
   }
 
   public getCurrentPatternName(): string {
@@ -414,9 +427,13 @@ export class SecretMidBoss extends BossBase {
             // Crashing into the wall shakes loose 2 ceiling rocks & briefly dazes Minotaur!
             soundEngine.playBossSlam();
             this.callbacks.onCameraShake(300, 0.013);
+            this.callbacks.onBossImpactVfx?.({
+              t: 'boss_fx', kind: 'earth_slam', x: this.x + this.chargeDir * 24, y: this.groundY,
+              color: 0xd4a46a, accent: 0xffe8a8, scale: 1.08,
+            });
             this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '벽 충돌! 잠깐 기절!', '#ffe875');
-            this.callbacks.onSpawnTelegraphStrike(player.x, player.groundY, 16, 'molten_drop', 820, 48, 26);
-            this.callbacks.onSpawnTelegraphStrike(Phaser.Math.Clamp(player.x + 120, minX + 60, maxX - 60), 400, 16, 'molten_drop', 960, 48, 26);
+            this.callbacks.onSpawnTelegraphStrike(player.x, player.groundY, 16, 'falling_rock', 820, 48, 26);
+            this.callbacks.onSpawnTelegraphStrike(Phaser.Math.Clamp(player.x + 120, minX + 60, maxX - 60), 400, 16, 'falling_rock', 960, 48, 26);
             this.enterRecover(1050);
           } else {
             this.enterRecover(620);
@@ -456,6 +473,10 @@ export class SecretMidBoss extends BossBase {
           this.hitTriggered = true;
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(240, 0.011);
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'earth_slam', x: this.x + this.facing * 48, y: this.groundY,
+            color: 0xff9a36, accent: 0xffe494, scale: 1.05,
+          });
           if (player.alive && Math.abs(player.x - (this.x + this.facing * 52)) <= 84 && Math.abs(player.groundY - this.groundY) <= 42 && player.z < 46) {
             this.callbacks.onBossMeleeHit(21, 240, 210);
           }
@@ -526,7 +547,7 @@ export class SecretMidBoss extends BossBase {
           soundEngine.playMagic();
           const spread = this.phase === 2 ? [-100, -50, 0, 50, 100] : [-72, -24, 24, 72];
           for (const vy of spread) {
-            this.callbacks.onSpawnProjectile('soul_orb', this.x + this.facing * 36, this.groundY, 34, this.facing * 290, vy, 14, 1950);
+            this.callbacks.onSpawnProjectile('cursed_coin', this.x + this.facing * 36, this.groundY, 34, this.facing * 290, vy, 14, 1950);
           }
         }
         if (this.stateTimer <= 0) this.enterRecover(620);
@@ -539,6 +560,10 @@ export class SecretMidBoss extends BossBase {
           if (this.subStep > 0) {
             soundEngine.playBossSlam();
             this.callbacks.onCameraShake(160, 0.008);
+            this.callbacks.onBossImpactVfx?.({
+              t: 'boss_fx', kind: 'earth_slam', x: this.x, y: this.groundY,
+              color: 0xffc852, accent: 0xfff0a8, scale: 0.85,
+            });
             if (player.alive && Math.abs(player.x - this.x) <= 78 && Math.abs(player.groundY - this.groundY) <= 40 && player.z < 42) {
               this.callbacks.onBossMeleeHit(18, 220, 185);
             }
@@ -579,6 +604,10 @@ export class SecretMidBoss extends BossBase {
         if (this.stateTimer <= 0) {
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(170, 0.008);
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'stone_shatter', x: this.x, y: this.groundY,
+            color: this.azure ? 0x3cceff : 0xff3b68, accent: 0xfff0b8, scale: 1.0,
+          });
           this.callbacks.onBossMeleeHit(16, 240, 180);
           // Counterattack as the stone shell opens.
           this.chooseNextUniquePattern(player, minX, maxX);
@@ -607,6 +636,10 @@ export class SecretMidBoss extends BossBase {
           this.hitTriggered = true;
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(220, 0.011);
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'stone_shatter', x: this.x, y: this.groundY,
+            color: this.azure ? 0x3cceff : 0xff3b68, accent: 0xfff0b8, scale: 1.06,
+          });
           this.callbacks.onBossMeleeHit(19, 260, 200);
         }
         if (this.stateTimer <= 0) this.enterRecover(620);
@@ -638,10 +671,16 @@ export class SecretMidBoss extends BossBase {
         this.subTimerMs -= dtMs;
         if (this.subTimerMs <= 0 && this.subStep < 3) {
           const lanes = [-70, 0, 70];
+          const headHeights = [62, 42, 30];
           const vy = lanes[this.subStep];
+          const hz = headHeights[this.subStep];
           this.subStep++;
           this.subTimerMs = 240;
           soundEngine.playMagic();
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'flame_jet', x: this.x + this.facing * 52, y: this.groundY,
+            z: hz, facing: this.facing, color: 0xff5a18, accent: 0xffe678, scale: 1.0,
+          });
           this.callbacks.onSpawnProjectile('magma_orb', this.x + this.facing * 48, this.groundY, 34, this.facing * 320, vy, 15, 1900);
           if (this.subStep === 2) {
             this.callbacks.onSpawnProjectile('lava_wave', this.x + this.facing * 44, this.groundY, 10, this.facing * 290, 0, 17, 1750);
@@ -703,7 +742,7 @@ export class SecretMidBoss extends BossBase {
         }
         if (!this.hitTriggered && this.stateTimer <= 340) {
           this.hitTriggered = true;
-          soundEngine.playLightning();
+          soundEngine.playMagic();
           const spread = this.phase === 2 ? [-95, -35, 35, 95] : [-65, 0, 65];
           for (const vy of spread) {
             this.callbacks.onSpawnProjectile('storm_bolt', this.x + this.facing * 46, this.groundY, 40, this.facing * 330, vy, 16, 1950);
@@ -723,7 +762,7 @@ export class SecretMidBoss extends BossBase {
           this.stateTimer = 980;
           this.hitTriggered = false;
           this.z = 22;
-          soundEngine.playDash();
+          soundEngine.playWing();
           soundEngine.playBossRoar();
         }
         break;
@@ -775,6 +814,10 @@ export class SecretMidBoss extends BossBase {
           soundEngine.playBossRoar();
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(260, 0.012);
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'roar_wave', x: this.x, y: this.groundY,
+            color: 0xff4785, accent: 0xffd888, scale: 1.08,
+          });
           if (player.alive && Math.abs(player.x - this.x) <= 118 && Math.abs(player.groundY - this.groundY) <= 52 && player.z < 52) {
             this.callbacks.onBossMeleeHit(23, 300, 215, true);
           }
@@ -812,6 +855,10 @@ export class SecretMidBoss extends BossBase {
           this.groundY = this.targetY;
           this.facing = player.x >= this.x ? 1 : -1;
           soundEngine.playTeleport();
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'teleport_burst', x: this.x, y: this.groundY,
+            color: 0xac43ff, accent: 0xff4785, scale: 1.0,
+          });
           this.state = 'abyss_blink_strike';
           this.stateTimer = 420;
           this.hitTriggered = false;
@@ -932,7 +979,7 @@ export class SecretMidBoss extends BossBase {
       } else if (this.lastMove === 'dive') {
         this.state = 'sky_dive_rise';
         this.stateTimer = 680;
-        soundEngine.playJump();
+        soundEngine.playWing();
       } else {
         this.state = 'blood_cross';
         this.subTimerMs = 310;
@@ -971,7 +1018,7 @@ export class SecretMidBoss extends BossBase {
         this.targetY = Phaser.Math.Clamp(player.groundY, 355, 456);
         this.state = 'storm_swoop_rise';
         this.stateTimer = 720;
-        soundEngine.playJump();
+        soundEngine.playWing();
       } else {
         this.state = 'thunder_call';
         this.stateTimer = 960;

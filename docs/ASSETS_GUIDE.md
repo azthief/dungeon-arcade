@@ -26,6 +26,7 @@ public/assets/
 │   ├── bg_stage1.png             # Stage 1: 폐허가 된 대성당
 │   ├── bg_stage2a.png            # Stage 2A: 지하 납골당
 │   ├── bg_stage2b.png            # Stage 2B: 핏빛 수도원
+│   ├── blood-moon-reliquary.webp # 적월의 성유물 밀실
 │   ├── bg_stage3.png             # Stage 3: 피의 용광로
 │   ├── bg_stage4.png             # Stage 4: 심연의 알현실
 │   └── bg_ending_dawn.png        # True Ending: 해방된 성채의 여명
@@ -174,29 +175,32 @@ public/assets/
 - **일반 적과 구울** · `enemy_skeleton`, `enemy_cultist`, `enemy_wraith`, `enemy_crimson_knight`, `enemy_mirror_knight`, `enemy_shadow_thief`, `enemy_ghoul`
 - **마수** · `enemy_hellhound`, `enemy_blood_bat`, `enemy_magma_spider`
 - **인간형 보스** · `enemy_malakor`, `enemy_carmilla`, `enemy_ashvael`
-- **필드 프롭 / 픽업 (6종)**: `pickup_chest`, `pickup_chest_open`, `pickup_gold`, `pickup_meat`, `secret_door`, `secret_door_open`
+- **필드 프롭 / 픽업 (8종)** · `pickup_chest`(닫힘), `pickup_chest_open`(보상 남음), `pickup_chest_empty`(모두 획득), `pickup_gold`, `pickup_meat`, `secret_door`, `secret_door_open`, `secret_door_sealed`
 
-#### 비밀문 외부 PNG 드롭인 슬롯 (`secret_door`, `secret_door_open`)
+#### 이그니스의 용암구
 
-- `secret_door`: 기본/봉인 상태 고딕 석조 비밀문 (`assets/sprites/secret_door.png`, 기본 `"enabled": false` → 내장 고디테일 고딕 석조 아치 문 폴백)
-- `secret_door_open`: 접근/개방 상태 빛샘 비밀문 (`assets/sprites/secret_door_open.png`, 기본 `"enabled": false` → `secret_door` 또는 내장 빛샘 프레임으로 폴백)
-- 권장 규격: **투명 배경 PNG (세로 256~512px, 하단 문턱이 이미지 맨 아래에 맞닿는 구도)**, `"originX": 0.5`, `"originY": 1.0`, `"targetHeight": 138` (자동으로 `walkMinY=318` 석조 걸레받이 경계선에 정렬됩니다.)
+3스테이지에서 `public/assets/spells/`의 투명 WebP 세 장을 불러옵니다. `ignis_orb.webp`는 정사각형 중앙에 놓인 용암구, `ignis_orb_trail.webp`는 오른쪽 끝이 탄에 닿는 불길, `ignis_orb_burst.webp`는 오른쪽 한 점에서 왼쪽으로 퍼지는 발사 불꽃입니다. `IgnisOrb.ts`에서 충전과 잔상을 그리고 `BossImpacts.ts`에서 한 번의 발사마다 불꽃을 한 번 표시합니다.
+
+#### 중간보스 방과 비밀문
+
+핏빛 수도원의 적월의 성유물 밀실은 `assets/backgrounds/blood-moon-reliquary.webp`를 입장 시 불러옵니다. 원본 1672×941에서 바닥은 높이 560부터 시작합니다. 배경 구도가 바뀌면 `src/graphics/SecretVault.ts`의 `paintings.stage2b`에서 바닥 경계, 귀환문 중심과 조명 위치를 맞춥니다. 전투 바닥은 게임 화면의 y=318부터 시작합니다.
+
+모든 중간보스 진입문과 귀환문은 아래 세 이미지를 공유합니다. 각 슬롯은 `assets/sprites/<슬롯 이름>.png`이며 기본으로 활성화됩니다.
+
+| 슬롯 | 그림 | 표시 시점 |
+| --- | --- | --- |
+| `secret_door` | 횃불이 켜진 나무문 | 입장 전 |
+| `secret_door_open` | 문이 열리고 빛이 퍼지는 통로 | 입구에 접근하거나 귀환문이 열릴 때 |
+| `secret_door_sealed` | 사슬과 자물쇠로 잠긴 문 | 전투 중 귀환문과 클리어 후 입구 |
+
+그림은 투명 PNG 350×488이며 세 상태의 중앙축과 하단 문턱이 일치해야 합니다. 아래 설정을 세 슬롯에 공통으로 적용하고 파일 경로만 바꾸세요. 열림 또는 봉인 이미지가 없으면 기본 문을 사용합니다. 기본 이미지까지 없으면 해당 상태의 내장 프레임을 사용합니다.
 
 ```json
 "secret_door": {
   "enabled": true,
   "mode": "single",
   "path": "assets/sprites/secret_door.png",
-  "targetHeight": 138,
-  "originX": 0.5,
-  "originY": 1.0,
-  "filter": "LINEAR"
-},
-"secret_door_open": {
-  "enabled": true,
-  "mode": "single",
-  "path": "assets/sprites/secret_door_open.png",
-  "targetHeight": 138,
+  "targetHeight": 164,
   "originX": 0.5,
   "originY": 1.0,
   "filter": "LINEAR"
@@ -288,7 +292,7 @@ public/assets/
 | --- | --- |
 | 포맷 | **`.ogg` (Vorbis/Opus)** 또는 **`.mp3`** (모든 주요 브라우저 호환성이 필요하면 `.mp3` 권장) |
 | 샘플레이트 / 비트레이트 | 44.1kHz 또는 48kHz · BGM 128~192kbps · SFX 96~160kbps |
-| 폴백 | 파일이 없거나 디코딩 실패 시 기존 Web Audio 신스 BGM/SFX로 자동 전환 |
+| 폴백 | 기존 합성음이 있는 항목은 파일 로딩 실패 시 해당 합성음으로 전환 |
 
 #### BGM 트랙 키 (15종)
 `title`, `stage`, `boss`, `stage2a`, `boss2a`, `stage2b`, `boss2b`, `stage3`, `boss3`, `stage4`, `boss4`, `shop`, `secret`, `victory`, `ending`
@@ -304,8 +308,10 @@ public/assets/
 }
 ```
 
-#### SFX 효과음 키 (29종)
-`swing`, `hit`, `hit_heavy`, `guard`, `parry`, `jump`, `dash`, `slide`, `backhop`, `magic`, `mega_crash`, `lightning`, `holy_water`, `heal`, `pickup`, `menu_tick`, `menu_open`, `boss_slam`, `boss_roar`, `go_chime`, `coin_buy`, `trap_telegraph`, `trap_trigger`, `teleport`, `door_enter`, `stun_strike`, `rising_launcher`, `weapon_equip`, `treasure_fanfare`
+#### 공통 효과음 키 (31종)
+`swing`, `hit`, `hit_heavy`, `guard`, `parry`, `jump`, `dash`, `slide`, `backhop`, `magic`, `mega_crash`, `lightning`, `vesper_breath`, `wing`, `holy_water`, `heal`, `pickup`, `menu_tick`, `menu_open`, `boss_slam`, `boss_roar`, `go_chime`, `coin_buy`, `trap_telegraph`, `trap_trigger`, `teleport`, `door_enter`, `stun_strike`, `rising_launcher`, `weapon_equip`, `treasure_fanfare`
+
+기본 전투 효과음은 `swing`, `magic`, `lightning`, `vesper_breath`, `wing`, `boss_slam`, `boss_roar`, `trap_telegraph`에 MP3 파일을 사용합니다. `vesper_breath`는 발사 시점부터 5초간 이어지는 소리를 넣어야 합니다. 브레스가 중단되면 자동으로 페이드아웃하며, 도중에 재개하면 해당 시점부터 재생합니다. `wing`은 날개를 한 번 내리치는 소리입니다. 두 전용 효과음에는 합성음 대체 재생이 없습니다.
 
 ```json
 "sfx": {
@@ -316,6 +322,21 @@ public/assets/
   }
 }
 ```
+
+#### 보스 등장 효과음 키 (15종)
+
+스테이지를 불러올 때 해당 경로의 등장음만 미리 로드합니다. 기본 파일은 `public/assets/audio/sfx/entry_<ID>.mp3`입니다. 등장음을 사용할 수 없으면 공통 포효 `boss_roar`가 재생됩니다. 쌍둥이 가고일은 함께 등장하므로 두 마리를 합친 효과음이 한 번 재생됩니다.
+
+| 스테이지 | 중간보스 및 투기장 | 스테이지 보스 |
+| --- | --- | --- |
+| 1 | `entry_minotaur` | `entry_malakor` |
+| 2A | `entry_mimic` | `entry_lich` |
+| 2B | `entry_gargoyle` | `entry_carmilla` |
+| 3 | `entry_cerberus` | `entry_ignis` |
+| 4 | `entry_griffin` | `entry_vesper` |
+| 4B | `entry_enthralled_griffin` | `entry_ossian` |
+| 홍련룡의 둥지 | — | `entry_crimson_dragon` |
+| 5 | `entry_chimera` | `entry_ashvael` |
 
 ---
 

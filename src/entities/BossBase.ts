@@ -5,7 +5,9 @@ import Phaser from 'phaser';
 import { RegularEnemyType } from '../types/game';
 import { Fighter } from './Fighter';
 import { Player } from './Player';
-import { ProjectileKind } from './Projectile';
+import type { Projectile, ProjectileKind, ProjectileSkin } from './Projectile';
+import type { CarmillaWebTarget } from '../systems/BossTactics';
+import type { AttackElement } from '../systems/ElementalResistance';
 
 export type TelegraphStrikeStyle =
   | 'crimson_lightning'
@@ -13,6 +15,8 @@ export type TelegraphStrikeStyle =
   | 'cursed_bolt'
   | 'blood_drain'
   | 'molten_drop'
+  | 'fire_blast'
+  | 'falling_rock'
   | 'eclipse_meteor';
 
 export interface BossCallbacks {
@@ -23,7 +27,7 @@ export interface BossCallbacks {
   onPhase2Awaken: (boss: BossBase) => void;
   onPhase3Awaken?: (boss: BossBase) => void;
   onBossMeleeHit: (damage: number, knockbackX: number, launchZ: number, magic?: boolean) => void;
-  onBossTargetHit?: (hero: Player, damage: number, knockbackX: number, launchZ: number, sourceX: number) => void;
+  onBossTargetHit?: (hero: Player, damage: number, knockbackX: number, launchZ: number, sourceX: number, magic?: boolean) => void;
   onSpawnProjectile: (
     kind: ProjectileKind,
     x: number,
@@ -32,7 +36,8 @@ export interface BossCallbacks {
     vx: number,
     vy: number,
     damage: number,
-    lifeMs?: number
+    lifeMs?: number,
+    skin?: ProjectileSkin
   ) => void;
   onSpawnTelegraphStrike: (
     x: number,
@@ -56,8 +61,10 @@ export interface BossCallbacks {
   onCameraShake: (durationMs: number, intensity: number) => void;
   onFloatingText?: (x: number, y: number, text: string, color: string) => void;
   onBossAttackSlash?: (boss: BossBase, style: 'blade' | 'heavy', color: number) => void;
+  onBossImpactVfx?: (event: import('../graphics/fx/BossImpacts').BossBurstEffect) => void;
   onBossBeam?: (beam: Beam, hits: BeamHits, nowMs: number, damage: number, knockX: number, launchZ: number) => void;
   onInflictPlayerPoison?: (target: Player, durationMs?: number) => void;
+  onCarmillaWeb?: (source: BossBase, target: CarmillaWebTarget, damage: number) => Projectile;
   onSpawnPoisonProjectile?: (
     kind: ProjectileKind,
     x: number,
@@ -92,6 +99,7 @@ export abstract class BossBase extends Fighter {
   public phase: 1 | 2 | 3 = 1;
   public scoreValue = 3000;
   public magicImmune = false;
+  public elementalResistances: readonly AttackElement[] = [];
   protected stunGfx: Phaser.GameObjects.Graphics;
   protected stunOrbitTime = 0;
   protected static readonly GUARD_DURATION_MS = 440;

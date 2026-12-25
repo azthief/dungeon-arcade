@@ -3,8 +3,9 @@ import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
-import { chooseBossMove } from '../systems/BossTactics';
+import { chooseBossMove, IGNIS_ORB, IGNIS_SCALE, IGNIS_SLAM, IGNIS_VENT, IGNIS_WAVE, ignisWaveLanes } from '../systems/BossTactics';
 
+type CorePattern = { move: 'fan' | 'slag' } | { move: 'waves'; lanes: readonly [number, number] };
 type HandState = 'hover' | 'windup' | 'slamming' | 'embedded' | 'sweep_windup' | 'sweeping' | 'broken';
 
 interface BehemothHand {
@@ -30,7 +31,7 @@ interface BehemothHand {
  *
  * Anchored as a colossal furnace titan on the right side of the arena!
  * - Two independent articulated Iron Fists (Left & Right) slam and sweep across the floor.
- * - Attacking embedded fists breaks their armor, opening the Central Furnace Core for 1.5x critical damage!
+ * - Breaking both fists exposes the furnace core for 1.45x damage and summons one flaming sword.
  * - Core fires molten lava waves, furnace fireballs, and overhead slag barrages.
  */
 export class BossIgnis extends BossBase {
@@ -41,16 +42,17 @@ export class BossIgnis extends BossBase {
   public readonly hudBarColorPhase1 = 0xe85a1c;
   public readonly hudBarColorPhase2 = 0xff2b1f;
   public readonly hudBorderColor = 0xff8c2e;
+  public override readonly elementalResistances = ['fire'] as const;
 
   private introTimerMs = 1150;
   private coreActionTimerMs = 1800;
-  private lastCoreMove?: 'fan' | 'waves' | 'slag';
+  private lastCoreMove?: CorePattern['move'];
+  private pendingCore?: CorePattern;
   private coreExposedMs = 0;
   private coreFlashMs = 0;
   private closedHintCooldownMs = 0;
   private animTime = 0;
   private arenaMinX = 2400;
-  private arenaMaxX = 3360;
   private lastHandMove?: 'sweep' | 'slam';
   private handCooldownMs = 900;
 
@@ -68,7 +70,7 @@ export class BossIgnis extends BossBase {
     this.callbacks = callbacks;
 
     // Anchor colossal furnace chassis near right edge of boss arena
-    this.x = x + 70;
+    this.x = x + 70 * IGNIS_SCALE;
     this.groundY = 408;
 
     // Hide humanoid sprite & shadow — render massive multi-part Furnace Behemoth!
@@ -78,11 +80,11 @@ export class BossIgnis extends BossBase {
     const handMaxHp = 95;
     this.leftHand = {
       id: 'left_hand',
-      x: this.x - 150,
-      groundY: 368,
-      z: 74,
-      homeX: this.x - 150,
-      homeY: 368,
+      x: this.x - 155 * IGNIS_SCALE,
+      groundY: 360,
+      z: 82,
+      homeX: this.x - 155 * IGNIS_SCALE,
+      homeY: 360,
       targetX: this.x - 240,
       targetY: 380,
       hp: handMaxHp,
@@ -94,11 +96,11 @@ export class BossIgnis extends BossBase {
     };
     this.rightHand = {
       id: 'right_hand',
-      x: this.x - 135,
-      groundY: 446,
-      z: 68,
-      homeX: this.x - 135,
-      homeY: 446,
+      x: this.x - 140 * IGNIS_SCALE,
+      groundY: 454,
+      z: 62,
+      homeX: this.x - 140 * IGNIS_SCALE,
+      homeY: 454,
       targetX: this.x - 260,
       targetY: 432,
       hp: handMaxHp,
@@ -109,7 +111,7 @@ export class BossIgnis extends BossBase {
       flashMs: 0,
     };
 
-    soundEngine.playBossRoar();
+    soundEngine.playBossEntrance('ignis');
   }
 
   public isInvulnerable(): boolean {
@@ -138,32 +140,52 @@ export class BossIgnis extends BossBase {
       damageMult?: number;
     }> = [];
 
-    // Central Furnace Core hitbox:
-    // CLOSED (coreExposedMs <= 0) => 0 damage (deflected by armored grate!)
-    // OPEN   (coreExposedMs > 0)  => 1.45x critical damage!
-    targets.push({
-      x: this.x - 42,
-      groundY: this.groundY,
-      rx: 78,
-      ry: 72,
-      partId: 'core',
-      damageMult: this.coreExposedMs > 0 ? 1.45 : 0,
-    });
-
-    // Left & Right Iron Fists when low enough to hit (embedded, slamming, or sweeping)
+    // A strike can overlap the closed grate and a fist. Resolve the fist first.
     for (const h of [this.leftHand, this.rightHand]) {
       if (h.state === 'embedded' || h.state === 'sweeping' || h.state === 'slamming') {
         targets.push({
           x: h.x,
           groundY: h.groundY,
-          rx: 56,
-          ry: 38,
+          rx: 56 * IGNIS_SCALE,
+          ry: 38 * IGNIS_SCALE,
           partId: h.id,
           damageMult: 1.0,
         });
       }
     }
+    targets.push({
+      x: this.x - 42 * IGNIS_SCALE,
+      groundY: this.groundY,
+      rx: 78 * IGNIS_SCALE,
+      ry: 72 * IGNIS_SCALE,
+      partId: 'core',
+      damageMult: this.coreOpen ? 1.45 : 0,
+    });
     return targets;
+  }
+
+  private get bothHandsBroken(): boolean {
+    return this.leftHand.state === 'broken' && this.rightHand.state === 'broken';
+  }
+
+  private get coreOpen(): boolean {
+    return this.coreExposedMs > 0 && this.bothHandsBroken;
+  }
+
+  private reforgeHands(): void {
+    this.coreExposedMs = 0;
+    this.handCooldownMs = 900;
+    for (const h of [this.leftHand, this.rightHand]) {
+      h.hp = h.maxHp;
+      h.state = 'hover';
+      h.x = h.homeX;
+      h.groundY = h.homeY;
+      h.z = h === this.leftHand ? 82 : 62;
+      h.timerMs = h.flashMs = 0;
+      h.hitDone = false;
+    }
+    soundEngine.playBossSlam();
+    this.callbacks.onFloatingText?.(this.x - 100, this.groundY - 150, '노심 폐쇄! 양쪽 주먹 재주조!', '#ffae42');
   }
 
   private notifyClosedArmor(): void {
@@ -171,7 +193,7 @@ export class BossIgnis extends BossBase {
     this.coreFlashMs = 70;
     if (this.closedHintCooldownMs <= 0) {
       this.closedHintCooldownMs = 650;
-      this.callbacks.onFloatingText?.(this.x - 58, this.groundY - 142, '노심 폐쇄! 주먹을 부숴 열어라!', '#c8d6e5');
+      this.callbacks.onFloatingText?.(this.x - 58, this.groundY - 142, '노심 폐쇄! 두 주먹을 모두 부숴라!', '#c8d6e5');
     }
   }
 
@@ -184,40 +206,39 @@ export class BossIgnis extends BossBase {
   ): boolean {
     if (this.isInvulnerable()) return false;
 
-    if (partId === 'left_hand' || partId === 'right_hand') {
-      const hand = partId === 'left_hand' ? this.leftHand : this.rightHand;
-      hand.flashMs = 110;
-      if (hand.state !== 'broken') {
-        hand.hp = Math.max(0, hand.hp - Math.max(1, amount));
-        if (hand.hp <= 0) {
-          hand.state = 'broken';
-          hand.timerMs = 8200;
-          hand.z = 12;
-          this.coreExposedMs = Math.max(this.coreExposedMs, 7500);
-          soundEngine.playBossSlam();
-          soundEngine.playBossRoar();
-          this.callbacks.onCameraShake(340, 0.014);
-          this.callbacks.onFloatingText?.(hand.x, hand.groundY - 82, '철혈 주먹 파괴! 노심 개방!', '#ffe46b');
-          this.callbacks.onFloatingText?.(this.x - 60, this.groundY - 148, '노심 개방! 지금 집중 공격!', '#ffae42');
-        }
-      }
-      // Damaging fists breaks armor to open the core; main boss HP only drops while core is OPEN!
-      return false;
+    if (partId !== 'left_hand' && partId !== 'right_hand') {
+      return this.takeDamage(amount, dirX, knockbackX, launchZ);
     }
 
-    if (this.coreExposedMs <= 0) {
-      this.notifyClosedArmor();
-      return false;
-    }
+    const hand = partId === 'left_hand' ? this.leftHand : this.rightHand;
+    if (hand.state === 'broken') return false;
+    hand.flashMs = 110;
+    hand.hp = Math.max(0, hand.hp - Math.max(1, amount));
+    if (hand.hp > 0) return false;
 
-    this.coreFlashMs = 100;
-    return this.takeDamage(amount, dirX, knockbackX, launchZ);
+    hand.state = 'broken';
+    hand.timerMs = 0;
+    hand.z = 12;
+    soundEngine.playBossSlam();
+    this.callbacks.onCameraShake(340, 0.014);
+    this.callbacks.onBossImpactVfx?.({
+      t: 'boss_fx', kind: 'stone_shatter', x: hand.x, y: hand.groundY,
+      color: 0xff7a22, accent: 0xffe878, scale: 1.08 * IGNIS_SCALE,
+    });
+    if (this.bothHandsBroken) {
+      this.coreExposedMs = 7500;
+      soundEngine.playBossRoar();
+      this.callbacks.onFloatingText?.(this.x - 100, this.groundY - 148, '노심 개방! 지금 집중 공격!', '#ffae42');
+      this.callbacks.onSummonMinion('flaming_sword', this.x - 95 * IGNIS_SCALE, this.groundY);
+    } else {
+      this.callbacks.onFloatingText?.(hand.x, hand.groundY - 102, '주먹 파괴! 남은 주먹 1개', '#ffe46b');
+    }
+    return false;
   }
 
   public takeDamage(amount: number, _dirX: number, _knockbackX: number, _launchZ: number): boolean {
     if (this.isInvulnerable()) return false;
-    // Closed armor grate blocks ALL direct/AoE damage until a fist is broken to expose the core!
-    if (this.coreExposedMs <= 0) {
+    if (!this.coreOpen) {
       this.notifyClosedArmor();
       return false;
     }
@@ -228,10 +249,8 @@ export class BossIgnis extends BossBase {
 
     if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
       this.phase = 2;
-      this.coreExposedMs = Math.max(this.coreExposedMs, 4200);
-      soundEngine.playBossSlam();
+      this.reforgeHands();
       soundEngine.playBossRoar();
-      this.callbacks.onFloatingText?.(this.x - 50, this.groundY - 150, '용광로 노심 폭주! 외갑 파쇄!', '#ffae42');
       this.callbacks.onPhase2Awaken(this);
     }
 
@@ -248,17 +267,19 @@ export class BossIgnis extends BossBase {
     const dtMs = dtSec * 1000;
     this.animTime += dtSec;
     this.arenaMinX = minX;
-    this.arenaMaxX = maxX;
 
     // Keep colossal chassis anchored smoothly near right wall of arena
-    const anchorX = maxX - 52;
+    const anchorX = maxX - 52 * IGNIS_SCALE;
     this.x = anchorX;
     this.groundY = 408;
-    this.leftHand.homeX = anchorX - 155;
-    this.rightHand.homeX = anchorX - 140;
+    this.leftHand.homeX = anchorX - 155 * IGNIS_SCALE;
+    this.rightHand.homeX = anchorX - 140 * IGNIS_SCALE;
 
     if (this.coreFlashMs > 0) this.coreFlashMs = Math.max(0, this.coreFlashMs - dtMs);
-    if (this.coreExposedMs > 0) this.coreExposedMs = Math.max(0, this.coreExposedMs - dtMs);
+    if (this.coreExposedMs > 0) {
+      this.coreExposedMs -= dtMs;
+      if (this.coreExposedMs <= 0) this.reforgeHands();
+    }
     if (this.closedHintCooldownMs > 0) this.closedHintCooldownMs = Math.max(0, this.closedHintCooldownMs - dtMs);
 
     if (this.introTimerMs > 0) {
@@ -268,7 +289,6 @@ export class BossIgnis extends BossBase {
 
     if (this.stunTimer > 0) {
       this.stunTimer = Math.max(0, this.stunTimer - dtMs);
-      this.coreExposedMs = Math.max(this.coreExposedMs, 400);
       this.renderBossStunVisuals(dtSec);
       return;
     }
@@ -279,7 +299,7 @@ export class BossIgnis extends BossBase {
 
     // Trigger next hand attack when cooldown ready
     this.handCooldownMs -= dtMs;
-    if (this.handCooldownMs <= 0) {
+    if (this.handCooldownMs <= 0 && !this.bothHandsBroken) {
       const ready = [this.leftHand, this.rightHand].filter(hand => hand.state === 'hover');
       const favorLeft = player.groundY < 405;
       const chosen = ready.length === 2 && Math.random() >= (favorLeft ? 0.75 : 0.25) ? ready[1] : ready[0];
@@ -299,7 +319,7 @@ export class BossIgnis extends BossBase {
           this.callbacks.onFloatingText?.(chosen.x, chosen.groundY - 96, '철혈 횡쓸기!', '#ffae42');
         } else {
           chosen.state = 'windup';
-          chosen.targetX = Phaser.Math.Clamp(player.x, this.arenaMinX + 85, this.x - 130);
+          chosen.targetX = Phaser.Math.Clamp(player.x, this.arenaMinX + 85, this.x - 130 * IGNIS_SCALE);
           chosen.targetY = Phaser.Math.Clamp(player.groundY, 352, 462);
           chosen.hitDone = false;
           soundEngine.playTrapTelegraph();
@@ -310,12 +330,17 @@ export class BossIgnis extends BossBase {
 
     // 2. Central Furnace Core Ranged Patterns
     this.coreActionTimerMs -= dtMs;
+    if (this.coreActionTimerMs <= IGNIS_WAVE.windupMs) this.pendingCore ??= this.planCorePattern(player);
     if (this.coreActionTimerMs <= 0) {
       this.fireCorePattern(player);
       this.coreActionTimerMs = this.phase === 2 ? 2700 : 3500;
     }
 
     this.renderBossStunVisuals(dtSec);
+  }
+
+  private get handSpeed(): number {
+    return this.phase === 2 ? 1.5 : 1;
   }
 
   private handWindupMs(sweep: boolean): number {
@@ -326,27 +351,25 @@ export class BossIgnis extends BossBase {
     if (h.flashMs > 0) h.flashMs = Math.max(0, h.flashMs - dtMs);
 
     if (h.state === 'broken') {
-      h.timerMs -= dtMs;
-      h.x += (h.homeX + 35 - h.x) * Math.min(1, dtSec * 3);
+      h.x += (h.homeX - h.x) * Math.min(1, dtSec * 3);
+      h.groundY += (h.homeY - h.groundY) * Math.min(1, dtSec * 3);
       h.z = 8;
-      if (h.timerMs <= 0) {
-        h.hp = h.maxHp;
-        h.state = 'hover';
-        soundEngine.playBossSlam();
-        this.callbacks.onFloatingText?.(h.x, h.groundY - 82, '철혈 주먹 재주조!', '#ff9a36');
-      }
       return;
     }
 
+    // Accelerate the whole motion, preserving sweep distance and the window to punish a grounded fist.
+    const speed = this.handSpeed;
+    dtSec *= speed;
     if (h.state === 'hover') {
-      const bob = Math.sin(this.animTime * 3.4 + (h.id === 'left_hand' ? 0 : Math.PI)) * 10;
+      const side = h === this.leftHand ? 1 : -1;
+      const bob = side * (10 + Math.sin(this.animTime * 3.4 * speed) * 8);
       h.x += (h.homeX - h.x) * Math.min(1, dtSec * 5);
       h.groundY += (h.homeY - h.groundY) * Math.min(1, dtSec * 5);
       h.z += (72 + bob - h.z) * Math.min(1, dtSec * 5);
       return;
     }
 
-    h.timerMs -= dtMs;
+    h.timerMs -= h.state === 'embedded' ? dtMs : dtMs * speed;
     if (h.state === 'windup') {
       // Hover rapidly over player's target coordinates before slamming!
       h.x += (h.targetX - h.x) * Math.min(1, dtSec * 7.5);
@@ -363,13 +386,17 @@ export class BossIgnis extends BossBase {
         h.hitDone = true;
         soundEngine.playBossSlam();
         this.callbacks.onCameraShake(260, 0.012);
+        this.callbacks.onBossImpactVfx?.({
+          t: 'boss_fx', kind: 'fist_slam', x: h.x, y: h.groundY,
+          color: this.phase === 2 ? 0xff3b14 : 0xff6218, accent: 0xffe678, scale: (this.phase === 2 ? 1.14 : 1.0) * IGNIS_SCALE,
+        });
         // Check slam impact on player
-        if (player.alive && Math.abs(player.x - h.x) <= 78 && Math.abs(player.groundY - h.groundY) <= 44 && player.z < 46) {
+        if (player.alive && Math.abs(player.x - h.x) <= IGNIS_SLAM.rx && Math.abs(player.groundY - h.groundY) <= IGNIS_SLAM.ry && player.z < 46) {
           this.callbacks.onBossMeleeHit(this.phase === 2 ? 24 : 18, 220, 220);
         }
         // Phase 2 slam emits rolling lava shockwave!
         if (this.phase === 2) {
-          this.callbacks.onSpawnProjectile('lava_wave', h.x - 28, h.groundY, 10, -280, 0, 17, 1750);
+          this.launchWave(h.x - 28 * IGNIS_SCALE, h.groundY, 'fist');
         }
       }
       if (h.timerMs <= 0) {
@@ -383,7 +410,7 @@ export class BossIgnis extends BossBase {
         h.state = 'hover';
       }
     } else if (h.state === 'sweep_windup') {
-      h.x += (this.x - 125 - h.x) * Math.min(1, dtSec * 6);
+      h.x += (this.x - 125 * IGNIS_SCALE - h.x) * Math.min(1, dtSec * 6);
       h.groundY += (h.targetY - h.groundY) * Math.min(1, dtSec * 7);
       h.z += (18 - h.z) * Math.min(1, dtSec * 8);
       if (h.timerMs <= 0) {
@@ -396,7 +423,7 @@ export class BossIgnis extends BossBase {
       const sweepSpeed = this.phase === 2 ? 520 : 420;
       h.x = Math.max(this.arenaMinX + 62, h.x - sweepSpeed * dtSec);
       h.z = 12;
-      if (!h.hitDone && player.alive && Math.abs(player.x - h.x) <= 68 && Math.abs(player.groundY - h.groundY) <= 38 && player.z < 52) {
+      if (!h.hitDone && player.alive && Math.abs(player.x - h.x) <= 68 * IGNIS_SCALE && Math.abs(player.groundY - h.groundY) <= 38 * IGNIS_SCALE && player.z < 52) {
         h.hitDone = true;
         this.callbacks.onBossMeleeHit(this.phase === 2 ? 22 : 17, 260, 210);
       }
@@ -407,36 +434,49 @@ export class BossIgnis extends BossBase {
     }
   }
 
-  private fireCorePattern(player: Player): void {
-    const onLavaLane = Math.abs(player.groundY - 372) < 28 || Math.abs(player.groundY - 444) < 28;
+  private launchWave(x: number, y: number, source: 'core' | 'fist'): void {
+    const core = source === 'core';
+    const z = 10;
+    this.callbacks.onBossImpactVfx?.({
+      t: 'boss_fx', kind: 'ignis_wave', x, y, z, facing: -1,
+      vent: core ? { x: this.x + IGNIS_VENT.x * IGNIS_SCALE, y: this.groundY + IGNIS_VENT.y * IGNIS_SCALE } : undefined,
+    });
+    this.callbacks.onSpawnProjectile(
+      'lava_wave', x, y, z, core ? -IGNIS_WAVE.speed : -280, 0, core ? 18 : 17, core ? 2200 : 1750, 'ignis_wave'
+    );
+  }
+
+  // Lock in both lanes before the warning appears so clients see the actual paths.
+  private planCorePattern(player: Player): CorePattern {
     const move = chooseBossMove({
       fan: this.x - player.x > 275 ? 5 : 2,
-      waves: onLavaLane && player.z < 30 ? 5 : 1,
+      waves: player.z < 30 ? 5 : 1,
       slag: this.x - player.x < 200 ? 5 : 2,
     }, this.lastCoreMove);
-    this.lastCoreMove = move;
+    return move === 'waves' ? { move, lanes: ignisWaveLanes() } : { move };
+  }
 
-    if (move === 'fan') {
-      // Magma Orb Fan Barrage from central furnace mouth
+  private get orbFan(): 3 | 5 {
+    return this.phase === 2 ? 5 : 3;
+  }
+
+  private fireCorePattern(player: Player): void {
+    const pattern = this.pendingCore ?? this.planCorePattern(player);
+    this.pendingCore = undefined;
+    this.lastCoreMove = pattern.move;
+
+    if (pattern.move === 'fan') {
+      const orbFan = this.orbFan;
+      const { speed, vy, damage } = IGNIS_ORB[orbFan];
+      const x = this.x - IGNIS_ORB.forward, y = this.groundY, z = IGNIS_ORB.height;
       soundEngine.playMagic();
-      const vyList = this.phase === 2 ? [-95, -45, 0, 45, 95] : [-60, 0, 60];
-      for (const vy of vyList) {
-        this.callbacks.onSpawnProjectile(
-          'magma_orb',
-          this.x - 82,
-          this.groundY,
-          44,
-          this.phase === 2 ? -310 : -260,
-          vy,
-          this.phase === 2 ? 17 : 14,
-          2100
-        );
+      this.callbacks.onBossImpactVfx?.({ t: 'boss_fx', kind: 'ignis_orb', x, y, z, facing: -1, orbFan });
+      for (const drift of vy) {
+        this.callbacks.onSpawnProjectile('magma_orb', x, y, z, -speed, drift, damage, 2100, 'ignis_orb');
       }
-    } else if (move === 'waves') {
-      // Rolling Lava Waves along 2 lanes
+    } else if (pattern.move === 'waves') {
       soundEngine.playBossSlam();
-      this.callbacks.onSpawnProjectile('lava_wave', this.x - 86, 372, 10, -275, 0, 18, 2200);
-      this.callbacks.onSpawnProjectile('lava_wave', this.x - 86, 444, 10, -275, 0, 18, 2200);
+      for (const y of pattern.lanes) this.launchWave(this.x - IGNIS_WAVE.forward, y, 'core');
     } else {
       // Overhead Molten Slag Barrage targeting player
       soundEngine.playTrapTelegraph();
@@ -452,8 +492,10 @@ export class BossIgnis extends BossBase {
   public override getArtPose(): BossPose {
     return {
       kind: 'ignis', t: this.animTime, state: 'forge', phase: this.phase,
-      flash: this.coreFlashMs > 0, open: this.coreExposedMs > 0,
-      windup: this.coreActionTimerMs < 600 ? 1 - this.coreActionTimerMs / 600 : undefined,
+      flash: this.coreFlashMs > 0, open: this.coreOpen,
+      windup: this.pendingCore ? 1 - this.coreActionTimerMs / IGNIS_WAVE.windupMs : undefined,
+      waveLanes: this.pendingCore?.move === 'waves' ? this.pendingCore.lanes : undefined,
+      orbFan: this.pendingCore?.move === 'fan' ? this.orbFan : undefined,
       hands: [this.leftHand, this.rightHand].map(h => ({
         x: h.x - this.x, y: h.groundY - this.groundY, height: h.z,
         state: h.state, hp: h.hp / h.maxHp, flash: h.flashMs > 0,

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { STAGE1_CONFIG } from '../data/stage1';
 import type { StageId } from '../types/game';
 import { getExternalBackgroundKey, hasExternalBackground, resolvePublicAssetUrl } from '../assets/AssetManifest';
 import { Ink, ink } from './boss/Ink';
@@ -223,24 +224,49 @@ function paving(d: Ink, id: StageId, art: VaultArt, source: CanvasImageSource) {
   c.fillRect(0, 494, 960, 1);
 }
 
-const minotaurVault = 'minotaur-vault';
+// Wall/floor cut and light anchors measured on each painting. The exit must
+// fit inside the empty left arch, including when the room is replayed in co-op.
+interface VaultPainting {
+  key: string;
+  horizon: number;
+  exitX: number;
+  lights: [number, number][];
+}
+
+const paintings: Partial<Record<StageId, VaultPainting>> = {
+  stage1: {
+    key: 'minotaur-vault', horizon: 0.63, exitX: 66,
+    lights: [[188, 177], [522, 174], [848, 177]],
+  },
+  stage2b: {
+    key: 'blood-moon-reliquary', horizon: 560 / 941, exitX: 74,
+    lights: [[230, 154], [541, 161], [859, 154]],
+  },
+};
+
+export function vaultExitX(id: StageId): number {
+  return paintings[id]?.exitX ?? 128;
+}
 
 export function preloadSecretVault(scene: Phaser.Scene, id: StageId): void {
-  if (id === 'stage1' && !scene.textures.exists(minotaurVault)) {
-    scene.load.image(minotaurVault, resolvePublicAssetUrl('assets/backgrounds/minotaur-vault.webp'));
+  const key = paintings[id]?.key;
+  if (key && !scene.textures.exists(key)) {
+    scene.load.image(key, resolvePublicAssetUrl(`assets/backgrounds/${key}.webp`));
   }
 }
 
 export function mountSecretVault(scene: Phaser.Scene, id: StageId): Phaser.GameObjects.Sprite[] {
-  if (id === 'stage1' && scene.textures.exists(minotaurVault)) {
-    // Match the walk lane at y = 318 while keeping the horns below the HUD.
-    const wall = scene.add.image(0, 0, minotaurVault).setOrigin(0).setDepth(-40);
-    const floor = scene.add.image(0, 540, minotaurVault).setOrigin(0, 1).setDepth(-40);
-    const horizon = Math.round(wall.height * 0.63);
-    wall.setDisplaySize(960, 318 * wall.height / horizon).setCrop(0, 0, wall.width, horizon);
-    floor.setDisplaySize(960, 222 * floor.height / (floor.height - horizon))
+  const vault = paintings[id];
+  if (vault && scene.textures.exists(vault.key)) {
+    const { width, height } = scene.scale;
+    const lane = STAGE1_CONFIG.walkMinY;
+    const wall = scene.add.image(0, 0, vault.key).setOrigin(0).setDepth(-40);
+    const floor = scene.add.image(0, height, vault.key).setOrigin(0, 1).setDepth(-40);
+    const horizon = Math.round(wall.height * vault.horizon);
+    wall.setDisplaySize(width, lane * wall.height / horizon).setCrop(0, 0, wall.width, horizon);
+    floor.setDisplaySize(width, (height - lane) * floor.height / (floor.height - horizon))
       .setCrop(0, horizon, floor.width, floor.height - horizon);
-    return vaultLights(scene, vaults[id], [[188, 177], [522, 174], [848, 177]]);
+    return vaultLights(scene, vaults[id], vault.lights, id === 'stage2b');
   }
   function painting(stage: StageId) {
     if (!hasExternalBackground(scene, stage)) return;
@@ -280,16 +306,24 @@ export function mountSecretVault(scene: Phaser.Scene, id: StageId): Phaser.GameO
   return vaultLights(scene, art, [[270, 199], [480, 192], [690, 199]]);
 }
 
-function vaultLights(scene: Phaser.Scene, art: VaultArt, positions: [number, number][]) {
+function vaultLights(scene: Phaser.Scene, art: VaultArt, positions: [number, number][], braziers = false) {
   const color = parseInt(art.glow.slice(1), 16);
   return positions.map(([x, y], i) => {
     const glass = i === 1;
-    const size = glass ? 250 : 116;
+    const fire = braziers && !glass;
+    if (fire) {
+      scene.add.particles(x, y, 'fx_ember', {
+        x: { min: -12, max: 12 }, speedX: { min: -15, max: 15 }, speedY: { min: -58, max: -22 },
+        lifespan: 980, frequency: 135, scale: { start: 0.68, end: 0.12 }, alpha: { start: 0.95, end: 0 },
+        blendMode: Phaser.BlendModes.ADD,
+      }).setDepth(-37);
+    }
+    const size = glass ? (braziers ? 166 : 250) : 116;
     const halo = scene.add
       .image(x, y, 'fx_soft_glow')
       .setDisplaySize(size, size)
       .setAlpha(0.11)
-      .setTint(color)
+      .setTint(fire ? 0xff8e36 : color)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(-38);
     scene.tweens.add({

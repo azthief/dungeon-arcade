@@ -131,6 +131,14 @@
       "enabled": true,
       "path": "assets/icons/holy_water.png"
     },
+    "burning_oil": {
+      "enabled": true,
+      "path": "assets/icons/burning_oil.png"
+    },
+    "war_hammer": {
+      "enabled": true,
+      "path": "assets/icons/war_hammer.png"
+    },
     "potion": {
       "enabled": true,
       "path": "assets/icons/potion.png"
@@ -507,7 +515,7 @@
         "guard": { "frames": [9], "frameRate": 1, "repeat": 0 },
         "hurt": { "frames": [10], "frameRate": 1, "repeat": 0 },
         "down": { "frames": [11], "frameRate": 1, "repeat": 0 },
-        "magic": { "frames": [6, 7, 8], "frameRate": 12, "repeat": 0 }
+        "magic": { "frames": [9, 1, 0], "frameRate": 12, "repeat": 0 }
       }
     },
     "enemy_blood_bat": {
@@ -551,6 +559,8 @@
         "idle": { "frames": [0, 1], "frameRate": 4, "repeat": -1 },
         "walk": { "frames": [2, 3, 4, 5], "frameRate": 7, "repeat": -1 },
         "attack": { "frames": [9, 6, 7, 8], "frameRate": 5, "repeat": 0 },
+        "coil": { "frames": [1, 8], "frameRate": 10, "repeat": 0 },
+        "jump": { "frames": [4, 2, 2, 4, 8], "frameRate": 9, "repeat": 0 },
         "attack1": { "frames": [6, 7, 8], "frameRate": 10, "repeat": 0 },
         "attack2": { "frames": [6, 7, 8], "frameRate": 10, "repeat": 0 },
         "attack3": { "frames": [9, 8], "frameRate": 10, "repeat": 0 },
@@ -825,6 +835,15 @@
       "originY": 1.0,
       "filter": "LINEAR"
     },
+    "pickup_chest_empty": {
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/pickup_chest_empty.png",
+      "targetHeight": 54,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
+    },
     "pickup_gold": {
       "enabled": true,
       "mode": "single",
@@ -844,19 +863,28 @@
       "filter": "LINEAR"
     },
     "secret_door": {
-      "enabled": false,
+      "enabled": true,
       "mode": "single",
       "path": "assets/sprites/secret_door.png",
-      "targetHeight": 138,
+      "targetHeight": 164,
       "originX": 0.5,
       "originY": 1.0,
       "filter": "LINEAR"
     },
     "secret_door_open": {
-      "enabled": false,
+      "enabled": true,
       "mode": "single",
       "path": "assets/sprites/secret_door_open.png",
-      "targetHeight": 138,
+      "targetHeight": 164,
+      "originX": 0.5,
+      "originY": 1.0,
+      "filter": "LINEAR"
+    },
+    "secret_door_sealed": {
+      "enabled": true,
+      "mode": "single",
+      "path": "assets/sprites/secret_door_sealed.png",
+      "targetHeight": 164,
       "originX": 0.5,
       "originY": 1.0,
       "filter": "LINEAR"
@@ -883,7 +911,7 @@
       "ending": { "enabled": false, "path": "assets/audio/bgm/ending.ogg", "volume": 0.68, "loop": true }
     },
     "sfx": {
-      "swing": { "enabled": false, "path": "assets/audio/sfx/swing.ogg", "volume": 0.8 },
+      "swing": { "enabled": true, "path": "assets/audio/sfx/swing.mp3", "volume": 0.63 },
       "hit": { "enabled": false, "path": "assets/audio/sfx/hit.ogg", "volume": 0.85 },
       "hit_heavy": { "enabled": false, "path": "assets/audio/sfx/hit_heavy.ogg", "volume": 0.9 },
       "guard": { "enabled": false, "path": "assets/audio/sfx/guard.ogg", "volume": 0.8 },
@@ -892,19 +920,36 @@
       "dash": { "enabled": false, "path": "assets/audio/sfx/dash.ogg", "volume": 0.75 },
       "slide": { "enabled": false, "path": "assets/audio/sfx/slide.ogg", "volume": 0.8 },
       "backhop": { "enabled": false, "path": "assets/audio/sfx/backhop.ogg", "volume": 0.75 },
-      "magic": { "enabled": false, "path": "assets/audio/sfx/magic.ogg", "volume": 0.85 },
+      "magic": { "enabled": true, "path": "assets/audio/sfx/magic.mp3", "volume": 0.84 },
       "mega_crash": { "enabled": false, "path": "assets/audio/sfx/mega_crash.ogg", "volume": 0.92 },
-      "lightning": { "enabled": false, "path": "assets/audio/sfx/lightning.ogg", "volume": 0.85 },
+      "lightning": { "enabled": true, "path": "assets/audio/sfx/lightning.mp3", "volume": 0.88 },
+      "vesper_breath": { "enabled": true, "path": "assets/audio/sfx/vesper_breath.mp3", "volume": 0.84 },
+      "wing": { "enabled": true, "path": "assets/audio/sfx/wing.mp3", "volume": 0.49 },
       "holy_water": { "enabled": false, "path": "assets/audio/sfx/holy_water.ogg", "volume": 0.85 },
       "heal": { "enabled": false, "path": "assets/audio/sfx/heal.ogg", "volume": 0.8 },
       "pickup": { "enabled": false, "path": "assets/audio/sfx/pickup.ogg", "volume": 0.75 },
       "menu_tick": { "enabled": false, "path": "assets/audio/sfx/menu_tick.ogg", "volume": 0.7 },
       "menu_open": { "enabled": false, "path": "assets/audio/sfx/menu_open.ogg", "volume": 0.75 },
-      "boss_slam": { "enabled": false, "path": "assets/audio/sfx/boss_slam.ogg", "volume": 0.92 },
-      "boss_roar": { "enabled": false, "path": "assets/audio/sfx/boss_roar.ogg", "volume": 0.9 },
+      "boss_slam": { "enabled": true, "path": "assets/audio/sfx/boss_slam.mp3", "volume": 0.95 },
+      "boss_roar": { "enabled": true, "path": "assets/audio/sfx/boss_roar.mp3", "volume": 0.68 },
+      "entry_malakor": { "enabled": true, "path": "assets/audio/sfx/entry_malakor.mp3", "volume": 0.82 },
+      "entry_lich": { "enabled": true, "path": "assets/audio/sfx/entry_lich.mp3", "volume": 0.82 },
+      "entry_carmilla": { "enabled": true, "path": "assets/audio/sfx/entry_carmilla.mp3", "volume": 0.82 },
+      "entry_ignis": { "enabled": true, "path": "assets/audio/sfx/entry_ignis.mp3", "volume": 0.82 },
+      "entry_vesper": { "enabled": true, "path": "assets/audio/sfx/entry_vesper.mp3", "volume": 0.82 },
+      "entry_ossian": { "enabled": true, "path": "assets/audio/sfx/entry_ossian.mp3", "volume": 0.82 },
+      "entry_ashvael": { "enabled": true, "path": "assets/audio/sfx/entry_ashvael.mp3", "volume": 0.82 },
+      "entry_crimson_dragon": { "enabled": true, "path": "assets/audio/sfx/entry_crimson_dragon.mp3", "volume": 0.82 },
+      "entry_minotaur": { "enabled": true, "path": "assets/audio/sfx/entry_minotaur.mp3", "volume": 0.82 },
+      "entry_mimic": { "enabled": true, "path": "assets/audio/sfx/entry_mimic.mp3", "volume": 0.82 },
+      "entry_gargoyle": { "enabled": true, "path": "assets/audio/sfx/entry_gargoyle.mp3", "volume": 0.82 },
+      "entry_cerberus": { "enabled": true, "path": "assets/audio/sfx/entry_cerberus.mp3", "volume": 0.82 },
+      "entry_griffin": { "enabled": true, "path": "assets/audio/sfx/entry_griffin.mp3", "volume": 0.82 },
+      "entry_enthralled_griffin": { "enabled": true, "path": "assets/audio/sfx/entry_enthralled_griffin.mp3", "volume": 0.82 },
+      "entry_chimera": { "enabled": true, "path": "assets/audio/sfx/entry_chimera.mp3", "volume": 0.82 },
       "go_chime": { "enabled": false, "path": "assets/audio/sfx/go_chime.ogg", "volume": 0.8 },
       "coin_buy": { "enabled": false, "path": "assets/audio/sfx/coin_buy.ogg", "volume": 0.8 },
-      "trap_telegraph": { "enabled": false, "path": "assets/audio/sfx/trap_telegraph.ogg", "volume": 0.75 },
+      "trap_telegraph": { "enabled": true, "path": "assets/audio/sfx/trap_telegraph.mp3", "volume": 0.57 },
       "trap_trigger": { "enabled": false, "path": "assets/audio/sfx/trap_trigger.ogg", "volume": 0.85 },
       "teleport": { "enabled": false, "path": "assets/audio/sfx/teleport.ogg", "volume": 0.8 },
       "door_enter": { "enabled": false, "path": "assets/audio/sfx/door_enter.ogg", "volume": 0.85 },

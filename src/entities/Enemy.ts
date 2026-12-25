@@ -1,4 +1,7 @@
-import { CULTIST_ORB, GIANT_SLAM, SWORD_DASH, inStrikeRange, planApproach, type AttackVariant, type SquadMember } from '../systems/EnemyTactics';
+import {
+  CULTIST_ORB, GIANT_SLAM, HOUND_ORB, MAGMA_WEB, SERPENT_BREATH, SERPENT_LEAP, SWORD_DASH,
+  inSerpentBreath, inStrikeRange, planApproach, serpentLeapHeight, type AttackVariant, type SquadMember,
+} from '../systems/EnemyTactics';
 import { EnemyMagic, spellFrame, type EnemySpellPose } from '../graphics/fx/EnemyMagic';
 import { drawStrikeCue } from '../graphics/StrikeCue';
 import Phaser from 'phaser';
@@ -7,6 +10,7 @@ import { RegularEnemyType, RingItemId, StageId } from '../types/game';
 import { Fighter } from './Fighter';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
+import { getEnemyResistances, type AttackElement } from '../systems/ElementalResistance';
 
 export type EnemySlashStyle = 'blade' | 'claw' | 'heavy' | 'bite';
 
@@ -15,7 +19,8 @@ export interface EnemyCallbacks {
   // Test all party members at contact time. Swept attacks continue until one intersects.
   onEnemyMeleeHit: (enemy: Enemy, damage: number, knockbackX: number, launchZ: number, magic?: boolean) => boolean;
   onEnemyFireOrb: (x: number, groundY: number, facing: 1 | -1, damage: number, vy?: number, kind?: 'cultist_orb' | 'magma_orb' | 'cultist_soul', height?: number) => void;
-  onEnemyFireMagmaWeb?: (x: number, groundY: number, facing: 1 | -1, damage: number, vy?: number) => void;
+  onEnemyFireMagmaWeb?: (x: number, groundY: number, facing: 1 | -1, damage: number, spread: number, range: number) => void;
+  onSerpentBreathHit?: (enemy: Enemy, hero: Player, damage: number) => void;
   onEnemyCastCurse?: (x: number, groundY: number, damage: number) => void;
   onEnemyShockwave?: (x: number, groundY: number, facing: 1 | -1, damage: number) => void;
   onEnemyAttackSlash?: (enemy: Enemy, style: EnemySlashStyle, color: number) => void;
@@ -27,6 +32,7 @@ export interface EnemyCallbacks {
 export class Enemy extends Fighter {
   public readonly enemyType: RegularEnemyType;
   public readonly displayName: string;
+  public readonly elementalResistances: readonly AttackElement[];
   public scoreValue: number;
 
   private speed: number;
@@ -39,6 +45,7 @@ export class Enemy extends Fighter {
   private biteCooldown = 0;
   private stateTimer = 0;
   private attackFired = false;
+  private breathHits?: Set<Player>;
   private secondHitFired = false;
   private attackVariant: AttackVariant = 'melee';
   private attackStartX = 0;
@@ -46,7 +53,8 @@ export class Enemy extends Fighter {
   private target?: Player;
   private committedMs = 0;
   private waitingMs = 0;
-  private specialKind: 'none' | 'wraith_phase' | 'cultist_blink' | 'hound_backhop' | 'ghoul_sidestep' = 'none';
+  private specialKind: 'none' | 'wraith_phase' | 'cultist_blink' | 'hound_backhop' | 'ghoul_sidestep'
+    | 'serpent_coil' | 'serpent_leap' = 'none';
   private specialCooldown = 2600;
   private flankSide: 1 | -1 = 1;
   private specialTargetX = 0;
@@ -90,7 +98,7 @@ export class Enemy extends Fighter {
       mirror_knight: { name: '거울 방패 기사', hp: 96, spd: 104, dmg: 16, range: 76, score: 580, undead: false },
       shadow_thief: { name: '그림자 도적', hp: 46, spd: 215, dmg: 8, range: 54, score: 750, undead: false },
       hellhound: { name: '지옥 사냥개', hp: 58, spd: 178, dmg: 15, range: 140, score: 380, undead: false },
-      fire_serpent: { name: '화염뱀', hp: 68, spd: 126, dmg: 14, range: 295, score: 460, undead: false },
+      fire_serpent: { name: '화염뱀', hp: 68, spd: 126, dmg: 14, range: SERPENT_BREATH.length + 20, score: 460, undead: false },
       flaming_sword: { name: '불타는 플라잉 소드', hp: 56, spd: 162, dmg: 16, range: 260, score: 500, undead: false },
       blood_bat: { name: '거대 흡혈박쥐', hp: 48, spd: 156, dmg: 14, range: 155, score: 360, undead: false },
       magma_spider: { name: '용암 거미', hp: 72, spd: 142, dmg: 14, range: 230, score: 420, undead: false },
@@ -116,13 +124,14 @@ export class Enemy extends Fighter {
     super(scene, `enemy_${enemyType}`, x, groundY, stats.hp, shadowScale);
     this.enemyType = enemyType;
     this.displayName = stats.name;
+    this.elementalResistances = getEnemyResistances(enemyType);
     this.speed = stats.spd;
     this.attackDamage = stats.dmg;
     this.preferredRangeX = stats.range;
     this.scoreValue = stats.score;
     this.isUndead = stats.undead;
     this.callbacks = callbacks;
-    this.specialCooldown = enemyType === 'giant_skeleton' ? 0 : 2200 + Math.random() * 1800;
+    this.specialCooldown = enemyType === 'giant_skeleton' || enemyType === 'fire_serpent' ? 0 : 2200 + Math.random() * 1800;
     this.zigzagPhase = Math.random() * Math.PI * 2;
     this.attackCooldown = 450 + Math.random() * 500;
     this.magic = new EnemyMagic(scene);
@@ -262,6 +271,7 @@ export class Enemy extends Fighter {
 
   public isFlyingHigh(): boolean {
     return (this.enemyType === 'blood_bat' && this.z > 36) ||
+      (this.specialKind === 'serpent_leap' && this.z > 68) ||
       (this.attackVariant === 'jump_slam' && this.state === 'attack' && this.z > 68);
   }
 
@@ -304,8 +314,16 @@ export class Enemy extends Fighter {
     this.shadow.setVisible(true);
   }
 
+  private interruptBreath(): void {
+    if (this.enemyType !== 'fire_serpent') return;
+    this.specialKind = 'none';
+    this.breathHits = undefined;
+    this.magic.sync(this);
+  }
+
   public applyStun(durationMs: number): void {
     if (!this.alive) return;
+    this.interruptBreath();
     this.detachGhoul();
     this.stunTimer = Math.max(this.stunTimer, durationMs);
     this.state = 'chase';
@@ -354,6 +372,7 @@ export class Enemy extends Fighter {
     this.hp = Math.max(0, this.hp - amount);
     this.recordDamageTrailHit(prevHp);
     this.triggerHitFlash(95);
+    this.interruptBreath();
     this.state = 'chase';
     this.stateTimer = 0;
 
@@ -589,7 +608,34 @@ export class Enemy extends Fighter {
       this.playAnim(this.isExternalSprite ? 'release' : 'idle');
     } else if (this.state === 'special_move') {
       this.stateTimer -= dtMs;
-      if (this.specialKind === 'wraith_phase') {
+      if (this.specialKind === 'serpent_coil') {
+        if (this.stateTimer <= 0) {
+          // Sample the committed target once, at takeoff. A sidestep can
+          // then escape both the landing lane and the ensuing breath.
+          this.facing = dx >= 0 ? 1 : -1;
+          this.attackStartX = this.x;
+          this.attackStartY = this.groundY;
+          this.specialTargetX = Phaser.Math.Clamp(player.x - this.facing * SERPENT_LEAP.standOff, minX, maxX);
+          this.specialTargetY = player.groundY;
+          this.specialKind = 'serpent_leap';
+          this.stateTimer = SERPENT_LEAP.airMs;
+          this.playAnim('jump');
+          soundEngine.playJump();
+        }
+      } else if (this.specialKind === 'serpent_leap') {
+        const t = 1 - Math.max(0, this.stateTimer) / SERPENT_LEAP.airMs;
+        this.x = this.attackStartX + (this.specialTargetX - this.attackStartX) * t;
+        this.groundY = this.attackStartY + (this.specialTargetY - this.attackStartY) * t;
+        this.z = serpentLeapHeight(t);
+        this.vz = 0;
+        if (this.stateTimer <= 0) {
+          this.wasAirborneLastTick = true;
+          this.state = 'windup';
+          this.stateTimer = SERPENT_LEAP.chargeMs;
+          this.playAnim('magic');
+          this.setMotionAction('windup', this.stateTimer);
+        }
+      } else if (this.specialKind === 'wraith_phase') {
         // Wraith turns semi-transparent and glides rapidly behind the player's back!
         this.sprite.setAlpha(0.28);
         this.vx = (this.specialTargetX - this.x) * 5.2;
@@ -630,7 +676,7 @@ export class Enemy extends Fighter {
           this.attackVariant = 'ranged';
           this.state = 'windup';
           this.stateTimer = 320;
-          this.playAnim('magic');
+          this.playAnim('guard');
         }
       } else if (this.specialKind === 'ghoul_sidestep') {
         // Ghoul darts diagonally along Y-axis to flank around player's front!
@@ -662,7 +708,7 @@ export class Enemy extends Fighter {
       this.vx = 0;
       this.vy = 0;
       // Lock the final tell. A well-timed dash past a swing should dodge it.
-      if (this.stateTimer > 200 && this.attackVariant !== 'jump_slam') {
+      if (this.stateTimer > 200 && this.attackVariant !== 'jump_slam' && this.specialKind !== 'serpent_leap') {
         this.facing = dx >= 0 ? 1 : -1;
         this.diveTargetY = player.groundY;
       }
@@ -708,7 +754,7 @@ export class Enemy extends Fighter {
         this.attackStartX = this.x;
         const casting = this.enemyType === 'cultist' || this.enemyType === 'intellect_devourer' ||
           this.attackVariant === 'spores' || (this.attackVariant === 'ranged' &&
-          (this.enemyType === 'magma_spider' || this.enemyType === 'fire_serpent'));
+          (this.enemyType === 'magma_spider' || this.enemyType === 'fire_serpent' || this.enemyType === 'hellhound'));
         const heavyAxe = this.enemyType === 'giant_skeleton' && this.attackVariant === 'heavy_slam';
         const attackAnim = casting || this.attackVariant === 'jump_slam' ? 'magic' : heavyAxe ? 'attack3' :
           this.enemyType === 'magma_spider' || this.enemyType === 'crimson_knight' ? 'attack3' : 'attack1';
@@ -736,8 +782,12 @@ export class Enemy extends Fighter {
         } else if (this.enemyType === 'flaming_sword') {
           this.vx = this.facing * SWORD_DASH.speed;
           soundEngine.playDash();
-        } else if (this.enemyType === 'fire_serpent' && !casting) {
-          this.vx = this.facing * 230;
+        } else if (this.enemyType === 'fire_serpent') {
+          if (casting) {
+            this.specialKind = 'none';
+            this.breathHits = new Set();
+            soundEngine.playMagic();
+          } else this.vx = this.facing * 230;
         } else if (this.enemyType === 'weeping_statue') {
           this.vx = this.facing * (this.attackVariant === 'heavy_slam' ? 640 : 530);
           this.vy = Phaser.Math.Clamp((this.diveTargetY - this.groundY) * 3, -235, 235);
@@ -833,13 +883,8 @@ export class Enemy extends Fighter {
         if (!this.attackFired) this.attackFired = this.callbacks.onEnemyMeleeHit(this, this.attackDamage, 215, 115);
       } else if (this.enemyType === 'fire_serpent') {
         if (this.attackVariant === 'ranged') {
-          if (!this.attackFired && this.stateTimer <= 200) {
-            this.attackFired = true;
-            soundEngine.playMagic();
-            for (const vy of [-82, 0, 82]) {
-              this.callbacks.onEnemyFireOrb(this.x + this.facing * 26, this.groundY, this.facing, 12, vy, 'magma_orb', 65);
-            }
-          }
+          // Sixty 1/60 s ticks can leave a fractional nanosecond on the timer.
+          if (this.stateTimer < 1e-6) this.stateTimer = 0;
         } else {
           this.vx *= Math.pow(0.015, dtSec);
           if (!this.attackFired && this.stateTimer <= this.contactThresholdMs()) {
@@ -896,7 +941,8 @@ export class Enemy extends Fighter {
           this.vy = 0;
           if (!this.attackFired && this.stateTimer <= 170) {
             this.attackFired = true;
-            this.callbacks.onEnemyFireOrb(this.x + this.facing * 26, this.groundY, this.facing, this.attackDamage, 0, 'magma_orb');
+            this.callbacks.onEnemyFireOrb(this.x + this.facing * HOUND_ORB.forward, this.groundY, this.facing,
+              this.attackDamage, 0, 'magma_orb', HOUND_ORB.height);
           }
         } else {
           // Maintain fierce forward pounce momentum across lunge
@@ -912,14 +958,15 @@ export class Enemy extends Fighter {
         if (this.attackVariant === 'ranged') {
           if (!this.attackFired && this.stateTimer <= 170) {
             this.attackFired = true;
+            const mouthX = this.x + this.facing * MAGMA_WEB.forward;
             if (this.callbacks.onEnemyFireMagmaWeb) {
               // Foundry spiders alternate a wide fan with a narrow split.
               const move = this.nextStageMove(absX);
               const spread = move === 'wide_web' ? 68 : move === 'narrow_web' ? 24 : 42;
-              this.callbacks.onEnemyFireMagmaWeb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, -spread);
-              this.callbacks.onEnemyFireMagmaWeb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage, spread);
+              const range = Phaser.Math.Clamp((player.x - mouthX) * this.facing, 100, 310);
+              this.callbacks.onEnemyFireMagmaWeb(mouthX, this.groundY, this.facing, this.attackDamage, spread, range);
             } else {
-              this.callbacks.onEnemyFireOrb(this.x + this.facing * 24, this.groundY, this.facing, this.attackDamage);
+              this.callbacks.onEnemyFireOrb(mouthX, this.groundY, this.facing, this.attackDamage);
             }
           }
         } else {
@@ -985,6 +1032,7 @@ export class Enemy extends Fighter {
       }
 
       if (this.stateTimer <= 0) {
+        this.breathHits = undefined;
         this.state = 'recover';
         this.stateTimer =
           this.enemyType === 'hellhound'
@@ -1080,9 +1128,24 @@ export class Enemy extends Fighter {
         }
       } else if (this.enemyType === 'fire_serpent') {
         const near = absX <= 95;
-        this.vx = absX > 220 ? this.facing * this.speed : 0;
+        // Leave room for the leap while waiting for the party's ranged
+        // attack slot or the initial spawn cooldown.
+        const leapReady = this.specialCooldown <= 0;
+        const approachRange = leapReady ? SERPENT_LEAP.standOff * 2 : this.preferredRangeX;
+        this.vx = absX > approachRange ? this.facing * this.speed : 0;
         this.vy = Phaser.Math.Clamp(dy * 3 + Math.sin(this.aiTime * 6 + this.zigzagPhase) * 42, -105, 105);
-        if (absX <= this.preferredRangeX && absY <= 26 && (near ? canMelee : canShoot)) {
+        if (this.z > 0) {
+          // Finish falling from an interrupted leap before choosing a new attack.
+          this.vx = this.vy = 0;
+        } else if (canShoot && leapReady && absX > this.preferredRangeX && absX <= SERPENT_LEAP.range) {
+          this.attackVariant = 'ranged';
+          this.state = 'special_move';
+          this.specialKind = 'serpent_coil';
+          this.stateTimer = SERPENT_LEAP.coilMs;
+          this.specialCooldown = SERPENT_LEAP.cooldownMs;
+          this.playAnim('coil');
+          this.setMotionAction('windup', this.stateTimer);
+        } else if (absX <= this.preferredRangeX && absY <= 26 && (near ? canMelee : canShoot)) {
           this.attackVariant = near ? 'melee' : 'ranged';
           this.state = 'windup';
           this.stateTimer = near ? 330 : 610;
@@ -1158,7 +1221,7 @@ export class Enemy extends Fighter {
             this.attackVariant = useFire ? 'ranged' : 'melee';
             this.state = 'windup';
             this.stateTimer = 350;
-            this.playAnim(this.attackVariant === 'ranged' ? 'magic' : 'guard');
+            this.playAnim('guard');
             this.setMotionAction('windup', 350);
           }
         }
@@ -1321,7 +1384,17 @@ export class Enemy extends Fighter {
     } else {
       this.updateBasePhysics(dtSec, minX, maxX);
     }
-    this.magic.sync(this, this.getSpellPose());
+    const pose = this.getSpellPose();
+    if (pose?.kind === 'serpent_breath' && this.breathHits) {
+      // Check the entire party throughout the cast, including late entrants.
+      for (const hero of this.callbacks.getAliveHeroes?.() ?? [player]) {
+        if (!hero.alive || hero.captureKind === 'mimic' || this.breathHits.has(hero)) continue;
+        if (!inSerpentBreath(this, hero, pose.frame) || hero.isLowProfile()) continue;
+        this.breathHits.add(hero);
+        this.callbacks.onSerpentBreathHit?.(this, hero, SERPENT_BREATH.damage);
+      }
+    }
+    this.magic.sync(this, pose);
     this.syncHpBar();
   }
 
@@ -1334,6 +1407,12 @@ export class Enemy extends Fighter {
         frame: spellFrame(1 - remaining / (GIANT_SLAM.windupMs + GIANT_SLAM.airMs)) };
     }
     if (this.enemyType === 'mirror_knight') return { kind: 'shield', frame };
+    if (this.state === 'special_move' && this.specialKind === 'serpent_leap') {
+      return {
+        kind: 'serpent_leap', frame: Math.round((1 - this.stateTimer / SERPENT_LEAP.airMs) * SERPENT_LEAP.frames),
+        dx: this.specialTargetX - this.attackStartX, dy: this.specialTargetY - this.attackStartY,
+      };
+    }
     if (this.state === 'special_move' && (this.specialKind === 'wraith_phase' || this.specialKind === 'cultist_blink')) {
       return {
         kind: this.specialKind === 'wraith_phase' ? 'phase' : 'blink',
@@ -1343,18 +1422,27 @@ export class Enemy extends Fighter {
     if (this.state === 'attack' && this.attackVariant === 'sonic') {
       return { kind: 'screech', frame: spellFrame(1 - this.stateTimer / this.attackDurationMs()) };
     }
+    if (this.enemyType === 'fire_serpent' && this.attackVariant === 'ranged') {
+      if (this.state === 'windup') return { kind: 'serpent_charge', frame: spellFrame(this.getMotionProgress()) };
+      if (this.state === 'attack') {
+        const { durationMs, frames } = SERPENT_BREATH;
+        const frame = Math.floor((durationMs - this.stateTimer) * frames / durationMs + 1e-6);
+        return { kind: 'serpent_breath', frame: Math.min(frames - 1, frame) };
+      }
+    }
     if (this.state !== 'windup' && !(this.state === 'attack' && !this.attackFired)) return;
     const charge = this.state === 'windup' ? spellFrame(this.getMotionProgress() * 0.82) : spellFrame(1);
     if (this.attackVariant === 'spores' || this.attackVariant === 'bite') {
       return { kind: this.attackVariant, frame: charge };
     }
     if (this.enemyType === 'cultist' || this.enemyType === 'intellect_devourer') {
+      if (this.enemyType === 'cultist' && !this.role && this.attackVariant === 'ranged') {
+        return { kind: 'cultist_eye', frame: charge };
+      }
       return { kind: this.attackVariant === 'curse' ? 'curse' : 'orb', frame: charge };
     }
     if (this.attackVariant === 'ranged') {
-      if (this.enemyType === 'hellhound' || this.enemyType === 'fire_serpent') {
-        return { kind: 'fire', frame: charge, raised: this.enemyType === 'fire_serpent' };
-      }
+      if (this.enemyType === 'hellhound') return { kind: 'fire', frame: charge };
       if (this.enemyType === 'magma_spider') return { kind: 'web', frame: charge };
     }
   }
@@ -1364,7 +1452,7 @@ export class Enemy extends Fighter {
       case 'weeping_statue': return this.attackVariant === 'heavy_slam' ? 620 : 490;
       case 'giant_skeleton': return this.attackVariant === 'jump_slam' ? GIANT_SLAM.airMs : 370;
       case 'flaming_sword': return 400;
-      case 'fire_serpent': return this.attackVariant === 'ranged' ? 320 : 270;
+      case 'fire_serpent': return this.attackVariant === 'ranged' ? SERPENT_BREATH.durationMs : 270;
       case 'cultist': return 300;
       case 'crimson_knight': return 360;
       case 'hellhound': return this.attackVariant === 'ranged' ? 280 : 330;

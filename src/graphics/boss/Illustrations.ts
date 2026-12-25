@@ -69,8 +69,12 @@ export function ironHand(d: Ink, art: HTMLImageElement, h: FistPose, surge: bool
     const sweep = h.state === 'sweep_windup';
     const a = h.windup;
     d.glow(sweep ? -26 : -7, sweep ? 0 : 15, 20 + 20 * a, color, 0.5 + 0.5 * a);
-    const edge = sweep ? 'M -23 -11 Q -39 -4 -40 11 L -24 19' : 'M -34 12 L -17 21 L -5 29 L 7 32 L 29 13';
-    d.stroke(edge, a > 0.76 ? '#fffece' : '#ff8927', 1.5 + a * 2.5);
+    // Trace the individual knuckle plates, following the painted silhouette.
+    const edge = sweep
+      ? 'M-13 -27 Q-22 -26 -24 -19 M-28 -20 Q-35 -15 -35 -8 L-37 2 Q-37 7 -30 9 M-28 4 Q-29 13 -22 16'
+      : 'M-36 2 Q-36 7 -30 9 M-29 7 Q-28 14 -22 16 M-21 16 L-20 21 Q-16 26 -12 26 M-11 24 L-10 29 Q-6 33 1 29 L6 24';
+    d.stroke(edge, '#ff5416', 2.5 + a * 2.5);
+    d.stroke(edge, a > 0.76 ? '#fffece' : '#ffb42f', 1 + a * 1.4);
   }
   if (exposed || surge) d.glow(-7, 8, 33, color, exposed ? 0.76 : 0.27);
   d.c.fillStyle = ink;
@@ -81,7 +85,7 @@ export function ironHand(d: Ink, art: HTMLImageElement, h: FistPose, surge: bool
 
 export function illustrate(d: Ink, p: BossPose, art: HTMLImageElement) {
   const { kind, t, state, phase } = p;
-  if (kind === 'corona' || kind === 'malakor' || kind === 'crimson_dragon') return;
+  if (kind === 'corona' || kind === 'malakor') return;
   const frame = bossFrame(p);
   if (kind === 'lich') {
     const { bob, color, lift } = lichAura(d, p);
@@ -165,6 +169,25 @@ export function illustrate(d: Ink, p: BossPose, art: HTMLImageElement) {
         d.at(pivotX, pivotY, p.neckAngle ?? 0, () => {
           incantation(d, t, mouthX / VESPER_SCALE - pivotX, -mouthY / VESPER_SCALE - pivotY, '#4ae5ff', 23);
         });
+      }
+      break;
+    case 'crimson_dragon':
+      if (frame === 3 && state === 'breath_windup') {
+        const charge = p.windup ?? 0.5;
+        incantation(d, t, 56, -142, '#ff6814', 18 + 12 * charge);
+        d.glow(12, -96, 38 + 14 * charge, '#ff8e24', 0.45 + 0.35 * charge);
+      } else if (frame === 4 && state === 'breath_fire') {
+        incantation(d, t, 102, -62, '#ff8220', 26);
+      } else if (frame === 7) {
+        incantation(d, t, 36, -158, '#ff5c18', 24);
+      }
+      if (phase >= 2) {
+        for (let i = 0; i < 10; i++) {
+          const k = (t * 0.92 + i * 0.37) % 1;
+          const ex = -80 + ((i * 43) % 168) + Math.sin(t * 4 + i) * 14;
+          const ey = -40 - k * 140;
+          d.glow(ex, ey, 4.5, i % 2 ? '#ff9d32' : '#ff4614', Math.sin(k * Math.PI) * 0.85);
+        }
       }
       break;
     case 'ossian': {

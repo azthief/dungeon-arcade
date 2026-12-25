@@ -6,7 +6,7 @@ import { STAGE1_CONFIG } from '../data/stage1';
 import { chooseBossMove } from '../systems/BossTactics';
 import type { BossPose } from '../graphics/boss/Pose';
 
-const DRAGON_BREATH = { mouthX: 112, mouthY: 66, near: 18, reach: 540, halfWidth: 46, clearHeight: 74, windupMs: 760 };
+const DRAGON_BREATH = { mouthX: 118, mouthY: 70, near: 18, reach: 540, halfWidth: 46, clearHeight: 74, windupMs: 760 };
 const DRAGON_GUST = { range: 370, windupMs: 700, durationMs: 360 };
 
 type CrimsonDragonMove = 'breath' | 'swoop' | 'fireballs' | 'tail' | 'flap' | 'meteor';
@@ -39,6 +39,7 @@ export class BossCrimsonDragon extends BossBase {
   public readonly hudBarColorPhase1 = 0xd92b2b;
   public readonly hudBarColorPhase2 = 0xff621a;
   public readonly hudBorderColor = 0xffb84d;
+  public override readonly elementalResistances = ['fire'] as const;
 
   private state: CrimsonDragonState = 'intro';
   private stateTimer = 1100;
@@ -50,6 +51,8 @@ export class BossCrimsonDragon extends BossBase {
   private swoopLaneY = 408;
   private animTime = 0;
   private flashMs = 0;
+  private breathTotalMs = 940;
+  private galeCenterX = 480;
   private ray?: BossPose['ray'];
   private callbacks: BossCallbacks;
 
@@ -63,7 +66,7 @@ export class BossCrimsonDragon extends BossBase {
     this.isFloatingSprite = true;
     this.callbacks = callbacks;
     this.sprite.setVisible(false);
-    soundEngine.playBossRoar();
+    soundEngine.playBossEntrance('crimson_dragon');
   }
 
   public override applyBurn(): void {
@@ -189,7 +192,8 @@ export class BossCrimsonDragon extends BossBase {
         if (this.stateTimer <= 0) {
           this.state = 'breath_fire';
           this.beamHits.reset();
-          this.stateTimer = this.phase === 2 ? 1180 : 940;
+          this.breathTotalMs = this.phase === 2 ? 1180 : 940;
+          this.stateTimer = this.breathTotalMs;
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(300, 0.012);
         }
@@ -292,6 +296,7 @@ export class BossCrimsonDragon extends BossBase {
         this.vx = this.vy = 0;
         this.z += (56 - this.z) * Math.min(1, dtSec * 6);
         if (this.stateTimer <= 0) {
+          this.galeCenterX = (minX + maxX) / 2;
           this.state = 'wing_flap';
           this.stateTimer = DRAGON_GUST.durationMs;
           for (const hero of this.callbacks.getAliveHeroes?.() ?? [player]) {
@@ -301,7 +306,11 @@ export class BossCrimsonDragon extends BossBase {
             const mult = hero.guarding && hero.facing === -dir ? 0.25 : 1;
             this.flapTargets.set(hero, dir * mult * (this.phase === 2 ? 210 : 175));
           }
-          soundEngine.playDash();
+          soundEngine.playWing();
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'roar_wave', x: this.x, y: this.groundY, z: this.z,
+            color: 0xff5a18, accent: 0xffe478, scale: 1.15,
+          });
           this.callbacks.onCameraShake(220, 0.01);
         }
         break;
@@ -339,6 +348,10 @@ export class BossCrimsonDragon extends BossBase {
           this.hitTriggered = true;
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(280, 0.014);
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'tail_slam', x: this.x, y: this.groundY,
+            facing: this.facing, color: 0xff4b1f, accent: 0xffe478, scale: 1.15,
+          });
           this.callbacks.onBossMeleeHit(this.phase === 2 ? 26 : 21, 290, 225);
           this.callbacks.onSpawnProjectile('boss_shockwave', this.x + 28, this.groundY, 10, 320, 0, 17, 1500);
           this.callbacks.onSpawnProjectile('boss_shockwave', this.x - 28, this.groundY, 10, -320, 0, 17, 1500);
@@ -415,7 +428,7 @@ export class BossCrimsonDragon extends BossBase {
       this.swoopLaneY = Phaser.Math.Clamp(player.groundY, 356, 456);
       this.state = 'swoop_rise';
       this.stateTimer = 820;
-      soundEngine.playJump();
+      soundEngine.playWing();
       this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '초열 급강하!', '#ffd066');
     } else if (move === 'fireballs') {
       this.state = 'wing_buffet';
@@ -440,19 +453,25 @@ export class BossCrimsonDragon extends BossBase {
   public override getArtPose(): BossPose {
     let mark: BossPose['mark'];
     let windup: number | undefined;
-    if (this.state === 'breath_windup' || this.state === 'breath_fire') {
+    if (this.state === 'breath_windup') {
       const mouth = this.x + DRAGON_BREATH.mouthX * this.facing;
       const x = mouth + (this.facing > 0 ? DRAGON_BREATH.near : -DRAGON_BREATH.reach);
-      if (this.state === 'breath_windup') windup = Phaser.Math.Clamp(1 - this.stateTimer / DRAGON_BREATH.windupMs, 0, 1);
-      mark = { shape: 'lane', x, y: this.groundY, width: DRAGON_BREATH.reach - DRAGON_BREATH.near, progress: windup ?? 1 };
-    } else if (this.state === 'wing_windup' || this.state === 'wing_flap') {
+      windup = Phaser.Math.Clamp(1 - this.stateTimer / DRAGON_BREATH.windupMs, 0, 1);
+      mark = { shape: 'lane', x, y: this.groundY, width: DRAGON_BREATH.reach - DRAGON_BREATH.near, progress: windup };
+    } else if (this.state === 'wing_windup') {
       const y = (STAGE1_CONFIG.walkMinY + STAGE1_CONFIG.walkMaxY) / 2;
-      const dur = this.state === 'wing_windup' ? DRAGON_GUST.windupMs : DRAGON_GUST.durationMs;
-      const progress = Phaser.Math.Clamp(1 - this.stateTimer / dur, 0, 1);
+      const progress = Phaser.Math.Clamp(1 - this.stateTimer / DRAGON_GUST.windupMs, 0, 1);
       mark = { shape: 'lane', x: this.x - DRAGON_GUST.range, y, width: DRAGON_GUST.range * 2, progress };
     }
     return {
       ray: this.state === 'breath_fire' ? this.ray : undefined,
+      breathMs: this.state === 'breath_fire' ? Math.max(0, this.breathTotalMs - this.stateTimer) : undefined,
+      gale: this.alive && this.state === 'wing_flap' ? {
+        elapsedMs: Math.max(0, DRAGON_GUST.durationMs - this.stateTimer),
+        durationMs: DRAGON_GUST.durationMs,
+        centerX: this.galeCenterX,
+        fire: true,
+      } : undefined,
       mark,
       windup,
       kind: 'crimson_dragon',

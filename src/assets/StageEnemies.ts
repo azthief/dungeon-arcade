@@ -31,6 +31,7 @@ export function laterEnemies(stage: StageDefinition): Set<EnemyType> {
     kinds.add('intellect_devourer');
   }
   if (stage.bossType === 'carmilla') kinds.add('blood_bat');
+  if (stage.bossType === 'ignis') kinds.add('flaming_sword');
   if (stage.bossType === 'ashvael') kinds.add('wraith');
   for (const enemy of stageEnemies(stage)) kinds.delete(enemy);
   return kinds;

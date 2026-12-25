@@ -9,7 +9,52 @@ interface Position {
 export type AttackVariant = 'melee' | 'ranged' | 'heavy_slam' | 'curse' | 'sonic' | 'combo2' | 'bite' | 'spores' | 'jump_slam';
 export const GIANT_SLAM = { windupMs: 400, airMs: 820, peak: 148, rx: 92, ry: 46 } as const;
 export const SWORD_DASH = { speed: 780, reach: 56 } as const;
-export const CULTIST_ORB = { forward: 29, height: 51 } as const;
+export const CULTIST_ORB = { forward: 29, height: 51, speed: 420 } as const;
+export const HOUND_ORB = {
+  forward: 26, height: 38, speed: 280, rampSec: 0.8, maxSpeedMult: 3, maxDamageMult: 2,
+} as const;
+export const SERPENT_BREATH = {
+  forward: 26, height: 65, length: 200, throat: 8, tip: 62,
+  durationMs: 1000, frames: 60, damage: 12,
+} as const;
+export const SERPENT_LEAP = {
+  range: 460, standOff: 140, peak: 84,
+  coilMs: 220, airMs: 540, chargeMs: 300, cooldownMs: 5000, frames: 32,
+} as const;
+
+export function serpentLeapHeight(t: number): number {
+  return 4 * SERPENT_LEAP.peak * t * (1 - t);
+}
+
+// The hit front and the visible jet open and die back on the same clock.
+export function serpentBreathReach(frame: number): number {
+  const { frames, length } = SERPENT_BREATH;
+  return length * Math.min(1, (frame + 1) / 7, (frames - frame) / 5);
+}
+
+export function inSerpentBreath(
+  caster: Position & { facing: number }, hero: Position & { z: number }, frame: number
+): boolean {
+  const { forward, height, throat, tip, length } = SERPENT_BREATH;
+  const dx = (hero.x - caster.x) * caster.facing - forward;
+  if (dx < 0 || dx > serpentBreathReach(frame) || hero.z > height + 14) return false;
+  return Math.abs(hero.groundY - caster.groundY) <= throat + (tip - throat) * dx / length;
+}
+
+// Scale both velocity components together to preserve the landing lanes.
+const webSpeedScale = 1.2;
+export const MAGMA_WEB = {
+  forward: 24, height: 28, speed: 265 * webSpeedScale, spreadScale: webSpeedScale, diameter: 100,
+} as const;
+
+// A cast net starts bunched up, opens before the apex and settles flat.
+// Collision and both renderers use the same projected dimensions.
+export function webSize(progress: number) {
+  const open = Math.min(1, progress / 0.42);
+  const settle = Math.max(0, (progress - 0.65) / 0.35);
+  const width = MAGMA_WEB.diameter * (0.36 + 0.64 * open * (2 - open));
+  return { width, height: width * (0.94 - 0.56 * settle * settle) };
+}
 export type Pressure = 'melee' | 'ranged';
 
 export interface SquadMember extends Position {

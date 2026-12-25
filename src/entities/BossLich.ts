@@ -3,14 +3,14 @@ import { soundEngine } from '../audio/SoundEngine';
 import type { BossPose } from '../graphics/boss/Pose';
 import { BossBase, type BossCallbacks } from './BossBase';
 import type { Player } from './Player';
-import { chooseBossMove } from '../systems/BossTactics';
+import { chooseBossMove, LICH_VOLLEY } from '../systems/BossTactics';
 
 type Spell = 'raise_dead' | 'soul_volley' | 'grave_curse';
 type LichState = Spell | 'intro' | 'stalk' | 'recover' | 'phase2_roar';
 
 const castTime: Record<Spell, number> = {
   raise_dead: 960,
-  soul_volley: 680,
+  soul_volley: LICH_VOLLEY.windupMs,
   grave_curse: 540,
 };
 
@@ -22,6 +22,7 @@ export class BossLich extends BossBase {
   public readonly hudBarColorPhase1 = 0x21b793;
   public readonly hudBarColorPhase2 = 0x9c58ed;
   public readonly hudBorderColor = 0x97ffde;
+  public override readonly elementalResistances = ['dark'] as const;
 
   private state: LichState = 'intro';
   private stateTimer = 1000;
@@ -35,7 +36,7 @@ export class BossLich extends BossBase {
     this.isUndead = true;
     this.facing = -1;
     this.sprite.setVisible(false);
-    soundEngine.playBossRoar();
+    soundEngine.playBossEntrance('lich');
   }
 
   public isInvulnerable(): boolean {
@@ -147,10 +148,15 @@ export class BossLich extends BossBase {
       if (activeMinionCount < 3) this.callbacks.onSummonMinion('ghoul', inside(this.x + this.facing * 120), 365);
       if (activeMinionCount < 2) this.callbacks.onSummonMinion('skeleton', inside(this.x - this.facing * 105), 446);
     } else if (spell === 'soul_volley') {
-      const spread = enraged ? [-90, -45, 0, 45, 90] : [-58, 0, 58];
+      const { spread, color, scale } = enraged ? LICH_VOLLEY.enraged : LICH_VOLLEY.normal;
+      const x = this.x + this.facing * LICH_VOLLEY.forward;
+      this.callbacks.onBossImpactVfx?.({
+        t: 'boss_fx', kind: 'lich_volley', x, y: this.groundY, z: LICH_VOLLEY.height, facing: this.facing,
+        color, scale,
+      });
       for (const vy of spread) {
-        this.callbacks.onSpawnProjectile('soul_orb', this.x + this.facing * 42, this.groundY, 44,
-          this.facing * (enraged ? 330 : 285), vy, enraged ? 17 : 14, 2400);
+        this.callbacks.onSpawnProjectile('soul_orb', x, this.groundY, LICH_VOLLEY.height,
+          this.facing * (enraged ? 330 : 285), vy, enraged ? 17 : 14, 2400, 'lich_skull');
       }
     } else {
       for (const offset of [0, -135, 135]) {

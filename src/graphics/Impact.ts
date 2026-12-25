@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import { spellImage } from './fx/SpellArt';
+import { animateSpell, shockwave } from './fx/SpellEffects';
 
 export const impactProfiles = {
   block:  { stop: 24, radius: 30, shake: 0.002, duration: 58 },
@@ -18,48 +20,107 @@ export interface Impact {
   color: number;
 }
 
-// One accent per swing, even when a single attack connects with a group.
+const add = Phaser.BlendModes?.ADD ?? 1;
+const out = (v: number) => 1 - (1 - v) ** 3;
+
+function hash(i: number, seed: number): number {
+  const s = Math.sin(i * 127.1 + seed * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+// Kinetic directional melee hit impact: additive flash bloom, razor slash cross-cut,
+// asymmetric dark-rimmed spark burst, and velocity-stretched directional shards.
 export function showImpact(scene: Phaser.Scene, hit: Impact): void {
   const { radius, shake, duration } = impactProfiles[hit.kind];
   const big = hit.kind === 'heavy' || hit.kind === 'finish';
-  const burst = scene.add.graphics({ x: hit.x, y: hit.y }).setDepth(5099).setAngle(hit.angle * hit.dir);
+  const medium = big || hit.kind === 'combo';
   const hue = hit.kind === 'finish' ? 0xff7b23 : hit.color === 0xfff0b3 ? 0xffb02e : hit.color;
-  const ray = (angle: number, length: number, halfWidth: number, color: number) => {
-    const c = Math.cos(angle);
-    const s = Math.sin(angle);
-    burst.fillStyle(color);
-    burst.fillTriangle(-s * halfWidth, c * halfWidth, c * length, s * length, s * halfWidth, -c * halfWidth);
+  const seed = Math.round(hit.x * 7 + hit.y * 13 + hit.angle * 3);
+  const rotRad = ((hit.angle * hit.dir) * Math.PI) / 180 + (hash(0, seed) - 0.5) * 0.24;
+
+  // 1. Hot additive contact bloom + directional razor cross-flash
+  const bloom = spellImage(scene, 'light', hit.x, hit.y, radius * 2.1, radius * 1.65)
+    .setDepth(5097)
+    .setTint(hue)
+    .setRotation(rotRad)
+    .setBlendMode(add);
+  const cut = spellImage(scene, 'star', hit.x, hit.y, radius * 2.5, radius * 0.44)
+    .setDepth(5100)
+    .setTint(hit.kind === 'block' ? 0xb8f4ff : 0xfff8dc)
+    .setRotation(rotRad)
+    .setBlendMode(add);
+
+  // 2. Dark-rimmed kinetic starburst (varied per hit, stretched along cut direction)
+  const burst = scene.add.graphics().setPosition(hit.x, hit.y).setDepth(5099).setRotation(rotRad);
+  const rayCount = big ? 9 : 7;
+  const rays = Array.from({ length: rayCount }, (_, i) => {
+    const baseA = (i / rayCount) * Math.PI * 2 + (hash(i + 3, seed) - 0.5) * 0.36;
+    const along = Math.abs(Math.cos(baseA));
+    const len = radius * (0.38 + 0.68 * along + 0.28 * hash(i + 17, seed));
+    const w = radius * (0.08 + 0.07 * hash(i + 29, seed));
+    return { a: baseA, len, w };
+  });
+  const drawRay = (a: number, len: number, hw: number, color: number, alpha: number) => {
+    const c = Math.cos(a), s = Math.sin(a);
+    burst.fillStyle(color, alpha);
+    burst.fillTriangle(-s * hw, c * hw, c * len, s * len, s * hw, -c * hw);
   };
-  // Keep a dark rim visible against both light stone and a flashing white sprite.
-  const lengths = [1.12, 0.33, 0.64, 0.43, 0.75, 0.26, 0.48, 0.4];
-  for (const [scale, width, color] of [[1.06, 0.17, 0x6b201b], [1, 0.14, hue], [0.78, 0.088, 0xfffdf4]]) {
-    lengths.forEach((length, i) => ray(i * Math.PI / 4, radius * length * scale, radius * width, color));
+  for (const [scale, wMult, col, a] of [
+    [1.08, 1.32, 0x3b1018, 0.85],
+    [1.0, 1.0, hue, 0.96],
+    [0.72, 0.56, 0xfffdf5, 1],
+  ] as const) {
+    for (const r of rays) drawRay(r.a, r.len * scale, r.w * wMult, col, a);
   }
-  burst.fillStyle(0xffffff).fillCircle(0, 0, radius * 0.105);
-  burst.setScale(hit.dir * 0.78, 0.78);
-  scene.tweens.add({
-    targets: burst, scaleX: hit.dir * 1.15, scaleY: 1.15, duration: duration + 44, ease: 'Quad.easeOut',
-    alpha: { from: 1, to: 0, ease: 'Quad.easeIn' },
-    onComplete: () => burst.destroy(),
+  // Sharp diagonal slash seam cutting through the hit core
+  burst.fillStyle(0xffffff, 0.98).fillEllipse(0, 0, radius * 1.45, Math.max(3, radius * 0.11));
+  burst.fillStyle(0xffffff, 1).fillCircle(0, 0, radius * 0.14);
+
+  // 3. Velocity-stretched spark needles flying through the cut vector
+  const shards = scene.add.graphics().setPosition(hit.x, hit.y).setDepth(5098).setBlendMode(add);
+  const count = big ? 13 : medium ? 9 : 6;
+  const bits = Array.from({ length: count }, (_, i) => {
+    const spread = (i / Math.max(1, count - 1) - 0.5) * 2.45 + (hash(i + 41, seed) - 0.5) * 0.35;
+    const a = (hit.dir < 0 ? Math.PI : 0) + rotRad * 0.5 + spread;
+    const dist = radius * (0.72 + 0.85 * hash(i + 59, seed));
+    return {
+      dx: Math.cos(a) * dist,
+      dy: Math.sin(a) * dist,
+      w: (big ? 2.4 : 1.8) + hash(i + 73, seed) * 1.4,
+      hot: i % 3 === 0,
+    };
   });
 
-  // Tapered fragments travel through the target, following the cut.
-  const shards = scene.add.graphics({ x: hit.x, y: hit.y }).setDepth(5098).setAngle(hit.angle * hit.dir);
-  const count = big ? 11 : 6;
-  for (let i = 0; i < count; i++) {
-    const a = (i / (count - 1) - 0.5) * 2.65 + 0.09 * Math.random();
-    const len = radius * (0.51 + Math.random() * 0.52);
-    const x = Math.cos(a) * len;
-    const y = Math.sin(a) * len;
-    shards.fillStyle(i % 3 ? hue : 0xffffff);
-    const dx = Math.sin(a) * 1.8;
-    const dy = Math.cos(a) * 1.8;
-    shards.fillTriangle(x * 0.64, y * 0.64, x - dx, y + dy, x + dx, y - dy);
+  if (medium) {
+    shockwave(scene, hit.x, hit.y, radius * (big ? 1.18 : 0.9), radius * (big ? 1.18 : 0.9), hue, duration + 135);
   }
-  shards.setScale(hit.dir * 0.4, 0.4);
-  scene.tweens.add({
-    targets: shards, scaleX: hit.dir * 1.52, scaleY: 1.52, alpha: 0, duration: duration + 175,
-    ease: 'Cubic.easeOut', onComplete: () => shards.destroy(),
+
+  animateSpell(scene, duration + 150, [bloom, cut, burst, shards], (p) => {
+    const fast = Math.min(1, p * 1.65);
+    const e = out(p);
+    const burstFade = Math.max(0, 1 - fast ** 1.25);
+    bloom.setAlpha(0.75 * burstFade).setScale(0.85 + 0.55 * fast);
+    cut.setAlpha(burstFade ** 1.4).setDisplaySize(radius * (2.1 + 1.4 * fast), Math.max(2, radius * 0.42 * burstFade));
+    burst.setScale(hit.dir * (0.72 + 0.52 * out(fast)), 0.72 + 0.52 * out(fast)).setAlpha(burstFade);
+
+    shards.clear();
+    const sf = (1 - p) ** 1.3;
+    for (const b of bits) {
+      const u0 = Math.max(0, p - 0.24 * (1 - p * 0.4));
+      const x1 = b.dx * e;
+      const y1 = b.dy * e + 16 * p * p;
+      const x0 = b.dx * out(u0);
+      const y0 = b.dy * out(u0) + 16 * u0 * u0;
+      shards.lineStyle(b.w * 2.1 * sf, hue, 0.48 * sf).lineBetween(x0, y0, x1, y1);
+      shards.lineStyle(b.w * sf, b.hot ? 0xffffff : 0xfff6d8, 0.96 * sf).lineBetween(
+        x0 + (x1 - x0) * 0.35,
+        y0 + (y1 - y0) * 0.35,
+        x1,
+        y1
+      );
+    }
   });
-  scene.cameras.main.shake(duration, new Phaser.Math.Vector2(shake, shake * 0.65), false);
+
+  const intensity = Phaser.Math?.Vector2 ? new Phaser.Math.Vector2(shake, shake * 0.65) : shake;
+  scene.cameras?.main?.shake(duration, intensity, false);
 }

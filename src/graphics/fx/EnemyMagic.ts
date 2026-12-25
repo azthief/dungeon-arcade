@@ -1,14 +1,19 @@
 import type Phaser from 'phaser';
-import { CULTIST_ORB, GIANT_SLAM } from '../../systems/EnemyTactics';
+import { CULTIST_ORB, GIANT_SLAM, HOUND_ORB, MAGMA_WEB, SERPENT_BREATH } from '../../systems/EnemyTactics';
 import { Ink } from '../boss/Ink';
 import { flare, wheel } from '../boss/Spells';
+import { eyeTexture, sealTexture, paintEyeCharge } from './CultistEye';
+import { paintWebCharge, webTexture } from './MagmaWeb';
+import { houndArt, houndJaw, paintHoundCharge } from './HoundOrb';
+import { createSerpentBreath, paintSerpentCharge, syncSerpentBreath, syncSerpentLeap } from './SerpentBreath';
 
 export type EnemySpellPose = { frame: number } & (
   | { kind: 'blink' | 'phase' | 'landing'; x: number; y: number }
-  | { kind: 'fire'; raised: boolean }
-  | { kind: 'shield' | 'orb' | 'curse' | 'web' | 'screech' | 'spores' | 'bite' }
+  | { kind: 'serpent_leap'; dx: number; dy: number }
+  | { kind: 'fire' | 'serpent_charge' | 'serpent_breath' }
+  | { kind: 'shield' | 'orb' | 'cultist_eye' | 'curse' | 'web' | 'screech' | 'spores' | 'bite' }
 );
-type Kind = EnemySpellPose['kind'];
+type Kind = Exclude<EnemySpellPose['kind'], 'serpent_breath' | 'serpent_leap'>;
 type Actor = { x: number; groundY: number; z: number; facing: number };
 
 const cells = 12;
@@ -19,7 +24,63 @@ export function spellFrame(progress: number) {
   return Math.round(Math.max(0, Math.min(1, progress)) * (cells - 1));
 }
 
-function paint(d: Ink, kind: Kind, u: number) {
+function charge(d: Ink, kind: 'fire' | 'web' | 'orb' | 'curse', u: number) {
+  const fire = kind === 'fire';
+  const web = kind === 'web';
+  const color = fire || web ? '#ff6112' : kind === 'curse' ? '#ff1743' : '#ae31ff';
+  const hot = fire || web ? '#ffdc6a' : kind === 'curse' ? '#ff8352' : '#ea99ff';
+  const a = u * tau;
+  d.glow(0, 0, 46, color, 0.24 + 0.37 * u);
+  // Light is drawn into the hand. At full charge the glow concentrates at
+  // the release point instead of lingering as a ring around the projectile.
+  for (let i = 0; i < 18; i++) {
+    const t = (u + i * 0.618034) % 1;
+    const r = 36 - 34 * t;
+    d.at(0, 0, i * 2.4 + a * 0.4 + t * t * 1.6, () => {
+      d.c.globalAlpha *= Math.sin(Math.PI * t);
+      d.at(r, 0, 0, () => {
+        d.glow(0, 0, 6, color, 0.74);
+        d.path('M-2 0Q0 -5 4 -13Q1 -2 0 2Z', d.grad(0, -13, 0, 15, [color + '00', color, hot]), null);
+        d.oval(0, 0, 1.2, 1.2, '#fff9ea', null);
+      }, i % 3 ? 0.64 : 1);
+    });
+  }
+  if (web) {
+    for (let j = 0; j < 8; j++) {
+      d.at(0, 0, j * tau / 8 + a / 8, () => {
+        d.stroke('M0 0L25 0M20 0Q11 4 14 14 M11 0Q6 2 8 8', '#ffcc65', 1.1);
+      });
+    }
+  } else if (fire) {
+    for (let j = 0; j < 5; j++) {
+      d.at(0, 0, -0.96 + j * 0.48, () => d.flame(0, 2, j % 2 ? 0.67 : 0.88, a / 7 + j, color));
+    }
+  } else {
+    d.oval(0, 0, 16, 16, '#120c25cb', color, 1.3);
+    for (let i = 0; i < 3; i++) {
+      d.at(0, 0, -a * 0.69 + i * tau / 3, () => {
+        d.path('M-1 -23Q18 -21 20 8Q20 -17 -1 -23Z', d.grad(0, -23, 20, 31, [color + '00', hot, '#fff6ee']), null);
+        d.glow(17, -6, 6, color);
+      });
+    }
+    if (kind === 'curse') {
+      const sigil = 'M-13 -8 H13 L0 15 Z M-6 2Q-7 -6 0 -11Q7 -6 6 2';
+      d.stroke(sigil, '#fe1b3e', 3.4);
+      d.stroke(sigil, '#fff4cf', 1.1);
+    } else {
+      d.path('M-13 0Q0 -14 13 0Q0 14 -13 0Z', d.metal(-7, 14, ['#9511ff', '#ffcbff', '#dc1e76']), hot, 1);
+      d.path('M0 -8Q6 0 0 8Q-6 0 0 -8Z', '#2e054f', null);
+    }
+  }
+  const power = u ** 4;
+  d.glow(0, 0, 12 + 16 * power, color, 0.35 + 0.64 * power);
+  if (web || fire) flare(d, 0, 0, 10 + 4 * u, hot, a);
+  d.at(0, 0, 0, () => d.glow(0, 0, 1, hot, power), 44, 5);
+  d.at(0, 0, 0, () => flare(d, 0, 0, 9 + 34 * power, hot), 1, 0.19);
+}
+
+function paint(d: Ink, kind: Exclude<Kind, 'cultist_eye'>, u: number) {
+  if (kind === 'serpent_charge') return paintSerpentCharge(d, u * cells / (cells - 1));
   const a = u * tau;
   if (kind === 'landing') {
     const r = 44;
@@ -42,10 +103,16 @@ function paint(d: Ink, kind: Kind, u: number) {
     return;
   }
   if (kind === 'bite') {
-    d.glow(0, 0, 28, '#ec2842');
+    d.glow(0, 0, 32, '#ec2842');
     for (const side of [-1, 1]) {
-      d.at(0, (18 - u * 12) * side, 0, () => {
-        d.path('M-15 3L-10 -10L-6 1L0 -6L6 1L10 -10L15 3Q0 7 -15 3Z', '#fff1cc', '#9e1036');
+      d.at(0, (16 - u * u * 10) * side, 0, () => {
+        d.path('M-22 -4Q0 13 22 -4Q3 18 -22 -4Z', '#f23a42', null);
+        for (const x of [-14, -5, 5, 14]) {
+          d.at(x, 4 - Math.abs(x) / 4, -x * 0.016, () => {
+            d.path('M-4 1Q-1 -3 1 -13Q4 -4 3 2Z', d.metal(-13, 15, ['#fffad7', '#fff7c5', '#fb3846']), '#68001e', 1);
+            d.glow(1, -10, 6, '#ff6259');
+          }, 1, Math.abs(x) > 8 ? 1 : 0.6);
+        }
       }, 1, side);
     }
     return;
@@ -88,34 +155,7 @@ function paint(d: Ink, kind: Kind, u: number) {
     return;
   }
 
-  const hot = kind === 'fire' || kind === 'web';
-  const color = hot ? '#ff7624' : kind === 'curse' ? '#ff2c6d' : '#c45fff';
-  const spark = hot ? '#ffce38' : '#ff94ff';
-  d.glow(0, 0, 34, color, 0.75);
-  if (kind === 'web') {
-    for (let j = 0; j < 8; j++) {
-      d.at(0, 0, j * tau / 8 + a / 8, () => {
-        d.stroke('M0 0L25 0M20 0Q11 4 14 14 M11 0Q6 2 8 8', '#ffb639', 1.4);
-      });
-    }
-  } else if (kind === 'fire') {
-    for (let j = 0; j < 3; j++)
-      d.at(0, 0, -0.85 + j * 0.55, () => d.flame(0, 2, 0.74, a / 7 + j, color));
-  } else {
-    wheel(d, -a * 0.5, 17, spark);
-    if (kind === 'curse') d.stroke('M-11 -7 L11 -7 L0 13 Z', '#ffd8c2');
-  }
-  for (let i = 0; i < 8; i++) {
-    const k = (u + i / 8) % 1;
-    d.at(0, 0, i * 2.4 + a, () => {
-      d.c.globalAlpha *= Math.sin(k * Math.PI);
-      const x = 5 + 30 * (1 - k);
-      d.at(x, 0, 0, () => d.path('M-2 0Q1 -4 9 7Q2 2 -2 2', spark, null));
-      flare(d, x, 0, 4, spark);
-    });
-  }
-  d.oval(0, 0, 7, 7, color, '#fff6bd', 1.4);
-  flare(d, 0, 0, 13 + 1.7 * Math.sin(2 * a), spark, a);
+  charge(d, kind, Math.min(1, u * cells / (cells - 1)));
 }
 
 // Each design is painted once per game, shared even by simultaneous casts.
@@ -123,15 +163,26 @@ function paint(d: Ink, kind: Kind, u: number) {
 function sheet(scene: Phaser.Scene, kind: Kind) {
   const key = 'enemy_spell_' + kind;
   if (scene.textures.exists(key)) return key;
-  const atlas = scene.textures.createCanvas(key, size * 4, size * 3)!;
+  const scale = kind === 'cultist_eye' || kind === 'web' || kind === 'fire' || kind === 'serpent_charge' ? 2 : 1;
+  const orb = kind === 'fire' && scene.textures.exists(houndArt.orb)
+    ? scene.textures.get(houndArt.orb).getSourceImage() as HTMLImageElement : undefined;
+  const web = kind === 'web' && scene.textures.exists(webTexture)
+    ? scene.textures.get(webTexture).getSourceImage() as HTMLImageElement : undefined;
+  const cell = size * scale;
+  const atlas = scene.textures.createCanvas(key, cell * 4, cell * 3)!;
   const c = atlas.getContext();
   c.lineJoin = c.lineCap = 'round';
   const d = new Ink(c);
   for (let i = 0; i < cells; i++) {
-    const x = (i % 4) * size;
-    const y = Math.floor(i / 4) * size;
-    d.at(x + size / 2, y + size / 2, 0, () => paint(d, kind, i / cells));
-    atlas.add(String(i), 0, x, y, size, size);
+    const x = (i % 4) * cell;
+    const y = Math.floor(i / 4) * cell;
+    d.at(x + cell / 2, y + cell / 2, 0, () => {
+      if (kind === 'cultist_eye') paintEyeCharge(scene, d, i / (cells - 1));
+      else if (orb) paintHoundCharge(d, orb, i / (cells - 1));
+      else if (web) paintWebCharge(d, web, i / (cells - 1));
+      else paint(d, kind, i / cells);
+    }, scale);
+    atlas.add(String(i), 0, x, y, cell, cell);
   }
   atlas.refresh();
   return key;
@@ -139,25 +190,67 @@ function sheet(scene: Phaser.Scene, kind: Kind) {
 
 export class EnemyMagic {
   private image?: Phaser.GameObjects.Image;
+  private breath?: Phaser.GameObjects.Image;
+  private embers?: Phaser.GameObjects.Graphics;
 
   constructor(private readonly scene: Phaser.Scene) {}
 
   sync(actor: Actor, pose?: EnemySpellPose) {
+    if (pose?.kind === 'serpent_leap') {
+      this.image?.setVisible(false);
+      this.breath?.setVisible(false);
+      const trail = this.embers ??= this.scene.add.graphics().setBlendMode('ADD');
+      syncSerpentLeap(trail, actor, pose);
+      return;
+    }
+    this.embers?.setVisible(false);
+    if (pose?.kind === 'serpent_breath') {
+      this.image?.setVisible(false);
+      syncSerpentBreath(this.breath ??= createSerpentBreath(this.scene), actor, pose.frame);
+      return;
+    }
+    this.breath?.setVisible(false);
     if (!pose) {
       this.image?.setVisible(false);
       return;
     }
-    const { kind, frame } = pose;
+    const { frame } = pose;
+    const kind = pose.kind === 'cultist_eye' &&
+      (!this.scene.textures.exists(eyeTexture) || !this.scene.textures.exists(sealTexture)) ? 'orb' : pose.kind;
     const u = frame / (cells - 1);
     const key = sheet(this.scene, kind);
     const fx = this.image ??= this.scene.add.image(0, 0, key);
-    fx.setTexture(key, String(frame)).setVisible(true).setAlpha(1).setScale(1);
+    fx.setTexture(key, String(frame)).setVisible(true).setAlpha(1).setScale(1).setFlipX(false);
     if ('x' in pose) {
       fx.setPosition(pose.x, pose.y).setDepth(308);
       if (kind === 'landing') fx.setScale(GIANT_SLAM.rx / 44, GIANT_SLAM.ry / 44);
       return;
     }
     const { x, groundY, z, facing } = actor;
+    if (kind === 'fire') {
+      fx.setPosition(x + facing * (houndJaw + 7 * u), groundY - z - HOUND_ORB.height)
+        .setDepth(groundY + 11).setScale(0.5).setFlipX(facing < 0);
+      return;
+    }
+    if (kind === 'serpent_charge') {
+      fx.setPosition(x + facing * SERPENT_BREATH.forward, groundY - z - SERPENT_BREATH.height)
+        .setDepth(groundY + 11).setScale(0.5).setFlipX(facing < 0);
+      return;
+    }
+    if (kind === 'web') {
+      const reach = Math.sin(Math.PI * u);
+      fx.setPosition(x + facing * (MAGMA_WEB.forward + 9 * reach), groundY - z - MAGMA_WEB.height - 7 * (1 - u))
+        .setDepth(groundY + 11).setScale(0.5).setFlipX(facing < 0);
+      return;
+    }
+    if (kind === 'cultist_eye') {
+      // Follow the raised hand as it channels into the firing lane.
+      const reach = Math.sin(Math.PI * u);
+      const lift = Math.min(1, (1 - u) * 2.5);
+      fx.setPosition(x + facing * (CULTIST_ORB.forward + 20 * reach), groundY - z - CULTIST_ORB.height - 17 * lift)
+        .setDepth(groundY + 11).setScale(0.5).setFlipX(facing < 0);
+      return;
+    }
     if (kind === 'spores') {
       fx.setPosition(x, groundY).setDepth(groundY - 1).setScale(96 / 45, 48 / 45).setAlpha(0.55 + u * 0.45);
       return;
@@ -168,14 +261,15 @@ export class EnemyMagic {
       return;
     }
     const caster = kind === 'curse' || kind === 'orb';
-    const raised = kind === 'fire' && pose.raised;
-    const dx = raised ? 26 : kind === 'shield' ? 24 : caster ? CULTIST_ORB.forward : 35;
-    const dy = raised ? 65 : kind === 'shield' ? 38 : caster ? CULTIST_ORB.height : 34;
+    const dx = kind === 'shield' ? 24 : caster ? CULTIST_ORB.forward : 35;
+    const dy = kind === 'shield' ? 38 : caster ? CULTIST_ORB.height : 34;
     fx.setPosition(x + facing * dx, groundY - z - dy).setDepth(groundY + 11);
     if (kind !== 'shield') fx.setScale(0.63 + u * 0.43).setAlpha(0.65 + u * 0.35);
   }
 
   destroy() {
     this.image?.destroy();
+    this.breath?.destroy();
+    this.embers?.destroy();
   }
 }

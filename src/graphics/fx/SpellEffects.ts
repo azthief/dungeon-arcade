@@ -2,7 +2,12 @@ import Phaser from 'phaser';
 import { spellImage, type SpellArt } from './SpellArt';
 import type { ClassId } from '../../types/game';
 import { strikes } from './Strike';
+import { createSkyStrike } from './Discharge';
+import { boltPath } from './Bolt';
+import { showRockfallImpact } from './BossImpacts';
+import { showMeteorImpact } from './CombatFx';
 import type { TelegraphStrikeStyle } from '../../entities/BossBase';
+import { CHEST_TRAPS } from '../../systems/TrapAndThief';
 
 export type Cast = {
   t: 'cast';
@@ -163,6 +168,51 @@ function astralPillar(scene: Phaser.Scene, x: number, y: number, width: number, 
   scatter(scene, x, y, width, height * 0.67, 0xffe388, ms, 13, y + 25);
 }
 
+// A short blast rolling out of the chest. The front jet dies down first
+// so a struck hero remains legible against the flames behind them.
+function chestBlast(scene: Phaser.Scene, x: number, y: number, ms: number) {
+  const { radiusX: rx, radiusY: ry } = CHEST_TRAPS.fire_blast;
+  const { inner, outer, art } = strikes.fire_blast;
+  const light = spellImage(scene, 'light', x, y - 18, rx * 3.1, ry * 2.8)
+    .setDepth(y - 3).setBlendMode(add).setTint(outer);
+  const crown = spellImage(scene, 'magma', x, y + 6, 1, 1).setOrigin(0.5, 1).setDepth(y - 1);
+  const rolls = [-1, 1].map(dir => spellImage(scene, 'magma', x, y, 1, 1)
+    .setOrigin(0.5, 0.95).setDepth(y + 14).setFlipX(dir < 0));
+  const rim = spellImage(scene, art, x, y, 1, 1).setDepth(y + 16);
+  const debris = scene.add.graphics().setPosition(x, y).setDepth(y + 24);
+  shockwave(scene, x, y, rx, ry, outer, ms);
+  flare(scene, x, y - 14, inner, rx, ms * 0.46, y + 18);
+  animateSpell(scene, ms * 1.5, [light, crown, ...rolls, rim, debris], p => {
+    const burst = out(Math.min(1, p * 3.4));
+    const rise = out(Math.min(1, p * 2.2));
+    light.setAlpha((1 - p) ** 2);
+    crown.setDisplaySize(rx * (0.4 + burst * 0.73), 31 + rise * 148)
+      .setPosition(x, y + 7 - p * p * 72).setAlpha(Math.min(1, (1 - p) ** 2 * 1.8));
+    rim.setDisplaySize(rx * (0.5 + 1.7 * burst), ry * (0.42 + 1.41 * burst))
+      .setRotation(0.08 - 0.24 * p).setAlpha((1 - p) ** 1.4);
+    rolls.forEach((roll, i) => {
+      const side = i ? 1 : -1;
+      roll.setPosition(x + side * rx * (0.2 * burst + 0.16 * p), y + 9 - p * p * 44)
+        .setRotation(side * (0.92 - 0.51 * p))
+        .setDisplaySize(rx * (0.25 + 0.54 * burst), (32 + rise * (90 + i * 8)) * (1 - 0.4 * p))
+        .setAlpha(Math.max(0, 1 - p ** 2 * 1.95));
+    });
+    debris.clear();
+    for (let i = 0; i < 34; i++) {
+      const dir = i % 2 ? 1 : -1;
+      const dx = dir * (34 + 90 * Math.abs(Math.sin(i * 7.24)));
+      const speed = 165 + 273 * Math.abs(Math.cos(i * 5.01));
+      const px = dx * (1.65 * p - 0.65 * p * p);
+      const py = -10 - speed * p + 344 * p * p;
+      if (py > 10) continue;
+      const w = i % 4 ? 1.2 : 3.5;
+      debris.fillStyle(i % 4 ? 0xff8218 : 0x521f19, 1 - p ** 3)
+        .fillTriangle(px - w, py, px + w, py, px - dx * 0.085, py + (speed - 688 * p) * 0.045);
+      debris.fillStyle(i % 4 ? inner : 0xff952b, 1 - p ** 2).fillCircle(px, py, w * 0.79);
+    }
+  });
+}
+
 export function pillar(
   scene: Phaser.Scene,
   x: number,
@@ -175,17 +225,23 @@ export function pillar(
   vent?: number
 ) {
   if (outer === 0x38d4fa || outer === 0x47cafa) return astralPillar(scene, x, y, width, outer, ms);
+  if (style === 'falling_rock') return showRockfallImpact(scene, x, y, width, Math.max(480, ms));
+  if (style === 'fire_blast') return chestBlast(scene, x, y, ms);
   const cleric = outer === 0xd89eff;
   const art = style ? strikes[style].art : outer === 0xe63529 ? 'magma' : 'judgement';
+  if (art === 'meteor') return showMeteorImpact(scene, x, y, width, inner, outer, ms);
+  if (art === 'thunder') {
+    const strike = createSkyStrike(scene, x, y, width, inner, outer);
+    return animateSpell(scene, ms, strike.layers, strike.render);
+  }
   const rising = art === 'blood' || art === 'magma';
   const tier = Math.abs(vent ?? 0);
   // The scroll erupts from its centre. Leave an opening above the caster.
   const h = vent === undefined ? Math.min(y + 12, width * (ms >= 500 ? 5.6 : 4.65)) : [108, 238, 326][tier];
-  const w = vent === undefined ? width * (rising || art === 'meteor' ? 2.05 : 1.65) : [138, 101, 121][tier];
+  const w = vent === undefined ? width * (rising ? 2.05 : 1.65) : [138, 101, 121][tier];
   const ray = spellImage(scene, art, x, y + 9, w, h)
     .setOrigin(0.5, 1)
     .setDepth(y + 22);
-  if (style === 'crimson_lightning') ray.setTint(0xff5464);
   if (cleric) ray.setTint(0xf2afff);
   const shaft = spellImage(scene, 'light', x, y - h * 0.39, w * 1.8, h * 1.3)
     .setTint(outer)
@@ -200,6 +256,7 @@ export function pillar(
     .setBlendMode(add)
     .setTint(outer)
     .setDepth(y + 3);
+  const ribbons = scene.add.graphics().setPosition(x, y).setDepth(y + 24).setBlendMode(add);
   if (vent !== undefined) {
     for (const layer of [ray, hot]) {
       layer
@@ -208,7 +265,7 @@ export function pillar(
         .setRotation(vent * 0.058);
     }
   }
-  animateSpell(scene, ms, [ray, hot, ground, shaft], (progress) => {
+  animateSpell(scene, ms, [ray, hot, ground, shaft, ribbons], (progress) => {
     const delay = tier * 0.123;
     const p = Math.max(0, (progress - delay) / (1 - delay));
     const k = 1 - p;
@@ -216,13 +273,36 @@ export function pillar(
     const reveal = out(Math.min(1, (vent === undefined ? 0.18 : 0) + p * (vent === undefined ? 4.5 : 2.85)));
     const cropH = Math.max(1, Math.round(ray.frame.height * reveal));
     const top = rising ? ray.frame.height - cropH : 0;
-    ray.setCrop(0, top, ray.frame.width, cropH).setAlpha(brightness);
-    hot.setCrop(0, top, ray.frame.width, cropH).setAlpha((0.22 + 0.14 * Math.sin(25 * p)) * k);
+    const widthPunch = 1 + 0.18 * Math.exp(-p * 9) - 0.24 * p;
+    ray.setCrop(0, top, ray.frame.width, cropH).setDisplaySize(w * widthPunch, h).setAlpha(brightness);
+    hot.setCrop(0, top, ray.frame.width, cropH).setDisplaySize(w * widthPunch, h).setAlpha((0.28 + 0.16 * Math.sin(26 * p)) * k);
     shaft.setDisplaySize(w * (0.75 + k), h * 1.25).setAlpha(k * 0.67 * reveal);
     ground.setAlpha(brightness * 0.96);
+
+    // Living spiral energy ribbons climbing or plunging along the pillar column.
+    ribbons.clear();
+    if (p > 0.01 && k > 0.02) {
+      const colH = h * reveal * 0.9;
+      for (const side of [-1, 1]) {
+        const pts: Array<[number, number]> = [];
+        for (let i = 0; i <= 14; i++) {
+          const u = i / 14;
+          const phase = (rising ? u * 7 - p * 12 : u * 7 + p * 12) + (side > 0 ? 0 : Math.PI);
+          const rad = w * 0.36 * (1 - u * 0.45) * widthPunch;
+          pts.push([Math.sin(phase) * rad, -u * colH]);
+        }
+        ribbons.lineStyle(3.2, outer, 0.55 * brightness).beginPath().moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ribbons.lineTo(pts[i][0], pts[i][1]);
+        ribbons.strokePath();
+        ribbons.lineStyle(1.3, inner, 0.9 * brightness).beginPath().moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) ribbons.lineTo(pts[i][0], pts[i][1]);
+        ribbons.strokePath();
+      }
+    }
   });
+  shockwave(scene, x, y, w * 0.72, w * 0.28, outer, ms * 0.78);
   flare(scene, x, y - 5, inner, w, ms * 0.68, y + 25);
-  scatter(scene, x, y, w * 0.55, h * 0.68, outer, ms, 10, y + 24);
+  scatter(scene, x, y, w * 0.55, h * 0.68, outer, ms, 12, y + 24);
 }
 
 export function showCast(scene: Phaser.Scene, event: Cast) {
@@ -297,14 +377,51 @@ export function showCast(scene: Phaser.Scene, event: Cast) {
   }
 }
 
-export function electricBurst(scene: Phaser.Scene, x: number, y: number, size: number) {
-  const spark = spellImage(scene, 'bolt', x, y, 1, 1).setDepth(5092).setBlendMode(add);
-  animateSpell(scene, 260, [spark], (p) => {
-    const r = size * (0.35 + 0.65 * out(p));
-    spark
-      .setDisplaySize(r, r)
-      .setFlipX(Math.floor(p * 5) % 2 === 0)
-      .setAlpha(1 - p);
+export function electricBurst(scene: Phaser.Scene, x: number, y: number, size: number, color = 0x38d4ff) {
+  const radius = size * 0.52;
+  const seedBase = Math.round(x * 7 + y * 13);
+  const bloom = spellImage(scene, 'light', x, y, size * 0.95, size * 0.95)
+    .setDepth(5091)
+    .setTint(color)
+    .setBlendMode(add);
+  const core = spellImage(scene, 'star', x, y, size * 0.65, size * 0.65)
+    .setDepth(5093)
+    .setTint(0xf0ffff)
+    .setBlendMode(add);
+  const arcs = scene.add.graphics().setPosition(x, y).setDepth(5092).setBlendMode(add);
+  const branches = size > 120 ? 7 : 5;
+
+  animateSpell(scene, 280, [bloom, core, arcs], (p) => {
+    const fade = (1 - p) ** 1.25;
+    const expand = 0.42 + 0.68 * out(p);
+    bloom.setAlpha(0.75 * fade).setDisplaySize(size * expand, size * expand);
+    core.setAlpha((1 - p) ** 2.1).setDisplaySize(size * 0.72 * (1 - p * 0.4), size * 0.72 * (1 - p * 0.4)).setRotation(p * 1.4);
+
+    arcs.clear();
+    // Re-seed forked channels twice during the burst so the electricity feels alive.
+    const step = Math.floor(p * 3);
+    for (let i = 0; i < branches; i++) {
+      const angle = (i / branches) * Math.PI * 2 + step * 0.45 + Math.sin(seedBase + i * 19) * 0.25;
+      const reach = radius * expand * (0.76 + 0.32 * Math.sin(seedBase + i * 7 + step * 3) ** 2);
+      const pts = boltPath([0, 0], [Math.cos(angle) * reach, Math.sin(angle) * reach], seedBase + i * 97 + step * 313);
+      const trace = (list: Array<[number, number]>) => {
+        arcs.beginPath().moveTo(list[0][0], list[0][1]);
+        for (let k = 1; k < list.length; k++) arcs.lineTo(list[k][0], list[k][1]);
+        arcs.strokePath();
+      };
+      arcs.lineStyle(size > 120 ? 5.2 : 3.6, color, 0.48 * fade);
+      trace(pts);
+      arcs.lineStyle(1.4, 0xf2ffff, 0.96 * fade);
+      trace(pts);
+      // Secondary fork off the midpoint on larger discharges
+      if (pts.length >= 4 && i % 2 === 0) {
+        const mid = pts[Math.floor(pts.length * 0.5)];
+        const forkAngle = angle + (i % 4 === 0 ? 0.58 : -0.58);
+        const fork = boltPath(mid, [mid[0] + Math.cos(forkAngle) * reach * 0.45, mid[1] + Math.sin(forkAngle) * reach * 0.45], seedBase + i * 53 + step * 19);
+        arcs.lineStyle(1, 0xd8fbff, 0.78 * fade);
+        trace(fork);
+      }
+    }
   });
 }
 

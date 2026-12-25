@@ -4,6 +4,7 @@ import { SUN_BELL_ECLIPSE_BUFF_ATK_MULT } from '../systems/SunBellRitual';
 import { charmBonuses, type CharmId } from '../data/charms';
 import { MAGE_SPELLS, spellCooldown, type MageSpell } from '../data/mageSpells';
 import { FinishWindow } from '../systems/ArcadeCombat';
+import { CARMILLA_SNARE } from '../systems/BossTactics';
 import Phaser from 'phaser';
 import { ClassDefinition, SkillId, WeaponId } from '../types/game';
 import { getWeapon, WEAPON_MAP, type WeaponDefinition } from '../data/weapons';
@@ -13,6 +14,7 @@ import { InputSnapshot } from '../systems/InputManager';
 import { drawKnockdownStars, Fighter } from './Fighter';
 import { soundEngine } from '../audio/SoundEngine';
 import { drawRestraint, type CaptureKind } from '../graphics/Restraint';
+import { drawWardDome } from '../graphics/WardAura';
 
 type StatusDamage = 'burn' | 'poison' | 'petrify' | CaptureKind | 'shared';
 
@@ -67,7 +69,7 @@ export interface PlayerCallbacks {
   onClericJumpLand?: (player: Player) => void;
   onUkemi?: (player: Player) => void;
   onStatusDamage?: (player: Player, damage: number, status: StatusDamage) => void;
-  onStatusChanged?: (player: Player, status: 'sleep' | 'wake_timeout' | 'wake_hit' | 'wake_ally' | 'poison') => void;
+  onStatusChanged?: (player: Player, status: 'sleep' | 'wake_timeout' | 'wake_hit' | 'wake_ally' | 'poison' | 'carmilla_venom') => void;
   onSlideDust: (x: number, groundY: number, dir: 1 | -1) => void;
   onBackhopBurst: (x: number, groundY: number, z: number, facing: 1 | -1) => void;
   onBackhopAfterimage: (x: number, y: number, flipX: boolean, textureKey: string, frameIndex: number, tint: number) => void;
@@ -111,6 +113,7 @@ export class Player extends Fighter {
   public heroXp = 0;
   public cursedSwings = 0;
   public sunBuffTimerMs = 0;
+  public wardTimerMs = 0;
   public dragonSlain = false;
   public readonly spellCooldownsMs: number[];
   public charms: CharmId[] = [];
@@ -176,6 +179,9 @@ export class Player extends Fighter {
   public sleepTimerMs = 0;
   public poisonTimerMs = 0;
   public webTimerMs = 0;
+  // Ordinary webs also slow attacks. Carmilla's venom only impairs movement.
+  public webAttackTimerMs = 0;
+  private biteVenomPending = false;
   private capture?: {
     source: Fighter;
     kind: CaptureKind;
@@ -315,6 +321,7 @@ export class Player extends Fighter {
     if (!this.alive || this.captureKind) return;
     this.takeStatusDamage(damage, 'petrify');
     if (!this.alive || this.awakened) return;
+    this.biteVenomPending = false;
     this.stunTimer = 1800;
     this.interruptActions();
     this.vz = 0;
@@ -350,14 +357,36 @@ export class Player extends Fighter {
     this.callbacks.onStatusChanged?.(this, key);
   }
 
-  public applyPoison(durationMs = 5000): void {
+  public applyPoison(durationMs = 5000, status: 'poison' | 'carmilla_venom' = 'poison'): void {
     if (!this.alive) return;
     const wasPoisoned = this.poisonTimerMs > 0;
     this.poisonTimerMs = Math.max(this.poisonTimerMs, durationMs);
-    if (!wasPoisoned) {
-      this.poisonTickTimerMs = 800;
-      this.callbacks.onStatusChanged?.(this, 'poison');
+    if (!wasPoisoned) this.poisonTickTimerMs = 800;
+    if (!wasPoisoned || status === 'carmilla_venom') this.callbacks.onStatusChanged?.(this, status);
+  }
+
+  public applyCarmillaVenom(durationMs: number): void {
+    if (!this.alive || durationMs <= 0) return;
+    this.webTimerMs = Math.max(this.webTimerMs, durationMs);
+    this.applyPoison(durationMs, 'carmilla_venom');
+  }
+
+  public get carmillaStunned(): boolean {
+    return this.biteVenomPending && this.stunTimer > 0;
+  }
+
+  private advanceWebAndPoison(dtMs: number): void {
+    if (dtMs <= 1e-6) return;
+    this.webTimerMs = this.webTimerMs > dtMs + 1e-6 ? this.webTimerMs - dtMs : 0;
+    if (!this.alive || !this.isPoisoned()) return;
+    // A long frame can span several ticks, but never deal damage past expiry.
+    this.poisonTickTimerMs -= Math.min(this.poisonTimerMs, dtMs);
+    while (this.poisonTickTimerMs <= 1e-6 && this.isPoisoned()) {
+      this.poisonTickTimerMs += 800;
+      this.takeStatusDamage(6, 'poison');
     }
+    this.poisonTimerMs = this.poisonTimerMs > dtMs + 1e-6 ? this.poisonTimerMs - dtMs : 0;
+    if (!this.isPoisoned() && !this.isSleeping() && this.hitFlashTimer <= 0) this.sprite.clearTint();
   }
 
   public isLowProfile(): boolean {
@@ -394,7 +423,9 @@ export class Player extends Fighter {
         this.invulnTimer > 0 || this.isEvadeInvuln() || this.z > 40 ||
         (kind === 'mimic' && this.canGuard(source.x))) return false;
     this.capture = {
-      source, kind, remainingMs: kind === 'mimic' ? 3000 : 1000, untilBiteMs: kind === 'mimic' ? 500 : 250,
+      source, kind,
+      remainingMs: kind === 'carmilla' ? CARMILLA_SNARE.pullMs + CARMILLA_SNARE.biteMs : kind === 'mimic' ? 3000 : 1000,
+      untilBiteMs: kind === 'mimic' ? 500 : 250,
     };
     this.wakeFromSleep('hit');
     this.interruptActions();
@@ -429,6 +460,25 @@ export class Player extends Fighter {
     }
   }
 
+  public takeCarmillaBite(source: Fighter, amount: number): number {
+    if (!this.alive || !source.alive || this.captureKind !== 'carmilla' || !this.isCapturedBy(source) || amount <= 0) return 0;
+    // A lethal tick can awaken the hero at one HP. Count only HP drained before that revival.
+    const drained = Math.min(this.hp, amount);
+    this.triggerHitFlash(90);
+    this.takeStatusDamage(amount, 'carmilla');
+    return drained;
+  }
+
+  public finishCarmillaBite(source: Fighter): void {
+    if (this.captureKind !== 'carmilla' || !this.isCapturedBy(source)) return;
+    this.releaseCapture(source);
+    if (!this.alive || !source.alive) return;
+    this.interruptActions();
+    this.stunTimer = CARMILLA_SNARE.stunMs;
+    this.biteVenomPending = true;
+    this.playAnim('hurt', false);
+  }
+
   private updateCapture(dtMs: number): void {
     const capture = this.capture;
     if (!capture) return;
@@ -439,6 +489,8 @@ export class Player extends Fighter {
     this.vx = this.vy = this.vz = 0;
     const elapsed = Math.min(dtMs, capture.remainingMs);
     capture.remainingMs -= elapsed;
+    // Carmilla owns the pull, bite ticks and release. Here the clock only draws the meter.
+    if (capture.kind === 'carmilla') return;
     capture.untilBiteMs -= elapsed;
     // A lethal tick may release the victim via awakening or defeat.
     while (this.capture === capture && capture.untilBiteMs <= 1e-6) {
@@ -450,13 +502,17 @@ export class Player extends Fighter {
   }
 
   public applyWeb(): void {
-    if (this.alive) this.webTimerMs = 3000;
+    if (!this.alive) return;
+    this.webAttackTimerMs = 3000;
+    this.webTimerMs = Math.max(this.webTimerMs, this.webAttackTimerMs);
   }
 
   public cleanseStatus(): boolean {
-    if (!this.isBurning() && !this.isPoisoned() && !this.isSleeping() && this.stunTimer <= 0 && this.webTimerMs <= 0) return false;
+    if (this.captureKind === 'carmilla') this.releaseCapture();
+    else if (!this.isBurning() && !this.isPoisoned() && !this.isSleeping() && this.stunTimer <= 0 && this.webTimerMs <= 0) return false;
     this.clearBurn();
-    this.webTimerMs = 0;
+    this.webTimerMs = this.webAttackTimerMs = 0;
+    this.biteVenomPending = false;
     this.poisonTimerMs = 0;
     this.poisonTickTimerMs = 0;
     this.stunTimer = 0;
@@ -472,7 +528,6 @@ export class Player extends Fighter {
     this.recordDamageTrailHit(prev);
     if (this.hp <= 0) this.releaseCapture();
     if (this.hp <= 0 && !this.tryAwakening()) {
-      this.cleanseStatus();
       this.alive = false;
       this.playAnim('down', false);
     }
@@ -635,6 +690,8 @@ export class Player extends Fighter {
   }
 
   private tryAwakening(): boolean {
+    // No delayed venom or other ailments survive a lethal hit, with or without awakening.
+    this.cleanseStatus();
     if (this.lastStand !== 'ready') {
       this.lastStand = 'spent';
       return false;
@@ -647,7 +704,6 @@ export class Player extends Fighter {
 
     this.lastStand = 'active';
     this.hp = 1;
-    this.cleanseStatus();
     this.clearKnockdownState();
     this.interruptActions();
     this.specialCooldownTimer = 0;
@@ -814,7 +870,8 @@ export class Player extends Fighter {
     sourceX: number,
     knockbackX = 140,
     launchZ = 0,
-    magic = false
+    magic = false,
+    unblockable = false
   ): 'hit' | 'guarded' | 'parried' | 'evaded' | 'armor' | 'ignored' {
     if (!this.alive || this.capture || this.invulnTimer > 0 || this.knockdownPhase !== 'none') return 'ignored';
     if (this.evadeInvulnTimer > 0) return 'evaded';
@@ -822,7 +879,7 @@ export class Player extends Fighter {
     const now = this.scene.time.now;
     const dir: 1 | -1 = sourceX > this.x ? -1 : 1;
 
-    if (this.canGuard(sourceX, magic)) {
+    if (!unblockable && this.canGuard(sourceX, magic)) {
       const guardElapsed = now - this.guardStartTime;
       // Just Guard / Parry window (260ms for Paladin, 175ms for others)
       const parryWindow = this.parryWindowMs;
@@ -937,14 +994,15 @@ export class Player extends Fighter {
   ): void {
     const dtMs = dtSec * 1000;
     const wasAirborne = this.z > 0;
-    const webbedMs = Math.min(dtMs, this.webTimerMs);
-    this.webTimerMs -= webbedMs;
+    const webbedMs = Math.min(dtMs, this.webAttackTimerMs);
+    this.webAttackTimerMs -= webbedMs;
     const attackDeltaMs = dtMs - webbedMs * 0.3;
     this.passiveAuraTime += dtSec;
     this.eclipse.tick(dtMs);
     this.daggerCooldownMs = Math.max(0, this.daggerCooldownMs - dtMs);
     this.hammerCooldownMs = Math.max(0, this.hammerCooldownMs - dtMs);
     if (this.sunBuffTimerMs > 0) this.sunBuffTimerMs = Math.max(0, this.sunBuffTimerMs - dtMs);
+    if (this.wardTimerMs > 0) this.wardTimerMs = Math.max(0, this.wardTimerMs - dtMs);
     this.rechargeSpells(dtMs);
     this.finishWindow.tick(dtMs);
 
@@ -993,7 +1051,7 @@ export class Player extends Fighter {
 
     const finalizePhysics = () => {
       const attacking = this.attackTimer > 0 || this.whirlwindTimer > 0 || this.magicCastTimer > 0;
-      if (this.sprite.anims) this.sprite.anims.timeScale = attacking && this.webTimerMs > 0 ? 0.7 : 1;
+      if (this.sprite.anims) this.sprite.anims.timeScale = attacking && this.webAttackTimerMs > 0 ? 0.7 : 1;
       if (attacking && this.motionActionTimer > 0) this.motionActionTimer += dtMs - attackDeltaMs;
       this.updateBasePhysics(dtSec, minX, maxX);
       // Keep the caster readable against the luminous invocation.
@@ -1022,18 +1080,18 @@ export class Player extends Fighter {
     const fireDamage = this.advanceBurn(dtMs);
     if (fireDamage > 0) this.takeStatusDamage(fireDamage, 'burn');
 
-    // Update Poison DoT status (5s toxic green tint + periodic damage ticks)
-    if (this.poisonTimerMs > 0 && this.alive) {
-      this.poisonTimerMs = Math.max(0, this.poisonTimerMs - dtMs);
-      this.poisonTickTimerMs -= dtMs;
-      if (this.poisonTickTimerMs <= 0) {
-        this.poisonTickTimerMs = 800;
-        this.takeStatusDamage(6, 'poison');
+    // Only the part of the frame after the bite stun expires counts toward its venom.
+    const stunEnds = this.carmillaStunned && this.stunTimer <= dtMs + 1e-6;
+    if (stunEnds) {
+      const before = Math.min(this.stunTimer, dtMs);
+      this.advanceWebAndPoison(before);
+      if (this.carmillaStunned) {
+        this.biteVenomPending = false;
+        this.stunTimer = 0;
+        this.applyCarmillaVenom(CARMILLA_SNARE.venomMs);
       }
-      if (this.poisonTimerMs <= 0 && this.sleepTimerMs <= 0 && this.hitFlashTimer <= 0) {
-        this.sprite.clearTint();
-      }
-    }
+      this.advanceWebAndPoison(dtMs - before);
+    } else this.advanceWebAndPoison(dtMs);
 
     if (this.capture) {
       this.updateCapture(dtMs);
@@ -1041,12 +1099,11 @@ export class Player extends Fighter {
       return;
     }
 
-    // Facing the gaze locks actions even while guarding or casting.
-    if (this.stunTimer > 0 && this.alive) {
+    if ((this.stunTimer > 0 || stunEnds) && this.alive) {
       this.vx = this.vy = 0;
       finalizePhysics();
-      if (this.stunTimer > 0) this.sprite.setTint(0x998eae);
-      else this.sprite.clearTint();
+      if (this.stunTimer > 0) this.sprite.setTint(this.carmillaStunned ? 0xff95a3 : 0x998eae);
+      else if (!this.isPoisoned()) this.sprite.clearTint();
       return;
     }
 
@@ -1636,22 +1693,34 @@ export class Player extends Fighter {
       const cy = this.groundY - this.z - 40;
       this.passiveAuraGfx.setDepth(this.groundY + 16);
 
-      // Soft translucent energy barrier disc
-      this.passiveAuraGfx.fillStyle(shieldColor, isParryHot ? 0.3 : 0.16 * pulse);
-      this.passiveAuraGfx.fillEllipse(cx, cy, 24, 62);
+      // Soft translucent energy barrier disc + faceted shield ripples
+      this.passiveAuraGfx.fillStyle(shieldColor, isParryHot ? 0.32 : 0.18 * pulse);
+      this.passiveAuraGfx.fillEllipse(cx, cy, 26, 64);
 
-      // Curved front shield arc (outer glow + crisp white core)
+      // Curved front shield arc (outer glow + crisp white core + guard crest)
       const startA = this.facing > 0 ? -Math.PI * 0.44 : Math.PI * 0.56;
       const endA = this.facing > 0 ? Math.PI * 0.44 : Math.PI * 1.44;
-      this.passiveAuraGfx.lineStyle(isParryHot ? 6 : 4, shieldColor, isParryHot ? 0.95 : 0.78);
+      this.passiveAuraGfx.lineStyle(isParryHot ? 9 : 6, shieldColor, isParryHot ? 0.4 : 0.28);
+      this.passiveAuraGfx.beginPath();
+      this.passiveAuraGfx.arc(this.x + this.facing * 4, cy, 36, startA, endA, false);
+      this.passiveAuraGfx.strokePath();
+
+      this.passiveAuraGfx.lineStyle(isParryHot ? 5.5 : 3.8, shieldColor, isParryHot ? 0.96 : 0.82);
       this.passiveAuraGfx.beginPath();
       this.passiveAuraGfx.arc(this.x + this.facing * 4, cy, 34, startA, endA, false);
       this.passiveAuraGfx.strokePath();
 
-      this.passiveAuraGfx.lineStyle(2, 0xffffff, isParryHot ? 0.98 : 0.72);
+      this.passiveAuraGfx.lineStyle(2, 0xffffff, isParryHot ? 0.98 : 0.78);
       this.passiveAuraGfx.beginPath();
       this.passiveAuraGfx.arc(this.x + this.facing * 5, cy, 31, startA + 0.08, endA - 0.08, false);
       this.passiveAuraGfx.strokePath();
+
+      // Guard crest diamond gleam on front center
+      const crestX = this.x + this.facing * 35;
+      const crestS = isParryHot ? 8 : 5.5;
+      this.passiveAuraGfx.fillStyle(0xffffff, isParryHot ? 0.96 : 0.72 * pulse);
+      this.passiveAuraGfx.fillTriangle(crestX, cy - crestS, crestX + crestS * 0.55, cy, crestX, cy + crestS);
+      this.passiveAuraGfx.fillTriangle(crestX, cy - crestS, crestX - crestS * 0.55, cy, crestX, cy + crestS);
 
       // Ground brace ring
       this.passiveAuraGfx.lineStyle(1.8, shieldColor, 0.55);
@@ -1665,13 +1734,14 @@ export class Player extends Fighter {
       this.passiveAuraGfx.fillEllipse(this.x, this.groundY, 82, 30);
       this.passiveAuraGfx.lineStyle(2.5, 0xfff2a6, 0.9 * fade);
       this.passiveAuraGfx.strokeEllipse(this.x, this.groundY, 76 + pulse * 8, 28);
-      // Rising golden holy sparks
-      for (let i = 0; i < 4; i++) {
-        const a = this.passiveAuraTime * 4.5 + (i * Math.PI) / 2;
-        const sx = this.x + Math.cos(a) * 28;
-        const sy = this.groundY - this.z - 12 - ((this.passiveAuraTime * 55 + i * 16) % 44);
-        this.passiveAuraGfx.fillStyle(0xffe875, 0.85 * fade);
-        this.passiveAuraGfx.fillCircle(sx, sy, 2.5);
+      // Rising golden holy cross-sparkles
+      for (let i = 0; i < 5; i++) {
+        const a = this.passiveAuraTime * 4.5 + (i * Math.PI * 2) / 5;
+        const sx = this.x + Math.cos(a) * 30;
+        const sy = this.groundY - this.z - 10 - ((this.passiveAuraTime * 58 + i * 14) % 48);
+        this.passiveAuraGfx.lineStyle(1.6, 0xfff4b0, 0.88 * fade);
+        this.passiveAuraGfx.lineBetween(sx - 3.5, sy, sx + 3.5, sy);
+        this.passiveAuraGfx.lineBetween(sx, sy - 4.5, sx, sy + 4.5);
       }
     }
 
@@ -1685,7 +1755,31 @@ export class Player extends Fighter {
         this.passiveAuraGfx.fillEllipse(this.x, this.groundY, superArmor ? 96 : 74 + rage * 18, superArmor ? 36 : 26);
         this.passiveAuraGfx.lineStyle(superArmor ? 3 : 2, superArmor ? 0xffae42 : 0xff3b30, (superArmor ? 0.95 : 0.65) * pulse);
         this.passiveAuraGfx.strokeEllipse(this.x, this.groundY, superArmor ? 94 : 72 + rage * 18, superArmor ? 34 : 24);
+        // Rising blood-flame wisps
+        const wisps = superArmor ? 6 : 4;
+        for (let i = 0; i < wisps; i++) {
+          const u = ((this.passiveAuraTime * 1.8 + i * 0.27) % 1);
+          const a = this.passiveAuraTime * 3.4 + (i * Math.PI * 2) / wisps;
+          const fx = this.x + Math.cos(a) * (24 + rage * 10);
+          const fy = this.groundY - this.z - 8 - u * 46;
+          const wf = (1 - u) * (superArmor ? 0.95 : 0.45 + rage * 0.45);
+          this.passiveAuraGfx.fillStyle(superArmor ? 0xffa838 : 0xff2e3b, wf);
+          this.passiveAuraGfx.fillTriangle(fx - 3.5 * (1 - u), fy + 6, fx + 3.5 * (1 - u), fy + 6, fx, fy - 7);
+        }
       }
+    }
+
+    // Mage Arcane Ward Barrier Dome (persists cleanly for full 1.5s duration!)
+    if (this.wardTimerMs > 0) {
+      this.passiveAuraGfx.setDepth(this.groundY + 17);
+      drawWardDome(
+        this.passiveAuraGfx,
+        this.x,
+        this.groundY,
+        this.z,
+        this.passiveAuraTime,
+        Math.min(1, this.wardTimerMs / 320)
+      );
     }
   }
 
@@ -2255,9 +2349,10 @@ export class Player extends Fighter {
     if (!this.statusFxGfx.active) return;
     this.statusFxGfx.clear();
 
-    if (this.alive && (this.capture || this.webTimerMs > 0)) {
+    if (this.alive && (this.capture || this.webTimerMs > 0 || this.carmillaStunned)) {
       this.statusFxGfx.setDepth(this.groundY + 26);
-      drawRestraint(this.statusFxGfx, this.x, this.groundY, this.captureKind, this.captureMs, this.webTimerMs);
+      drawRestraint(this.statusFxGfx, this.x, this.groundY, this.captureKind, this.captureMs,
+        this.webTimerMs, this.carmillaStunned, this.webAttackTimerMs > 0);
     }
     if (!this.alive || !this.sprite.visible) {
       this.sleepZzzTexts.forEach((t) => t.setVisible(false));

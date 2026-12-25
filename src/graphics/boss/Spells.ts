@@ -1,7 +1,7 @@
 import { Ink } from './Ink';
 import { STAGE1_CONFIG } from '../../data/stage1';
 import { VESPER_BREATH, VESPER_GALE } from '../../data/vesper';
-import type { BossPose, BossMark, BossRay } from './Pose';
+import type { BossPose, BossMark, BossRay, GalePose } from './Pose';
 
 const tau = Math.PI * 2;
 const silver = '#ffffed';
@@ -44,65 +44,15 @@ export function wheel(d: Ink, t: number, r: number, color: string, count = 6) {
   }
 }
 
-export function crackle(d: Ink, t: number, length: number, width: number, color: string, strength = 1) {
-  const c = d.c;
-  const n = Math.max(9, Math.ceil(length / 17));
-  // Repeatable integer noise avoids comb-like patterns when sampled at
-  // regularly spaced points. Keep each discharge stable for two frames.
-  const seed = Math.floor(t * 15) * 982451653;
-  function noise(i: number): number {
-    let x = Math.imul(i ^ seed, 0x45d9f3b);
-    x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
-    return (x ^ (x >>> 16)) / 0x80000000;
-  }
-  const path = new Path2D();
-  const forks = new Path2D();
-  path.moveTo(0, 0);
-  const k = length / n;
-  for (let i = 1; i < n; i++) {
-    const x = k * (i + noise(i + 85) * 0.86);
-    const y = width * (noise(i) * 0.69 + noise(i >> 2) * 0.32);
-    path.lineTo(x, y);
-    if (i < n - 3 && i > 1 && noise(i + 117) > 0.54) {
-      const dx = k * (1.37 + noise(i + 190) * 1.72);
-      const dy = width * Math.sign(y) * (1.32 + noise(i + 204) * 0.64);
-      const kink = k * (0.27 + noise(i + 11) * 0.51);
-      forks.moveTo(x, y);
-      forks.lineTo(x + dx * 0.46, y + dy * 0.58);
-      forks.lineTo(x + dx * 0.48 + kink, y + dy * 0.37);
-      forks.lineTo(x + dx, y + dy);
-    }
-  }
-  path.lineTo(length, 0);
-  c.save();
-  c.globalAlpha *= 0.35;
-  c.lineWidth = strength * 9;
-  c.strokeStyle = color;
-  c.stroke(path);
-  c.restore();
-  c.strokeStyle = color;
-  c.lineWidth = strength * 4.7;
-  c.stroke(path);
-  c.lineWidth = strength * 2.15;
-  c.stroke(forks);
-  c.strokeStyle = '#feffff';
-  c.lineWidth = strength * 2.5;
-  c.stroke(path);
-  c.lineWidth = strength;
-  c.stroke(forks);
-}
-
 export const rayLength = 700;
 
 export function beam(d: Ink, p: BossPose, ray: BossRay) {
   const { t, kind } = p;
   const c = d.c;
   const eye = kind === 'ossian';
-  const sky = kind === 'vesper';
-  const gale = sky && p.state === 'wing_flap';
-  const hot = eye ? '#66ffff' : sky ? '#66efff' : '#ffad4c';
-  const flame = eye ? (p.phase === 2 ? '#ab40ff' : '#0a92ff') : sky ? '#3657ff' : '#f10846';
-  const rim = eye || sky ? flame : '#990abd';
+  const hot = eye ? '#66ffff' : '#ffad4c';
+  const flame = eye ? (p.phase === 2 ? '#ab40ff' : '#0a92ff') : '#f10846';
+  const rim = eye ? flame : '#990abd';
   const w = rayLength;
   const charge = ray.charge;
   d.at(-w / 2, 0, 0, () => {
@@ -125,49 +75,40 @@ export function beam(d: Ink, p: BossPose, ray: BossRay) {
       flare(d, 0, 0, r * 0.92, hot, t * 1.3);
       return;
     }
-    const band = eye ? 11 : gale ? 17 : sky ? 23 : 30;
+    const band = eye ? 11 : 30;
     const r = band * 1.9;
-    c.fillStyle = d.grad(0, -r, 0, 2 * r, sky ? ['#184cff00', '#6aeaffcb', '#184cff00'] : [
+    c.fillStyle = d.grad(0, -r, 0, 2 * r, [
       rim + '00', rim + '56', flame + 'b8', hot, silver, hot, flame + 'b8', rim + '56', rim + '00',
     ]);
     c.fillRect(0, -r, w, 2 * r);
-    if (gale) {
-      // Leave the wind and the hero visible under the sustained breath.
-      crackle(d, t + 0.37, w, 21, '#81bcff', 0.66);
-      crackle(d, t, w, 11, hot, 1.35);
-    } else if (sky) {
-      crackle(d, t + 0.37, w, 27, '#81bcff', 0.8);
-      crackle(d, t, w, 16, hot, 1.75);
-    } else {
-      // Helical caustics for the eye. The emperor's ray tears the outer
-      // edges into burning crescents while keeping a bright, continuous core.
-      for (const side of [-1, 1]) {
-        const ribbon = new Path2D();
-        for (let x = 0; x <= w; x += 5) {
-          const a = x * 0.035 - t * 17;
-          const y = side * band * (eye ? Math.sin(a) * 1.35 : 0.86 + 0.26 * Math.sin(a) + 0.12 * Math.cos(a * 4));
-          ribbon.lineTo(x, y);
-        }
-        c.strokeStyle = eye ? hot : '#ff452c';
-        c.lineWidth = eye ? 3 : 5;
-        c.stroke(ribbon);
-        c.strokeStyle = eye ? '#cfffff' : '#ffdc62';
-        c.lineWidth = eye ? 1 : 1.8;
-        c.stroke(ribbon);
-        if (!eye) {
-          for (let i = 0; i < 7; i++) {
-            const k = (t * 1.23 + i * 0.41 + side * 0.12 + 1) % 1;
-            d.at(k * (w - 69), 16 * side, 0, () => {
-              c.globalAlpha *= Math.sin(Math.PI * k);
-              d.path('M0 0 Q32 22 79 25 L60 18 L100 13 Q45 16 0 0',
-                d.grad(0, 0, 90, 0, [hot, flame, rim + '00']), null);
-            }, 1, side);
-          }
+    // Helical caustics for the eye. The emperor's ray tears the outer
+    // edges into burning crescents while keeping a bright, continuous core.
+    for (const side of [-1, 1]) {
+      const ribbon = new Path2D();
+      for (let x = 0; x <= w; x += 5) {
+        const a = x * 0.035 - t * 17;
+        const y = side * band * (eye ? Math.sin(a) * 1.35 : 0.86 + 0.26 * Math.sin(a) + 0.12 * Math.cos(a * 4));
+        ribbon.lineTo(x, y);
+      }
+      c.strokeStyle = eye ? hot : '#ff452c';
+      c.lineWidth = eye ? 3 : 5;
+      c.stroke(ribbon);
+      c.strokeStyle = eye ? '#cfffff' : '#ffdc62';
+      c.lineWidth = eye ? 1 : 1.8;
+      c.stroke(ribbon);
+      if (!eye) {
+        for (let i = 0; i < 7; i++) {
+          const k = (t * 1.23 + i * 0.41 + side * 0.12 + 1) % 1;
+          d.at(k * (w - 69), 16 * side, 0, () => {
+            c.globalAlpha *= Math.sin(Math.PI * k);
+            d.path('M0 0 Q32 22 79 25 L60 18 L100 13 Q45 16 0 0',
+              d.grad(0, 0, 90, 0, [hot, flame, rim + '00']), null);
+          }, 1, side);
         }
       }
-      c.fillStyle = '#fffbea';
-      c.fillRect(0, eye ? -2 : -7, w, eye ? 4 : 14);
     }
+    c.fillStyle = '#fffbea';
+    c.fillRect(0, eye ? -2 : -7, w, eye ? 4 : 14);
     for (let i = 0; i < 25; i++) {
       const u = (i * 0.619 + t * (1 + i % 3 * 0.25)) % 1;
       const y = (i % 2 ? -1 : 1) * (0.6 * band + (i % 7) * 3 + 13 * Math.sin(u * Math.PI));
@@ -177,10 +118,10 @@ export function beam(d: Ink, p: BossPose, ray: BossRay) {
       });
     }
     d.at(0, 0, 0, () => {
-      d.glow(0, 0, sky ? 36 : 58, flame, sky ? 0.5 : 0.9);
-      if (!sky) wheel(d, -t * 4, eye ? 25 : 41, hot, 8);
-      flare(d, 0, 0, (sky ? 16 : 39) + Math.sin(t * 29) * 5, hot, 1.5);
-    }, eye || sky ? 1 : 0.58, 1);
+      d.glow(0, 0, 58, flame, 0.9);
+      wheel(d, -t * 4, eye ? 25 : 41, hot, 8);
+      flare(d, 0, 0, 39 + Math.sin(t * 29) * 5, hot, 1.5);
+    }, eye ? 1 : 0.58, 1);
     d.glow(w, 0, 41, hot, 0.9);
     d.oval(w, 0, 22, 9, hot + 'b8', null);
     flare(d, w, 0, 22, hot, -t * 6);
@@ -191,46 +132,53 @@ export const laneWidth = 420;
 
 // The incoming sheet is drawn left to right and mirrored once at the arena
 // centre. All layers follow the same simulation clock, including on guests.
-export function wingGale(d: Ink, gust: NonNullable<Extract<BossPose, { kind: 'vesper' }>['gale']>) {
-  const { elapsedMs: ms, durationMs } = gust;
+export function wingGale(d: Ink, gust: GalePose) {
+  const { elapsedMs: ms, durationMs, fire } = gust;
   const w = STAGE1_CONFIG.screenWidth;
   const c = d.c;
-  const beat = ms / VESPER_GALE.beatMs;
+  const beat = ms / (fire ? 180 : VESPER_GALE.beatMs);
+  const spray = fire ? '#ff621c' : '#75c7ff';
+  const plumeStops = fire
+    ? ['#ff3c0800', '#ff521032', '#ff8b227a', '#ffe385c4', '#fff5b000']
+    : ['#70a5ff00', '#7ecbff26', '#93e4ff69', '#d8fdffb9', '#ccfaff00'];
+  const streakStops = fire
+    ? ['#ff5c1800', '#ffa7389c', '#fff7cc']
+    : ['#8fd8ff00', '#a2ecff91', '#f1ffff'];
   d.at(-w / 2, 0, 0, () => {
-    c.globalAlpha *= Math.min(1, ms / 100, (durationMs - ms) / 220);
+    c.globalAlpha *= Math.min(1, ms / (fire ? 70 : 100), (durationMs - ms) / (fire ? 130 : 220));
     // Long, tapered crests peel off the wings in staggered groups. The upper
     // and lower currents spread apart as they move down the bridge.
     for (let i = 0; i < 12; i++) {
-      const age = beat - (i % 3) - (i % 4) * 0.11;
+      const age = beat - (i % 3) * (fire ? 0.45 : 1) - (i % 4) * 0.11;
       if (age < 0) continue;
-      const u = (age % 3) / 3;
+      const cycle = fire ? 1.55 : 3;
+      const u = (age % cycle) / cycle;
       const x = 110 + u * (w + 228);
       const y = 298 + ((i % 4) - 1.5) * (60 + 52 * u) + 22 * Math.sin(beat * 2.5 + i * 5);
       const side = i % 2 ? 1 : -1;
       d.at(x, y, side * (0.04 + 0.05 * Math.sin(i + beat)), () => {
         c.globalAlpha *= Math.min(1, u * 6, (1 - u) * 6);
-        const plume = d.grad(-300, 0, 314, 0, ['#75daff00', '#7be9ff29', '#b6faff95', '#e6ffffed']);
-        d.path('M-300 5 C-183 41 -94 -48 0 0 C-88 -34 -162 53 -300 5', plume, null);
-        d.stroke('M-245 16 C-156 27 -75 -34 0 0', plume, 1.8);
-        d.stroke('M-212 27 Q-149 24 -98 4', '#a3f1ff69', 1.1);
-        if (i % 5 === 1) {
-          d.stroke('M-158 7 C-61 -6 -43 -61 -10 -39 C16 -17 -25 3 -27 -20 Q-26 -30 -18 -26',
-            plume, 2.1);
-        }
-      }, 0.78 + (i % 3) * 0.17, side * (0.75 + u * 0.5));
+        // A moving bank of spray behind each leading filament.
+        d.at(-112, -6, -0.02, () => d.glow(0, 0, 1, spray, fire ? 0.22 : 0.15), 169, 27);
+        const plume = d.grad(-312, 0, 340, 0, plumeStops);
+        d.path('M-312 5 C-183 39 -94 -44 12 0 C-94 -38 -167 46 -312 5', plume, null);
+        d.stroke('M-270 17 C-156 27 -75 -34 24 5', plume, 1.25);
+        d.stroke('M-252 29 Q-109 20 -45 -29', plume, 0.8);
+        d.stroke('M-155 -6 Q-56 -28 11 -2', plume, 0.75);
+      }, 0.78 + (i % 3) * 0.22, side * (0.62 + 0.44 * Math.sin(i + u * 4.9)));
     }
 
     // Faster filaments and airborne flecks keep the flow readable between beats.
     for (let i = 0; i < 64; i++) {
-      const travel = (ms * (0.94 + (i % 5) * 0.12) + i * 397) % (w + 180);
-      if (travel > 130 + ms * 1.6) continue;
+      const travel = (ms * (fire ? 1.38 : 0.94 + (i % 5) * 0.12) + i * 397) % (w + 180);
+      if (travel > 130 + ms * 1.9) continue;
       const y = 127 + (i * 137 % 366) + Math.sin(i + beat * 4) * 12;
       const len = i % 3 ? 22 + i % 7 * 19 : 6 + i % 5;
-      const width = i % 3 ? 1.3 : 2.2;
+      const width = i % 3 ? 1.3 : 2.4;
       d.at(travel, y, 0.08 * Math.cos(beat * 4 + i), () => {
-        c.globalAlpha *= Math.min(1, travel / 210) * (0.35 + 0.35 * Math.sin(i * 4 + beat) ** 2);
+        c.globalAlpha *= Math.min(1, travel / 190) * (0.35 + 0.35 * Math.sin(i * 4 + beat) ** 2);
         d.poly([-len, 0, -6, -width, 2, 0, -6, width],
-          d.grad(-len, 0, len, 0, ['#8fd8ff00', '#a2ecff91', '#f1ffff']), null);
+          d.grad(-len, 0, len, 0, streakStops), null);
       });
     }
   });
@@ -255,6 +203,34 @@ function vesperLane(d: Ink, p: BossPose, u: number) {
   }
 }
 
+function dragonLane(d: Ink, p: BossPose, u: number) {
+  const w = laneWidth / 2;
+  const h = 34;
+  const c = d.c;
+  c.globalAlpha *= 0.45 + 0.55 * u;
+  // Soft tapered heat corridor without harsh rectangular box borders.
+  const floor = d.grad(-w, 0, laneWidth, 0, ['#ff3a0800', '#ff4a1244', '#ff7b1c5a', '#ff4a1230', '#ff3a0800']);
+  c.fillStyle = floor;
+  c.beginPath();
+  c.ellipse(0, 0, w, h, 0, 0, tau);
+  c.fill();
+  for (const side of [-1, 1]) {
+    const wave = Math.sin(p.t * 14 + side) * 4;
+    const edge = d.grad(-w, 0, laneWidth, 0, ['#ff480800', '#ff9d3b99', '#ffe488cc', '#ff641470', '#ff480800']);
+    d.stroke(`M${-w} ${side * (h - 6)} Q-80 ${side * h + wave} 0 ${side * (h - 4)} T${w} ${side * (h - 8)}`, edge, 2.2);
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12 + p.t * 0.65) % 1;
+    const x = -w + a * laneWidth;
+    const y = Math.sin(i * 4.1 + a * 15) * (h * 0.56);
+    d.at(x, y, 0, () => {
+      c.globalAlpha *= Math.sin(a * Math.PI);
+      d.glow(0, 0, 8, '#ff6814', 0.55);
+      d.poly([-12, 0, 2, -2, 8, 0, 2, 2], i % 2 ? '#ffe994' : '#ff8c2c', null);
+    });
+  }
+}
+
 export function tell(d: Ink, p: BossPose, m: BossMark) {
   const { shape, progress: u } = m;
   const { t } = p;
@@ -264,42 +240,82 @@ export function tell(d: Ink, p: BossPose, m: BossMark) {
   d.at(0, 0, 0, () => {
     c.globalAlpha *= pulse;
     if (shape === 'lane' && p.kind === 'vesper') return vesperLane(d, p, u);
+    if (shape === 'lane' && p.kind === 'crimson_dragon') return dragonLane(d, p, u);
     if (shape === 'gaze') {
-      c.globalAlpha *= 0.68 + 0.32 * u;
-      c.fillStyle = d.grad(0, -85, 0, 170, ['#d007ff9a', '#730eff48', '#d38bff65', '#730eff48', '#d007ff9a']);
+      c.globalAlpha *= 0.62 + 0.38 * u;
+      // Soft ambient abyssal veil that fades cleanly toward edges instead of a hard box.
+      const veil = d.grad(0, -85, 0, 170, ['#730eff00', '#8f12ff55', '#d04cff38', '#8f12ff55', '#730eff00']);
+      c.fillStyle = veil;
       c.fillRect(-laneWidth / 2, -85, laneWidth, 170);
+      const beamLine = d.grad(-laneWidth / 2, 0, laneWidth, 0, ['#ffd66b00', '#ffda68cc', '#fff6c7', '#ffda68cc', '#ffd66b00']);
       for (const side of [-1, 1]) {
-        const y = side * (84 - 81 * u);
-        d.stroke(`M-210 ${y} H210`, gold, 1.8);
+        const y = side * (82 - 78 * u);
+        d.stroke(`M-210 ${y} H210`, beamLine, 2.2);
+        d.stroke(`M-210 ${y} H210`, '#d77bff88', 5);
       }
-      for (const x of [-140, 0, 140]) {
+      // Compensate the 960 / laneWidth horizontal stretch so the spectral eyes stay circular.
+      const unstretchX = laneWidth / 960;
+      for (const x of [-135, 0, 135]) {
         d.at(x, 0, 0, () => {
-          d.path('M-43 0 Q0 -44 43 0 Q0 44 -43 0', '#381361a6', gold, 1.6);
-          d.oval(0, 0, 15, 15, '#cf44ff', gold);
-          d.oval(0, 0, 2 + u * 4, 12, '#170522', null);
-          flare(d, 7, -7, 8, '#fff9d0');
-        }, 0.5, 1);
+          d.glow(0, 0, 44, '#b83cff', 0.45 + 0.35 * u);
+          d.path('M-40 0 Q0 -38 40 0 Q0 38 -40 0', '#2a0d4ca6', gold, 1.8);
+          d.oval(0, 0, 16, 16, '#c744ff', gold, 1.4);
+          d.oval(0, 0, 2.2 + u * 5.2, 13, '#13041e', null);
+          flare(d, 7, -7, 10 + 4 * u, '#fff9d0');
+        }, unstretchX * 0.92, 0.92);
       }
       return;
     }
     if (shape === 'lane' || shape === 'scorch') {
       const w = laneWidth;
       const warn = shape === 'lane';
-      const h = warn ? 26 : 24;
-      c.globalAlpha *= warn ? 0.57 + 0.43 * u : 0.82 * u;
-      c.fillStyle = d.grad(0, -h, 0, 2 * h, ['#ff3a36b8', '#e900426b', '#ffbb7855', '#e900426b', '#ff3a36b8']);
-      c.fillRect(-w / 2, -h, w, 2 * h);
+      const h = warn ? 28 : 25;
+      c.globalAlpha *= warn ? 0.56 + 0.44 * u : 0.85 * u;
+      // Organic tapered floor rift corridor with glowing soft edges (no boxy strokeRect).
+      const body = d.grad(-w / 2, 0, w, 0, [
+        '#b80c3600',
+        warn ? '#d912468a' : '#ff3a148c',
+        warn ? '#ff2454a0' : '#ff681c9e',
+        warn ? '#d9124672' : '#ff3a1468',
+        '#b80c3600',
+      ]);
+      c.fillStyle = body;
+      c.beginPath();
+      c.ellipse(0, 0, w * 0.5, h, 0, 0, tau);
+      c.fill();
+      // Hot inner center seam
+      const seam = d.grad(-w / 2, 0, w, 0, ['#ffbc6800', '#ffae5470', '#fff0b2a8', '#ffae5470', '#ffbc6800']);
+      c.fillStyle = seam;
+      c.beginPath();
+      c.ellipse(0, 0, w * 0.46, warn ? 7 + 5 * u : 10 * u, 0, 0, tau);
+      c.fill();
       if (warn) {
-        c.strokeStyle = gold;
-        c.lineWidth = 2;
-        c.strokeRect(-w / 2, -h, w, 2 * h);
-      }
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10 + t * 0.42) % 1;
-        d.at((a - 0.5) * w, 0, 0, () => {
-          c.globalAlpha *= Math.sin(a * Math.PI);
-          d.stroke('M-10 -19 L0 -12 L-10 -5 M-10 5 L0 12 L-10 19', '#ffdb8f', 1.7);
-        });
+        const edgeGrad = d.grad(-w / 2, 0, w, 0, ['#ffd66800', '#ff6454cc', '#ffeb99f0', '#ff6454cc', '#ffd66800']);
+        for (const side of [-1, 1]) {
+          const ey = side * (h * (1 - 0.14 * u));
+          d.stroke(`M${-w * 0.48} ${ey} Q0 ${ey + side * 4} ${w * 0.48} ${ey}`, edgeGrad, 2);
+        }
+        for (let i = 0; i < 9; i++) {
+          const a = (i / 9 + t * 0.58) % 1;
+          d.at((a - 0.5) * w * 0.9, 0, 0, () => {
+            c.globalAlpha *= Math.sin(a * Math.PI);
+            d.stroke('M-11 -16 L2 -9 L-11 -2 M-11 2 L2 9 L-11 16', '#ffe49e', 1.9);
+            d.poly([-6, 0, 4, -2.2, 11, 0, 4, 2.2], '#fff7d4', null);
+          });
+        }
+      } else {
+        // Smoldering scorched fissures & rising embers left in the beam's wake.
+        const crack = d.grad(-w / 2, 0, w, 0, ['#ff5a1800', '#ff8b2c', '#fff4a6', '#ff8b2c', '#ff5a1800']);
+        d.stroke(`M${-w * 0.44} 2 L${-w * 0.25} -6 L${-w * 0.08} 5 L${w * 0.12} -5 L${w * 0.28} 4 L${w * 0.44} -2`, crack, 2.4);
+        for (let i = 0; i < 10; i++) {
+          const lift = (i * 0.37 + t * 1.8) % 1;
+          const ex = ((i - 4.5) / 5) * w * 0.42;
+          const ey = Math.sin(i * 3.2) * 10 - lift * 22;
+          d.at(ex, ey, 0, () => {
+            c.globalAlpha *= Math.sin(lift * Math.PI);
+            d.oval(0, 0, 2.2, 2.2, '#ffe694', null);
+          });
+        }
       }
       return;
     }

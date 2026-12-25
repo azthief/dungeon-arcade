@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { CLASS_LIST } from '../data/classes';
 import type { ClassId, StageId, WeaponId } from '../types/game';
 import { WEAPON_MAP, weaponFrame } from '../data/weapons';
-import type { BgmTrack } from '../audio/SoundEngine';
+import type { BgmTrack, BossEntranceId } from '../audio/SoundEngine';
 
 export type BackgroundSlotId = StageId | 'ending_dawn' | 'stillcut_ashvael_demon';
 
@@ -13,6 +13,8 @@ export type IconSlotId =
   | 'eclipse_relic'
   | 'dagger'
   | 'holy_water'
+  | 'burning_oil'
+  | 'war_hammer'
   | 'potion'
   | 'magic_scroll';
 
@@ -29,12 +31,15 @@ export type SfxId =
   | 'magic'
   | 'mega_crash'
   | 'lightning'
+  | 'vesper_breath'
+  | 'wing'
   | 'holy_water'
   | 'heal'
   | 'pickup'
   | 'menu_tick'
   | 'menu_open'
   | 'boss_slam'
+  | `entry_${BossEntranceId}`
   | 'boss_roar'
   | 'go_chime'
   | 'coin_buy'
@@ -168,6 +173,8 @@ export const PROCEDURAL_ICON_TO_SLOT: Record<string, IconSlotId> = {
   icon_weapon_eclipse: 'eclipse_relic',
   icon_dagger: 'dagger',
   icon_holy_water: 'holy_water',
+  icon_burning_oil: 'burning_oil',
+  icon_war_hammer: 'war_hammer',
   icon_potion: 'potion',
   icon_scroll: 'magic_scroll',
   // Also allow direct IconSlotId lookup
@@ -177,6 +184,8 @@ export const PROCEDURAL_ICON_TO_SLOT: Record<string, IconSlotId> = {
   eclipse_relic: 'eclipse_relic',
   dagger: 'dagger',
   holy_water: 'holy_water',
+  burning_oil: 'burning_oil',
+  war_hammer: 'war_hammer',
   potion: 'potion',
   magic_scroll: 'magic_scroll',
 };
@@ -505,19 +514,15 @@ export function resolvePropSprite(
 }
 
 /**
- * Resolves the secret door visual (external `secret_door` / `secret_door_open` PNG overrides
- * when enabled in manifest.json, otherwise falling back to the high-detail procedural
- * `prop_secret_door` 3-frame gothic arch door).
- * - 'active': enterable closed gothic door with glowing runes & portal seam light (frame 0)
- * - 'open':   approached / unlocked portal door with bright light spill (frame 2, or external secret_door_open)
- * - 'sealed': cleared / locked dim stone door (frame 1, or external secret_door)
+ * Use each painted state when present. Older packs can share the closed
+ * sprite, or use the corresponding frame of the built-in three-state door.
  */
 export function resolveSecretDoorSprite(
   scene: Phaser.Scene,
   state: SecretDoorVisualState,
   targetHeight = 138
 ): ResolvedSecretDoorSprite {
-  const tryOrder = state === 'open' ? ['secret_door_open', 'secret_door'] : ['secret_door'];
+  const tryOrder = state === 'active' ? ['secret_door'] : [`secret_door_${state}`, 'secret_door'];
   for (const slotKey of tryOrder) {
     const entry = loadedSpriteOverrides.get(slotKey);
     const extKey = getExternalSpriteKey(slotKey);
@@ -576,6 +581,8 @@ export function resolvePickupVisual(
     scroll: { slot: 'magic_scroll', targetH: 34 },
     dagger_pack: { slot: 'dagger', targetH: 34 },
     holy_water_pack: { slot: 'holy_water', targetH: 34 },
+    oil_pack: { slot: 'burning_oil', targetH: 38 },
+    hammer_pack: { slot: 'war_hammer', targetH: 38 },
   };
   const mappedIcon = iconFallbackMap[pickupType];
   if (mappedIcon && hasExternalIcon(scene, mappedIcon.slot)) {

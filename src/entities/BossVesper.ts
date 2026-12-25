@@ -1,14 +1,14 @@
-import type { BossPose } from '../graphics/boss/Pose';
+import type { BossPose, StormEyePose } from '../graphics/boss/Pose';
 import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
 import { STAGE1_CONFIG } from '../data/stage1';
-import { VESPER_BREATH as breath, VESPER_GALE as gale, VESPER_SCALE } from '../data/vesper';
+import { VESPER_BREATH as breath, VESPER_EYE as eye, VESPER_GALE as gale, VESPER_SCALE, vesperJaw } from '../data/vesper';
 import { chooseBossMove } from '../systems/BossTactics';
 
 const nearbyRange = 360;
-type VesperMove = 'breath' | 'swoop' | 'fan' | 'tail' | 'flap' | 'storm';
+type VesperMove = 'breath' | 'swoop' | 'eye' | 'tail' | 'flap' | 'storm';
 
 type VesperState =
   | 'intro'
@@ -17,7 +17,7 @@ type VesperState =
   | 'breath_fire'
   | 'swoop_rise'
   | 'swoop_rush'
-  | 'wing_buffet'
+  | 'storm_eye'
   | 'wing_windup'
   | 'wing_rush'
   | 'wing_charge'
@@ -34,7 +34,7 @@ type VesperState =
  *
  * Colossal winged skeletal storm dragon patrolling the Tempest Spire Bridge!
  * - Dynamic flight/landing cycle with full animated flapping bone wings, articulated neck, skull & tail
- * - Patterns: Lightning Breath, Dive Swoop, Storm Bolt Fan, Wing Gale, Tail Slam, Storm Call
+ * - Patterns: Lightning Breath, Dive Swoop, Eye of the Storm, Wing Gale, Tail Slam, Storm Call
  */
 export class BossVesper extends BossBase {
   public readonly displayNameKo = '폭풍의 해골룡 베스페르';
@@ -44,13 +44,16 @@ export class BossVesper extends BossBase {
   public readonly hudBarColorPhase1 = 0x38b8ff;
   public readonly hudBarColorPhase2 = 0x8c66ff;
   public readonly hudBorderColor = 0x8ce8ff;
+  public override readonly elementalResistances = ['lightning'] as const;
 
   private state: VesperState = 'intro';
   private stateTimer = 1150;
   private attackCooldown = 760;
   private previousMove?: VesperMove;
-  private readonly rushHits = new Set<Player>();
+  private readonly contactHits = new Set<Player>();
   private galeCenterX = 0;
+  private shelter?: StormEyePose;
+  private perchX = 0;
   private hitTriggered = false;
   private swoopDir: 1 | -1 = -1;
   private swoopLaneY = 408;
@@ -73,7 +76,7 @@ export class BossVesper extends BossBase {
 
     // Render full giant animated skeletal dragon directly!
     this.sprite.setVisible(false);
-    soundEngine.playBossRoar();
+    soundEngine.playBossEntrance('vesper');
   }
 
   public override getHitTargets() {
@@ -85,15 +88,19 @@ export class BossVesper extends BossBase {
   }
 
   public get performingGale(): boolean {
-    return this.alive && this.state.startsWith('wing_') && this.state !== 'wing_buffet';
+    return this.alive && this.state.startsWith('wing_');
+  }
+
+  public get performingEye(): boolean {
+    return this.alive && this.state === 'storm_eye';
   }
 
   public override applyStun(durationMs: number): boolean {
     if (!super.applyStun(durationMs)) return false;
-    if (this.performingGale || this.state === 'breath_fire') {
+    if (this.performingGale || this.performingEye || this.state === 'breath_fire') {
       this.state = 'landed_recover';
       this.stateTimer = 720;
-      this.rushHits.clear();
+      this.contactHits.clear();
     }
     return true;
   }
@@ -115,7 +122,7 @@ export class BossVesper extends BossBase {
       this.phase = 2;
       this.state = 'phase2_roar';
       this.stateTimer = 1200;
-      this.rushHits.clear();
+      this.contactHits.clear();
       this.vx = 0;
       this.vy = 0;
       soundEngine.playLightning();
@@ -126,7 +133,7 @@ export class BossVesper extends BossBase {
 
     if (this.hp <= 0) {
       this.alive = false;
-      this.rushHits.clear();
+      this.contactHits.clear();
       this.stunGfx.clear();
       return true;
     }
@@ -222,7 +229,6 @@ export class BossVesper extends BossBase {
           this.beamHits.reset();
           this.stateTimer = breath.durationMs;
           this.z = 12;
-          soundEngine.playLightning();
           this.callbacks.onCameraShake(300, 0.011);
           this.fireBreath();
         }
@@ -253,7 +259,7 @@ export class BossVesper extends BossBase {
           this.hitTriggered = false;
           this.z = 26;
           soundEngine.playBossRoar();
-          soundEngine.playDash();
+          soundEngine.playWing();
         }
         break;
       }
@@ -280,36 +286,38 @@ export class BossVesper extends BossBase {
         break;
       }
 
-      // Storm Bolt Fan retains a light, sustained gust.
-      case 'wing_buffet': {
-        this.vx = 0;
-        this.vy = 0;
-        this.z += (38 - this.z) * Math.min(1, dtSec * 6);
+      case 'storm_eye': {
+        const field = this.shelter!;
+        const prev = field.elapsedMs;
+        field.elapsedMs = field.warningMs + field.durationMs - Math.max(0, this.stateTimer);
+        const activeMs = field.elapsedMs - field.warningMs;
+        // Settle beside the far end of the refuge while the warning is up.
+        // The party can then punish the landing without crossing the arena.
+        const settle = Math.min(1, dtMs / Math.max(1, field.warningMs * 0.72 - prev));
+        this.x += (this.perchX - this.x) * settle;
+        this.groundY += (field.y + 12 - this.groundY) * settle;
+        this.z += (11 + 4 * Math.sin(field.elapsedMs * 0.007) - this.z) * Math.min(1, dtSec * 6);
+        const u = Math.max(0, activeMs / field.durationMs);
+        // Ease into motion. Even the slowest walk can match the fastest
+        // part of the passage (1.5 * 240 / 2.2 = 164 px/s).
+        field.x = field.fromX + (field.toX - field.fromX) * u * u * (3 - 2 * u);
+        if (activeMs < 0 || dtMs <= 0) break;
+        if (prev < field.warningMs) this.callbacks.onCameraShake?.(180, 0.006);
         for (const hero of this.callbacks.getAliveHeroes?.() ?? [player]) {
-          if (Math.abs(hero.x - this.x) > nearbyRange) continue;
-          const dir = Math.sign(hero.x - this.x) || this.facing;
-          this.pushHero(hero, this.windFactor(hero, dir) * 135 * dtSec, minX, maxX);
+          if (!hero.alive || hero.captureKind || this.contactHits.has(hero)) continue;
+          // Lightning spans the whole column. Test the projected feet against
+          // exactly the same ellipse drawn on both clients.
+          const dx = (hero.x - field.x) / eye.rx;
+          const dy = (hero.groundY - field.y) / eye.ry;
+          if (dx * dx + dy * dy <= 1) continue;
+          this.contactHits.add(hero);
+          this.callbacks.onBossTargetHit?.(hero, eye[this.phase === 2 ? 2 : 1].damage, 100, 125, this.x, true);
+          if (!this.performingEye) break;
         }
-        if (!this.hitTriggered && this.stateTimer <= 420) {
-          this.hitTriggered = true;
-          soundEngine.playLightning();
-          const vyList = this.phase === 2 ? [-100, -50, 0, 50, 100] : [-65, 0, 65];
-          for (const vy of vyList) {
-            this.callbacks.onSpawnProjectile(
-              'storm_bolt',
-              this.x + this.facing * 56 * VESPER_SCALE,
-              this.groundY,
-              46,
-              this.facing * (this.phase === 2 ? 335 : 285),
-              vy,
-              this.phase === 2 ? 18 : 14,
-              2150
-            );
-          }
-        }
-        if (this.stateTimer <= 0) {
-          this.state = 'hover_stalk';
-          this.attackCooldown = 620;
+        if (this.performingEye && this.stateTimer <= 0) {
+          this.contactHits.clear();
+          this.state = 'landed_recover';
+          this.stateTimer = 1180;
         }
         break;
       }
@@ -322,7 +330,7 @@ export class BossVesper extends BossBase {
         this.z += (46 - this.z) * Math.min(1, dtSec * 8);
         if (this.stateTimer <= 0) {
           this.state = 'wing_rush';
-          soundEngine.playDash();
+          soundEngine.playWing();
         }
         break;
       }
@@ -336,16 +344,16 @@ export class BossVesper extends BossBase {
         for (const hero of this.callbacks.getAliveHeroes?.() ?? [player]) {
           // Sweep from the trailing shoulder to the leading skull, including
           // the final strip at the wall even when a frame spans the target.
-          if (!hero.alive || hero.captureKind || this.rushHits.has(hero) || hero.z >= 64 ||
+          if (!hero.alive || hero.captureKind || this.contactHits.has(hero) || hero.z >= 64 ||
               Math.abs(hero.groundY - this.groundY) > 44 ||
               (hero.x - from) * this.facing < -60 || (hero.x - this.x) * this.facing > 112) continue;
-          this.rushHits.add(hero);
+          this.contactHits.add(hero);
           this.callbacks.onBossTargetHit?.(hero, this.phase === 2 ? 17 : 14, 205, 95, hero.x - this.facing * 72);
           // A paladin's counter can stun or kill Vesper during the contact.
           if (!this.alive || this.state !== 'wing_rush') break;
         }
         if (this.alive && this.state === 'wing_rush' && this.x === edge) {
-          this.rushHits.clear();
+          this.contactHits.clear();
           this.facing = this.facing === 1 ? -1 : 1;
           this.state = 'wing_charge';
           this.stateTimer = gale.chargeMs;
@@ -361,7 +369,6 @@ export class BossVesper extends BossBase {
         this.state = 'wing_flap';
         this.stateTimer = breath.durationMs;
         this.beamHits.reset();
-        soundEngine.playLightning();
         this.callbacks.onCameraShake(200, 0.009);
         this.blowGale(player, minX, maxX, 0);
         break;
@@ -396,6 +403,10 @@ export class BossVesper extends BossBase {
           this.hitTriggered = true;
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(260, 0.012);
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'tail_slam', x: this.x, y: this.groundY,
+            facing: this.facing, color: this.phase === 2 ? 0x9b66ff : 0x38d8ff, accent: 0xe8ffff, scale: 1.12,
+          });
           if (player.alive && Math.abs(player.x - this.x) <= 116 && Math.abs(player.groundY - this.groundY) <= 52 && player.z < 48) {
             this.callbacks.onBossMeleeHit(this.phase === 2 ? 24 : 19, 270, 215);
           }
@@ -433,6 +444,10 @@ export class BossVesper extends BossBase {
       case 'landed_recover': {
         this.vx = 0;
         this.vy = 0;
+        // Fold the wings behind heroes at the centre of the former refuge.
+        if (this.previousMove === 'eye') {
+          this.groundY += (eye.y - 10 - this.groundY) * Math.min(1, dtSec * 16);
+        }
         this.z = Math.max(0, this.z - 240 * dtSec);
         if (this.stateTimer <= 0) {
           this.state = 'hover_stalk';
@@ -452,18 +467,16 @@ export class BossVesper extends BossBase {
     const progress = 1 - this.stateTimer / breath.durationMs;
     const pitch = -Math.sin(progress * 4 * Math.PI);
     const neckAngle = pitch * breath.maxAngle;
-    const cos = Math.cos(neckAngle), sin = Math.sin(neckAngle);
-    const px = breath.pivotX * VESPER_SCALE, py = breath.pivotY * VESPER_SCALE;
-    const dx = breath.mouthX - px, dy = -breath.mouthY - py;
-    const x = this.x + this.facing * (px + dx * cos - dy * sin);
-    const y = this.groundY - this.z + py + dx * sin + dy * cos;
+    const jaw = vesperJaw(neckAngle);
+    const x = this.x + this.facing * jaw.x;
+    const y = this.groundY - this.z + jaw.y;
     const tx = this.state === 'wing_flap'
       ? this.galeCenterX + this.facing * STAGE1_CONFIG.screenWidth / 2
       : x + this.facing * breath.reach;
     // Shorten the outward swing at the top and bottom of the bridge.
     const room = pitch < 0 ? this.groundY - STAGE1_CONFIG.walkMinY : STAGE1_CONFIG.walkMaxY - this.groundY;
     const ty = this.groundY - breath.targetHeight + pitch * Math.min(breath.sweep, room + 16);
-    return { neckAngle, ray: { x, y, tx, ty } };
+    return { neckAngle, breathMs: breath.durationMs - this.stateTimer, ray: { x, y, tx, ty } };
   }
 
   private fireBreath(): void {
@@ -496,7 +509,6 @@ export class BossVesper extends BossBase {
     if (this.stateTimer <= 0) return;
 
     if (dtMs === 0 || beat > Math.floor(before / gale.beatMs)) {
-      soundEngine.playSwing(0.65);
       // Spread the same two or three lightning strikes over the longer cast.
       const strikeEvery = this.phase === 2 ? 4 : 5;
       if (beat % strikeEvery === 0 && this.stateTimer > gale.lightningDelayMs) {
@@ -528,6 +540,35 @@ export class BossVesper extends BossBase {
     if (dx < 0 && hero.x > minX) hero.x = Math.max(minX, hero.x + dx);
   }
 
+  private beginEye(player: Player, minX: number, maxX: number): void {
+    // Lock the route once, even if the nearest hero changes mid-cast.
+    const party = this.callbacks.getAliveHeroes?.() ?? [player];
+    let left = player.x, right = player.x;
+    for (const hero of party) {
+      left = Math.min(left, hero.x);
+      right = Math.max(right, hero.x);
+    }
+    const centerX = (minX + maxX) / 2;
+    const mid = (left + right) / 2;
+    // Split parties meet halfway. For a clustered group, leave a short
+    // approach to the circle, turning inward if the bridge edge is near.
+    const offset = Math.max(0, 180 - (right - left) / 2);
+    const low = minX + eye.rx, high = maxX - eye.rx;
+    const near = mid + this.facing * offset;
+    const fromX = Phaser.Math.Clamp(near < low || near > high ? mid - this.facing * offset : near, low, high);
+    const direction = fromX < centerX ? 1 : -1;
+    const toX = this.phase === 2 ? fromX + direction * eye.travel : fromX;
+    this.perchX = Phaser.Math.Clamp(toX + direction * 160, minX + 52, maxX - 52);
+    this.facing = direction === 1 ? -1 : 1;
+    const distance = Math.max(right - fromX, fromX - left);
+    // Allow a reaction beat plus the slowest class's walk to the near rim.
+    const warningMs = Math.max(eye.warningMs, 600 + Math.ceil((distance - 72) * 1000 / 172));
+    const { durationMs } = eye[this.phase === 2 ? 2 : 1];
+    this.shelter = { x: fromX, y: eye.y, fromX, toX, centerX, warningMs, durationMs, elapsedMs: 0 };
+    this.state = 'storm_eye';
+    this.stateTimer = warningMs + durationMs;
+  }
+
   private selectMove(player: Player): VesperMove {
     const dx = Math.abs(player.x - this.x);
     const dy = Math.abs(player.groundY - this.groundY);
@@ -537,7 +578,7 @@ export class BossVesper extends BossBase {
     return chooseBossMove<VesperMove>({
       breath: inBreath && dy <= breath.halfWidth ? 5 : 0,
       swoop: dx > nearbyRange || dy > breath.halfWidth ? 5 : 1,
-      fan: dx > 120 ? 3 : 1,
+      eye: dx > 120 ? 3 : 1,
       tail: dx <= 140 && dy <= 60 ? 6 : 0,
       flap: nearby > 1 ? 6 : dx < 160 ? 4 : 2,
       storm: this.phase === 2 ? 3 : 1,
@@ -548,7 +589,7 @@ export class BossVesper extends BossBase {
     this.facing = player.x >= this.x ? 1 : -1;
     this.hitTriggered = false;
     this.vx = this.vy = 0;
-    this.rushHits.clear();
+    this.contactHits.clear();
     this.previousMove = move;
 
     if (move === 'breath') {
@@ -561,12 +602,10 @@ export class BossVesper extends BossBase {
       this.swoopLaneY = Phaser.Math.Clamp(player.groundY, 356, 456);
       this.state = 'swoop_rise';
       this.stateTimer = 860;
-      soundEngine.playJump();
+      soundEngine.playWing();
       this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '폭풍 급강하 활공!', '#ffe680');
-    } else if (move === 'fan') {
-      this.state = 'wing_buffet';
-      this.stateTimer = 760;
-      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '뇌전 연사!', '#8ce8ff');
+    } else if (move === 'eye') {
+      this.beginEye(player, minX, maxX);
     } else if (move === 'flap') {
       this.galeCenterX = (minX + maxX) / 2;
       // If backed against the destination wall, charge across the bridge.
@@ -600,6 +639,7 @@ export class BossVesper extends BossBase {
       windup = Phaser.Math.Clamp(1 - this.stateTimer / gale.chargeMs, 0, 1);
     }
     return {
+      eye: this.performingEye && this.shelter ? { ...this.shelter } : undefined,
       ...(this.alive && (this.state === 'breath_fire' || this.state === 'wing_flap') ? this.breathPose() : undefined),
       gale: this.alive && this.state === 'wing_flap' ? {
         elapsedMs: breath.durationMs - this.stateTimer, durationMs: breath.durationMs, centerX: this.galeCenterX,

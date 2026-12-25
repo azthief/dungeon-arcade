@@ -173,11 +173,11 @@ export function vesper(d: Ink, p: Extract<BossPose, { kind: 'vesper' }>): void {
   const rest = state === 'landed_recover',
     rush = state === 'swoop_rush' || state === 'wing_rush';
   const breath = state.startsWith('breath') || stroke !== undefined,
-    roar = breath || state === 'phase2_roar';
+    roar = breath || state === 'phase2_roar' || state === 'storm_eye';
   const rise = state === 'swoop_rise';
   const tailLift = state === 'tail_windup';
   const flap = rest ? 0.8 : rush ? -0.55 : rise || state === 'wing_windup' ? 1 :
-    stroke !== undefined ? 2 * stroke - 1 : Math.sin(t * (state === 'wing_buffet' ? 18 : 7.5));
+    stroke !== undefined ? 2 * stroke - 1 : Math.sin(t * 7.5);
   const y = rest ? -39 : anchored ? -58 : -58 + Math.sin(t * 5) * 3;
   d.at(0, y, 0, () => {
     d.at(6, -20, -0.29 + sweep, () => wing(d, 1.08, flap, glow, frost, true));
@@ -257,7 +257,7 @@ export function vesper(d: Ink, p: Extract<BossPose, { kind: 'vesper' }>): void {
     });
     if (anchored) d.glow(mouthX / VESPER_SCALE, -mouthY / VESPER_SCALE - y, 32, glow, 0.94);
     d.c.restore();
-    if (state === 'storm_call' || state === 'wing_buffet') {
+    if (state === 'storm_call' || state === 'storm_eye') {
       d.stroke('M-94 -47L-47 -63L-56 -41L-23 -57L-27 -26L8 -9L40 -31L39 -73L69 -59L93 -101', glow, 2);
     }
   });

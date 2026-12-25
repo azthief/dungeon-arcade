@@ -1,5 +1,6 @@
 import { HeroVoices, VoiceCue } from './HeroVoices';
-import type { ClassId } from '../types/game';
+import type { BossType, ClassId } from '../types/game';
+import type { SecretMidBossArchetype } from '../entities/SecretMidBoss';
 import type { ImpactKind } from '../graphics/Impact';
 import type { AudioManifestSection, SfxId } from '../assets/AssetManifest';
 import { resolvePublicAssetUrl } from '../assets/AssetManifest';
@@ -8,6 +9,7 @@ import { ArcadeMusic } from './ArcadeMusic';
 import type { BgmTrack, Intensity, Track } from './Score';
 
 export type { BgmTrack } from './Score';
+export type BossEntranceId = BossType | SecretMidBossArchetype | 'enthralled_griffin';
 
 interface ExternalBgmConfig {
   url: string;
@@ -41,8 +43,11 @@ class SoundEngine {
   private externalSfxConfigs = new Map<SfxId, ExternalSfxConfig>();
   private externalSfxBuffers = new Map<SfxId, AudioBuffer>();
   private externalSfxRawBytes = new Map<SfxId, ArrayBuffer>();
-  private loadingSfx = new Set<SfxId>();
+  private loadingSfx = new Map<SfxId, Promise<void>>();
   private failedSfx = new Set<SfxId>();
+  private lastCast = new Map<SfxId, number>();
+  private breath?: { source: AudioBufferSourceNode; gain: GainNode; start: number };
+  private wingBeat = -1;
 
   /**
    * Registers optional external BGM & SFX overrides from public/assets/manifest.json.
@@ -56,6 +61,8 @@ class SoundEngine {
     this.externalSfxRawBytes.clear();
     this.loadingSfx.clear();
     this.failedSfx.clear();
+    this.lastCast.clear();
+    this.stopBreath();
 
     if (!audio) return;
 
@@ -78,7 +85,8 @@ class SoundEngine {
           url: resolvePublicAssetUrl(entry.path),
           volume: Math.max(0, Math.min(1, entry.volume ?? 0.8)),
         });
-        this.preloadExternalSfx(id);
+        // Stage preload requests just the encounters on the selected route.
+        if (!id.startsWith('entry_')) this.preloadExternalSfx(id);
       }
     }
   }
@@ -88,54 +96,47 @@ class SoundEngine {
     if (!cfg || this.loadingSfx.has(id) || this.failedSfx.has(id) || this.externalSfxBuffers.has(id)) {
       return;
     }
-    this.loadingSfx.add(id);
-    fetch(cfg.url)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.arrayBuffer();
-      })
-      .then((buf) => {
-        this.externalSfxRawBytes.set(id, buf);
-        this.tryDecodeCachedSfx(id);
+    const raw = this.externalSfxRawBytes.get(id);
+    const bytes = raw
+      ? Promise.resolve(raw)
+      : fetch(cfg.url).then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        });
+    // Keep the same in-flight request through decode. A cold encounter can
+    // start before decode completes, particularly in the dragon's lair.
+    const ready = bytes
+      .then(async (buf) => {
+        if (this.externalSfxConfigs.get(id) !== cfg) return;
+        if (!this.ctx) {
+          this.externalSfxRawBytes.set(id, buf);
+          return;
+        }
+        this.externalSfxRawBytes.delete(id);
+        const decoded = await this.ctx.decodeAudioData(buf);
+        if (this.externalSfxConfigs.get(id) === cfg) this.externalSfxBuffers.set(id, decoded);
       })
       .catch(() => {
-        this.failedSfx.add(id);
+        if (this.externalSfxConfigs.get(id) === cfg) this.failedSfx.add(id);
       })
       .finally(() => {
-        this.loadingSfx.delete(id);
+        if (this.loadingSfx.get(id) === ready) this.loadingSfx.delete(id);
       });
+    this.loadingSfx.set(id, ready);
   }
 
-  private tryDecodeCachedSfx(id: SfxId): void {
-    if (!this.ctx || this.externalSfxBuffers.has(id) || this.failedSfx.has(id)) return;
-    const raw = this.externalSfxRawBytes.get(id);
-    if (!raw) return;
-    this.externalSfxRawBytes.delete(id);
-    // Pass a copy because decodeAudioData detaches the ArrayBuffer
-    this.ctx
-      .decodeAudioData(raw.slice(0))
-      .then((decoded) => {
-        this.externalSfxBuffers.set(id, decoded);
-      })
-      .catch(() => {
-        this.failedSfx.add(id);
-      });
-  }
-
-  private tryPlayExternalSfx(id: SfxId, playbackRate = 1.0): boolean {
+  private tryPlayExternalSfx(id: SfxId, playbackRate = 1.0, minGap = 0, level = 1): boolean {
     const cfg = this.externalSfxConfigs.get(id);
     if (!cfg || this.failedSfx.has(id)) return false;
     this.unlock();
     if (!this.ctx || !this.sfxGain) return false;
     if (this.muted) return true;
 
+    const now = this.ctx.currentTime;
+    if (minGap && now - (this.lastCast.get(id) ?? -Infinity) < minGap) return true;
     const buffer = this.externalSfxBuffers.get(id);
     if (!buffer) {
-      if (this.externalSfxRawBytes.has(id)) {
-        this.tryDecodeCachedSfx(id);
-      } else {
-        this.preloadExternalSfx(id);
-      }
+      this.preloadExternalSfx(id);
       return false;
     }
 
@@ -144,15 +145,59 @@ class SoundEngine {
       src.buffer = buffer;
       src.playbackRate.value = Math.max(0.5, Math.min(2.0, playbackRate));
       const gain = this.ctx.createGain();
-      gain.gain.value = cfg.volume;
+      gain.gain.value = cfg.volume * level;
       src.connect(gain);
       gain.connect(this.sfxGain);
-      src.start(this.ctx.currentTime);
+      src.start(now);
+      if (minGap) this.lastCast.set(id, now);
       return true;
     } catch {
       this.failedSfx.add(id);
       return false;
     }
+  }
+
+  // The rendered pose has the authoritative clock, including on guests.
+  // Seek past the attack transient if the sample finishes loading mid-cast.
+  public syncBreath(elapsedMs: number, wingBeat?: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxGain || this.muted || ctx.state !== 'running') return;
+    const offset = Math.max(0, elapsedMs / 1000);
+    if (this.breath && Math.abs(ctx.currentTime - this.breath.start - offset) > 0.32) {
+      this.stopBreath();
+    }
+    if (wingBeat !== undefined && wingBeat !== this.wingBeat) {
+      this.wingBeat = wingBeat;
+      this.playWing();
+    }
+    if (this.breath) return;
+    const sample = this.externalSfxBuffers.get('vesper_breath');
+    if (!sample || offset >= sample.duration) return;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    source.buffer = sample;
+    const volume = this.externalSfxConfigs.get('vesper_breath')?.volume ?? 0.84;
+    const now = ctx.currentTime;
+    gain.gain.setValueAtTime(offset > 0.05 ? 0 : volume, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.025);
+    source.connect(gain).connect(this.sfxGain);
+    source.start(now, offset);
+    this.breath = { source, gain, start: now - offset };
+  }
+
+  public stopBreath(): void {
+    this.wingBeat = -1;
+    if (!this.breath || !this.ctx) return;
+    const { gain, source } = this.breath;
+    this.breath = undefined;
+    const now = this.ctx.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setTargetAtTime(0, now, 0.03);
+    source.stop(now + 0.15);
+  }
+
+  public playWing(): void {
+    this.tryPlayExternalSfx('wing', 0.91 + Math.random() * 0.15, 0.15);
   }
 
   public unlock(): void {
@@ -185,7 +230,7 @@ class SoundEngine {
 
       // Decode any pre-fetched external SFX buffers now that AudioContext exists
       for (const id of Array.from(this.externalSfxRawBytes.keys())) {
-        this.tryDecodeCachedSfx(id);
+        this.preloadExternalSfx(id);
       }
     }
     if (this.ctx && this.ctx.state === 'suspended') {
@@ -214,7 +259,10 @@ class SoundEngine {
   public toggleMute(): boolean {
     this.muted = !this.muted;
     if (this.music) this.music.muted = this.muted;
-    if (this.muted) this.voices?.stop();
+    if (this.muted) {
+      this.voices?.stop();
+      this.stopBreath();
+    }
     if (this.masterGain && this.ctx) {
       this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.02);
     }
@@ -495,7 +543,7 @@ class SoundEngine {
   }
 
   public playMagic(): void {
-    if (this.tryPlayExternalSfx('magic')) return;
+    if (this.tryPlayExternalSfx('magic', 0.9 + Math.random() * 0.19, 0.07)) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
@@ -567,18 +615,23 @@ class SoundEngine {
     });
   }
 
-  public playLightning(): void {
-    if (this.tryPlayExternalSfx('lightning')) return;
+  public playLightning(hazardDistance?: number): void {
+    // Bridge traps can fire just off camera. Keep the full thunderclap
+    // for a direct strike and leave room for a sustained breath underneath.
+    const trap = hazardDistance !== undefined;
+    const level = trap ? 0.74 - 0.54 * Math.min(1, hazardDistance / 560) : this.breath ? 0.76 : 1;
+    const rate = (trap ? 0.77 : 0.92) + Math.random() * 0.16;
+    if (this.tryPlayExternalSfx('lightning', rate, 0.15, level)) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;
-    this.playDrumSnare(now, 0.45, this.sfxGain);
+    this.playDrumSnare(now, 0.45 * level, this.sfxGain);
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(1400, now);
     osc.frequency.exponentialRampToValueAtTime(85, now + 0.28);
-    gain.gain.setValueAtTime(0.28, now);
+    gain.gain.setValueAtTime(0.28 * level, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
     osc.connect(gain);
     gain.connect(this.sfxGain);
@@ -637,6 +690,23 @@ class SoundEngine {
     this.playCombat('slam', 'boss_slam', 0.94 + Math.random() * 0.1);
   }
 
+  public preloadBossEntrance(boss: BossEntranceId): void {
+    this.preloadExternalSfx(`entry_${boss}`);
+  }
+
+  public playBossEntrance(boss: BossEntranceId): void {
+    const id: SfxId = `entry_${boss}`;
+    if (this.tryPlayExternalSfx(id)) return;
+    const ready = this.loadingSfx.get(id);
+    if (!ready) return this.playBossRoar();
+    // Never play a delayed introduction over the first attack.
+    const deadline = performance.now() + 850;
+    void ready.then(() => {
+      if (this.muted || performance.now() >= deadline) return;
+      if (!this.tryPlayExternalSfx(id)) this.playBossRoar();
+    });
+  }
+
   public playBossRoar(): void {
     this.playCombat('roar', 'boss_roar', 0.91 + Math.random() * 0.16);
   }
@@ -663,7 +733,7 @@ class SoundEngine {
   }
 
   public playTrapTelegraph(): void {
-    if (this.tryPlayExternalSfx('trap_telegraph')) return;
+    if (this.tryPlayExternalSfx('trap_telegraph', 0.95 + Math.random() * 0.14, 0.12)) return;
     this.unlock();
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;

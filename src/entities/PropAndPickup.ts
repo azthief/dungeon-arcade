@@ -10,6 +10,52 @@ const TRAP_BADGE_INFO: Record<ChestTrapType, { label: string; color: string; tin
   fire_blast: { label: '⚠ 폭발 함정 [↑/E 해제]', color: '#ffb85c', tint: 0xff7b24 },
 };
 
+// A chest owns only the drops it released, even when other loot lands on top of it.
+export class OpenChest {
+  public empty = false;
+  private remaining = 0;
+
+  constructor(
+    private readonly sprite: Phaser.GameObjects.Sprite,
+    private readonly grandGlow?: Phaser.GameObjects.Ellipse
+  ) {
+    this.grandGlow?.setFillStyle(0xffe066, 0.14);
+    this.render();
+  }
+
+  public addDrop(): void {
+    this.remaining++;
+  }
+
+  public collectDrop(): void {
+    if (--this.remaining === 0) this.setEmpty();
+  }
+
+  public setEmpty(): void {
+    if (this.empty) return;
+    this.empty = true;
+    if (this.grandGlow) {
+      this.sprite.scene.tweens.killTweensOf(this.grandGlow);
+      this.grandGlow.setVisible(false);
+    }
+    this.render();
+  }
+
+  private render(): void {
+    const art = resolvePropSprite(
+      this.sprite.scene,
+      this.empty ? 'pickup_chest_empty' : 'pickup_chest_open',
+      this.grandGlow ? 'prop_grand_chest' : 'prop_chest',
+      this.grandGlow ? 70 : undefined,
+      0.92
+    );
+    this.sprite
+      .setTexture(art.textureKey, art.isExternal ? 0 : this.empty ? 2 : 1)
+      .setOrigin(art.originX, art.originY)
+      .setScale(art.scale);
+  }
+}
+
 export class DestructibleProp {
   public sprite: Phaser.GameObjects.Sprite;
   public shadow: Phaser.GameObjects.Image;
@@ -18,6 +64,7 @@ export class DestructibleProp {
   public groundY: number;
   public hp: number;
   public broken = false;
+  public openChest?: OpenChest;
   public guaranteedDrop?: PickupType;
   public trap?: ChestTrapType;
   public trapDetected = false;
@@ -156,12 +203,8 @@ export class DestructibleProp {
     this.hideTrapVisuals();
     this.sprite.clearTint();
     if (this.type === 'chest') {
-      const open = resolvePropSprite(this.sprite.scene, 'pickup_chest_open', 'prop_chest', undefined, 0.92);
-      this.sprite
-        .setTexture(open.textureKey, open.isExternal ? 0 : 1)
-        .setOrigin(open.originX, open.originY)
-        .setScale(open.scale)
-        .setAlpha(0.95);
+      this.openChest = new OpenChest(this.sprite);
+      this.sprite.setAlpha(0.95);
     } else {
       if (!setUrn(this.sprite, true)) this.sprite.setFrame(1);
       this.sprite.setAlpha(0.8);
@@ -244,6 +287,7 @@ export class FieldPickup {
   public z = 22;
   public vz = 210;
   public active = true;
+  private readonly chest?: OpenChest;
   private bobTime = 0;
   private shadowBaseScale = 0.55;
 
@@ -252,11 +296,13 @@ export class FieldPickup {
     type: PickupType,
     x: number,
     groundY: number,
-    options?: { weaponId?: WeaponId; goldValue?: number }
+    options?: { weaponId?: WeaponId; goldValue?: number; chest?: OpenChest }
   ) {
     this.type = type;
     this.weaponId = options?.weaponId;
     this.goldValue = options?.goldValue ?? 150;
+    this.chest = options?.chest;
+    this.chest?.addDrop();
     this.x = x;
     this.groundY = groundY;
 
@@ -334,6 +380,12 @@ export class FieldPickup {
         .setScale(gleam * (rare ? 0.9 : 0.64))
         .setRotation(cycle * 3);
     }
+  }
+
+  public collect(): void {
+    if (!this.active) return;
+    this.chest?.collectDrop();
+    this.destroy();
   }
 
   public destroy(): void {

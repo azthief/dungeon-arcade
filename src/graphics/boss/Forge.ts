@@ -5,6 +5,53 @@ const iron = ['#f6d7a9', '#937672', '#523940', '#251728'];
 const hot = ['#fffbb0', '#fe8b26', '#cd2411', '#530f21'];
 const fire = '#ff5416';
 
+// The crest travels left. Light the full damage lane immediately, then send
+// incandescent edges and cinders down it as pressure builds in the furnace.
+export function lavaLane(d: Ink, t: number, heat: number, width: number, lane: number): void {
+  const c = d.c;
+  const half = 26;
+  c.globalAlpha *= 0.62 + heat * 0.34 + 0.04 * Math.sin(t * 24);
+  c.fillStyle = d.grad(0, -half, 0, 2 * half, [
+    '#fd390633', '#8b140c66', '#ff4e1f99', '#8b140c66', '#fd390633',
+  ]);
+  c.fillRect(-width, -half, width, 2 * half);
+  const edge = d.grad(0, 0, 128, 0, ['#fff596', '#f74309']);
+  for (const side of [-1, 1]) {
+    const y = side * half;
+    const boundary = `M0 ${y}H-${width}`;
+    d.stroke(boundary, '#520c13be', 3.5);
+    d.stroke(boundary, '#ff8b27ae', 1.4);
+    for (let i = 0; i < 8; i++) {
+      const u = (heat * 0.4 + i / 8 + (side < 0 ? 0.06 : 0)) % 1;
+      d.at(-width * u, y, 0, () => {
+        c.globalAlpha *= Math.min(1, u * 10);
+        d.poly([0, 0, 28, -1.5, 105, 0, 23, 1], edge, null);
+        d.glow(10, 0, 7, '#ff6600');
+      });
+    }
+  }
+  // Keep the arrows above the boss meter at y=465. The borders still show the full hit area.
+  const arrowY = Math.min(0, 452 - lane);
+  for (let i = 0; i < 7; i++) {
+    const u = (heat * 0.19 + i / 7) % 1;
+    d.at(-width * u, arrowY, 0, () => {
+      c.globalAlpha *= Math.min(1, u * 12);
+      d.at(13, 0, 0, () => d.glow(0, 0, 1, '#ff5809', 0.88), 57, 21);
+      d.path('M-15 0L13 -12L5 -3L84 0L5 3L13 12Z',
+        d.grad(-15, 0, 99, 0, ['#fff1a4', '#ff7400dc', '#ff320000']), null);
+      d.stroke('M7 -9L-14 0L7 9', '#ffeda9', 1.5);
+    });
+  }
+  for (let i = 0; i < 24; i++) {
+    const u = (t * 1.5 + i * 0.618) % 1;
+    const x = -i * (width / 24) - u * 52;
+    const y = 17 * Math.sin(71 * i) - 14 * u;
+    const r = Math.sin(u * Math.PI);
+    d.glow(x, y, 5, '#ff5400', r);
+    d.oval(x, y, 3 * r, r, '#ffeb92', null);
+  }
+}
+
 function rivet(d: Ink, x: number, y: number, r = 3): void {
   d.oval(x, y, r, r, d.grad(x, y - r, 0, r * 2, gold), ink, 1.2);
 }

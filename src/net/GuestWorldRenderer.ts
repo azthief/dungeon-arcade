@@ -1,5 +1,11 @@
 import { showCast } from '../graphics/fx/SpellEffects';
 import { showLightning } from '../graphics/fx/Lightning';
+import { showBossImpact } from '../graphics/fx/BossImpacts';
+import {
+  showBloodDrainStream, showEyeLaunch, showFrostNova, showHoundLaunch, showProjectileImpact,
+  showTrapVolley, showWebLanding, showWebLaunch,
+} from '../graphics/fx/CombatFx';
+import { drawWardDome } from '../graphics/WardAura';
 import { drawStrikeWarning } from '../graphics/fx/Strike';
 import type { Award } from '../systems/ArcadeCombat';
 import { usesBossSprite } from '../graphics/boss/Pose';
@@ -10,6 +16,7 @@ import { showImpact } from '../graphics/Impact';
 import Phaser from 'phaser';
 import { CLASS_MAP } from '../data/classes';
 import { FieldPickup } from '../entities/PropAndPickup';
+import { midBossEntrance } from '../entities/SecretMidBoss';
 import { ProjectileArt } from '../graphics/fx/ProjectileArt';
 import { ProjectileZone, syncBurnArt } from '../graphics/fx/ProjectileZone';
 import { TelegraphStrikeStyle } from '../entities/BossBase';
@@ -40,6 +47,9 @@ interface GuestPlayerPuppet {
   captureKind?: NetPlayerState['captureKind'];
   captureMs?: number;
   webTimerMs?: number;
+  webAttackSlowed?: boolean;
+  carmillaStunned?: boolean;
+  wardMs?: number;
   burning?: boolean;
   slot: number;
   classId: string;
@@ -149,6 +159,7 @@ interface GuestBossPuppet {
 interface GuestProjPuppet {
   art: ProjectileArt;
   target: NetProjectileState;
+  webProgress?: number;
   x: number;
   groundY: number;
   z: number;
@@ -221,6 +232,11 @@ export class GuestWorldRenderer {
   public applySnapshot(snap: WorldSnapshot, mySlot: number): void {
     this.syncPlayers(snap.players, mySlot);
     this.syncEnemies(snap.enemies);
+    // The snapshot type in secret rooms still names the stage's final boss.
+    // Only the first live snapshot counts, even when a twin takes over the HUD.
+    if (!this.boss && snap.boss?.alive) {
+      soundEngine.playBossEntrance(snap.isSecretRoom ? midBossEntrance(snap.stageId) : snap.boss.type);
+    }
     this.boss = this.syncBoss(this.boss, snap.boss);
     this.secondBoss = this.syncBoss(this.secondBoss, snap.secondBoss ?? null);
     this.syncProjectiles(snap.projectiles);
@@ -372,8 +388,10 @@ export class GuestWorldRenderer {
     this.animTime += dtSec;
     const dtMs = dtSec * 1000;
     const lerp = Math.min(1, dtSec * 19);
+    let captive: GuestPlayerPuppet | undefined;
 
     for (const p of this.players.values()) {
+      if (p.captureKind === 'carmilla') captive = p;
       const prevX = p.x;
       const prevY = p.groundY;
       const prevZ = p.z;
@@ -521,9 +539,10 @@ export class GuestWorldRenderer {
 
       // Render player guard shield aura on Guest screen
       p.guardGfx.clear();
-      if (p.alive && (p.captureKind || p.webTimerMs)) {
+      if (p.alive && (p.captureKind || p.webTimerMs || p.carmillaStunned)) {
         p.guardGfx.setDepth(p.groundY + 26);
-        drawRestraint(p.guardGfx, p.x, p.groundY, p.captureKind, p.captureMs, p.webTimerMs);
+        drawRestraint(p.guardGfx, p.x, p.groundY, p.captureKind, p.captureMs, p.webTimerMs,
+          p.carmillaStunned, !!p.webAttackSlowed);
       }
       if (p.alive && p.guarding) {
         const cy = p.groundY - p.z - 40;
@@ -540,6 +559,13 @@ export class GuestWorldRenderer {
         p.guardGfx.beginPath();
         p.guardGfx.arc(p.x + p.facing * 5, cy, 31, startA + 0.08, endA - 0.08, false);
         p.guardGfx.strokePath();
+      }
+      if (p.wardMs && p.wardMs > 0) {
+        p.wardMs = Math.max(0, p.wardMs - dtMs);
+        if (p.alive) {
+          p.guardGfx.setDepth(p.groundY + 17);
+          drawWardDome(p.guardGfx, p.x, p.groundY, p.z, this.animTime + p.phase, Math.min(1, p.wardMs / 320));
+        }
       }
 
       const zRatio = Phaser.Math.Clamp(1 - p.z / 280, 0.35, 1);
@@ -691,7 +717,11 @@ export class GuestWorldRenderer {
         b.sprite.setPosition(Math.round(b.x), Math.round(b.groundY - b.z));
       }
       b.sprite.setDepth(b.groundY + 12);
-      b.artwork.sync(b, b.art);
+      // Keep the silk attached to the interpolated hero between snapshots.
+      const pose = b.art;
+      b.artwork.sync(b, captive && pose?.kind === 'arachne' && pose.prey
+        ? { ...pose, prey: { x: captive.x, y: captive.groundY } }
+        : pose);
       b.shadow.setPosition(Math.round(b.x), Math.round(b.groundY)).setDepth(b.groundY - 1);
     }
 
@@ -701,7 +731,10 @@ export class GuestWorldRenderer {
       pr.x += (target.x - pr.x) * follow;
       pr.groundY += (target.groundY - pr.groundY) * follow;
       pr.z += (target.z - pr.z) * follow;
-      pr.art.sync(dtSec, pr.x, pr.groundY, pr.z, target.vx, target.fromPlayer, target.inflictsPoison);
+      if (pr.webProgress !== undefined && target.webProgress !== undefined) {
+        pr.webProgress += (target.webProgress - pr.webProgress) * follow;
+      }
+      pr.art.sync(dtSec, pr.x, pr.groundY, pr.z, target.vx, target.fromPlayer, target.inflictsPoison, pr.webProgress);
     }
     for (const pool of this.firePools.values()) pool.advance(dtMs);
     for (const zone of this.sanctuaryZones.values()) zone.advance(dtMs);
@@ -864,7 +897,10 @@ export class GuestWorldRenderer {
       puppet.captureKind = ps.captureKind;
       puppet.captureMs = ps.captureMs;
       puppet.webTimerMs = ps.webTimerMs;
-      puppet.sprite.anims.timeScale = ps.webTimerMs && /^(attack|magic)/.test(puppet.animSuffix) ? 0.7 : 1;
+      puppet.webAttackSlowed = ps.webAttackSlowed;
+      puppet.carmillaStunned = ps.carmillaStunned;
+      puppet.wardMs = ps.wardMs;
+      puppet.sprite.anims.timeScale = ps.webAttackSlowed && /^(attack|magic)/.test(puppet.animSuffix) ? 0.7 : 1;
       puppet.sprite.setVisible(ps.captureKind !== 'mimic');
       puppet.shadow.setVisible(ps.captureKind !== 'mimic');
       if (ps.petrified) {
@@ -873,6 +909,10 @@ export class GuestWorldRenderer {
         puppet.sprite.setTintFill(0xffffff);
       } else if (!ps.alive) {
         puppet.sprite.setTint(0x6e5466);
+      } else if (ps.carmillaStunned) {
+        puppet.sprite.setTint(0xff95a3);
+      } else if (ps.webTimerMs && !ps.webAttackSlowed) {
+        puppet.sprite.setTint(0x5cff68);
       } else {
         puppet.sprite.clearTint();
       }
@@ -1101,6 +1141,7 @@ export class GuestWorldRenderer {
     }
     puppet.motionAction = nextBossMotion;
     if (!puppet.isSingleFrame) {
+      puppet.sprite.anims.timeScale = bs.animRate ?? 1;
       const bossAnim = this.resolveRemoteAnimKey(puppet.sprite.texture.key, bs.animKey, bs.animState);
       if (bossAnim && this.scene.anims.exists(bossAnim)) {
         if (puppet.sprite.anims.currentAnim?.key !== bossAnim) {
@@ -1124,10 +1165,10 @@ export class GuestWorldRenderer {
         puppet.target = pr;
         puppet.art.sprite.setAngle(pr.angle);
       } else {
-        const art = new ProjectileArt(this.scene, pr.kind, pr.x, pr.groundY, pr.z);
+        const art = new ProjectileArt(this.scene, pr.skin ?? pr.kind, pr.x, pr.groundY, pr.z);
         art.sprite.setAngle(pr.angle);
-        art.sync(0, pr.x, pr.groundY, pr.z, pr.vx, pr.fromPlayer, pr.inflictsPoison);
-        this.projectiles.set(pr.id, { art, target: pr, x: pr.x, groundY: pr.groundY, z: pr.z });
+        art.sync(0, pr.x, pr.groundY, pr.z, pr.vx, pr.fromPlayer, pr.inflictsPoison, pr.webProgress);
+        this.projectiles.set(pr.id, { art, target: pr, x: pr.x, groundY: pr.groundY, z: pr.z, webProgress: pr.webProgress });
       }
     }
 
@@ -1214,6 +1255,33 @@ export class GuestWorldRenderer {
         break;
       case 'lightning':
         showLightning(this.scene, ev);
+        break;
+      case 'boss_fx':
+        showBossImpact(this.scene, ev);
+        break;
+      case 'eye_launch':
+        showEyeLaunch(this.scene, ev);
+        break;
+      case 'hound_launch':
+        showHoundLaunch(this.scene, ev);
+        break;
+      case 'trap_volley':
+        showTrapVolley(this.scene, ev);
+        break;
+      case 'web_launch':
+        showWebLaunch(this.scene, ev);
+        break;
+      case 'web_land':
+        showWebLanding(this.scene, ev.x, ev.gy);
+        break;
+      case 'proj_hit':
+        showProjectileImpact(this.scene, ev.kind, ev.x, ev.y, ev.poison);
+        break;
+      case 'frost':
+        showFrostNova(this.scene, ev.x, ev.gy, ev.rx, ev.ry);
+        break;
+      case 'drain':
+        showBloodDrainStream(this.scene, ev.x, ev.y, ev.tx, ev.ty);
         break;
       case 'eclipse':
         this.hooks.onEclipse(ev);

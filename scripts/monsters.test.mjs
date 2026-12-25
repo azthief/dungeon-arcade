@@ -29,7 +29,7 @@ const humanoids = ['malakor', 'carmilla', 'ashvael'];
 
 test('every enemy animation and encounter form fits its deployed transparent atlas', () => {
   const ids = [...regular, ...humanoids, ...Object.keys(layouts)];
-  assert.equal(new Set(ids).size, 31);
+  assert.equal(new Set(ids).size, 32);
   let total = 0;
   for (const id of ids) {
     const config = json('scripts/monsters/' + id + '.json');
@@ -75,7 +75,7 @@ test('every enemy animation and encounter form fits its deployed transparent atl
     assert.equal(file.readUIntLE(24, 3) + 1, grid.width * grid.columns, id);
     assert.equal(file.readUIntLE(27, 3) + 1, grid.height * Math.ceil(count / grid.columns), id);
   }
-  assert.equal(total, 320);
+  assert.equal(total, 329);
 });
 
 test('special forms show the attack, petrification and exposed core on the host and guest clocks', () => {
@@ -101,6 +101,12 @@ test('special forms show the attack, petrification and exposed core on the host 
     ['vesper', 'breath_fire', 4],
     ['vesper', 'wing_rush', 5],
     ['vesper', 'wing_charge', 4],
+    ['crimson_dragon', 'breath_windup', 3],
+    ['crimson_dragon', 'breath_fire', 4],
+    ['crimson_dragon', 'swoop_rush', 5],
+    ['crimson_dragon', 'tail_slam', 6],
+    ['crimson_dragon', 'phase2_roar', 7],
+    ['crimson_dragon', 'landed_recover', 8],
     ['archdemon', 'chain_dash_rush', 8],
     ['ignis', 'idle', 0],
   ])

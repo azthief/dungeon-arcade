@@ -3,7 +3,7 @@ import Phaser from 'phaser';
 import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
-import { ASHVAEL_COUNTER, chooseBossMove } from '../systems/BossTactics';
+import { ASHVAEL_COUNTER, ASHVAEL_SLASH as slash, ASHVAEL_SLASH_RATE, chooseBossMove } from '../systems/BossTactics';
 
 type AshvaelMove = 'combo' | 'wave3' | 'teleport' | 'meteor' | 'beam' | 'summon' | 'chain_dash' | 'nova';
 
@@ -49,6 +49,7 @@ export class BossAshvael extends BossBase {
   public readonly hudBarColorPhase2 = 0xe61c4f;
   public override readonly hudBarColorPhase3 = 0xff2b38;
   public readonly hudBorderColor = 0xff4275;
+  public override readonly elementalResistances = ['dark'] as const;
 
   private state: AshvaelState = 'intro';
   private stateTimer = 1200;
@@ -79,7 +80,14 @@ export class BossAshvael extends BossBase {
       this.applyScaleMultiplier(1.14);
     }
     this.playAnim('idle');
-    soundEngine.playBossRoar();
+    soundEngine.playBossEntrance('ashvael');
+  }
+
+  public override playAnim(suffix: string, ignoreIfPlaying = true, rate = 1): void {
+    super.playAnim(suffix, ignoreIfPlaying);
+    // Phaser keeps timeScale between animations, including an interrupting stun.
+    this.sprite.anims.timeScale = rate;
+    if (rate !== 1) this.setMotionAction(this.motionAction, this.motionActionDuration / rate);
   }
 
   public override getHitTargets() {
@@ -348,11 +356,11 @@ export class BossAshvael extends BossBase {
         if (this.stateTimer <= 0) {
           this.facing = dx >= 0 ? 1 : -1;
           this.state = 'combo_hit2';
-          this.stateTimer = 340;
+          this.stateTimer = slash.heavy.swingMs + slash.heavy.recoveryMs;
           this.hitTriggered = false;
           this.vx = this.facing * 290;
-          this.playAnim('attack3', false);
-          this.callbacks.onBossAttackSlash?.(this, 'heavy', 0xc752ff);
+          this.playAnim('attack3', false, ASHVAEL_SLASH_RATE);
+          this.callbacks.onBossAttackSlash?.(this, 'heavy', 0xff5821);
           soundEngine.playSwing(0.62);
         }
         break;
@@ -360,24 +368,14 @@ export class BossAshvael extends BossBase {
       case 'combo_hit2': {
         this.stateTimer -= dtMs;
         this.vx *= Math.pow(0.12, dtSec);
-        if (!this.hitTriggered && this.stateTimer <= 220) {
+        if (!this.hitTriggered && this.stateTimer <= slash.heavy.recoveryMs) {
           this.hitTriggered = true;
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(190, 0.011);
           if (Math.abs(player.x - (this.x + this.facing * 72)) <= 112 && absY <= 48 && player.z < 64) {
             this.callbacks.onBossMeleeHit(24 + this.phase * 3, 300, 215);
           }
-          // Launch a short-range eclipse shockwave on the heavy 2nd hit
-          this.callbacks.onSpawnProjectile(
-            'eclipse_slash',
-            this.x + this.facing * 50,
-            this.groundY,
-            24,
-            this.facing * 390,
-            0,
-            18 + this.phase * 2,
-            1450
-          );
+          this.releaseSlash('heavy');
         }
         if (this.stateTimer <= 0) {
           this.enterRecover(this.phase === 3 ? 380 : 540);
@@ -395,33 +393,19 @@ export class BossAshvael extends BossBase {
         if (this.stateTimer <= 0) {
           this.sprite.clearTint();
           this.state = 'wave3_fire';
-          this.stateTimer = 380;
+          this.stateTimer = slash.wave.swingMs + slash.wave.recoveryMs;
           this.hitTriggered = false;
-          this.playAnim('attack2', false);
+          this.playAnim('attack2', false, ASHVAEL_SLASH_RATE);
         }
         break;
       }
       case 'wave3_fire': {
         this.stateTimer -= dtMs;
-        if (!this.hitTriggered && this.stateTimer <= 260) {
+        if (!this.hitTriggered && this.stateTimer <= slash.wave.recoveryMs) {
           this.hitTriggered = true;
           soundEngine.playMagic();
           this.callbacks.onCameraShake(150, 0.008);
-          const vys = this.phase === 3 ? [-110, -55, 0, 55, 110] : [-78, 0, 78];
-          const spdX = this.phase === 3 ? 420 : 350;
-          const dmg = 17 + this.phase * 2;
-          for (const vy of vys) {
-            this.callbacks.onSpawnProjectile(
-              'eclipse_slash',
-              this.x + this.facing * 46,
-              this.groundY,
-              30,
-              this.facing * spdX,
-              vy,
-              dmg,
-              2100
-            );
-          }
+          this.releaseSlash('wave');
         }
         if (this.stateTimer <= 0) {
           this.enterRecover(this.phase === 3 ? 360 : 540);
@@ -477,6 +461,11 @@ export class BossAshvael extends BossBase {
         if (!this.hitTriggered && this.stateTimer <= 240) {
           this.hitTriggered = true;
           this.callbacks.onCameraShake(180, 0.011);
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'teleport_burst', x: this.x, y: this.groundY,
+            color: this.phase === 3 ? 0xff2458 : 0xb84dff, accent: 0xffd066, scale: 1.08,
+          });
+          this.callbacks.onBossAttackSlash?.(this, 'heavy', this.phase === 3 ? 0xff2458 : 0xc752ff);
           if (this.sprite.visible) this.callbacks.onSpawnAfterimage?.(
             this.x,
             this.groundY,
@@ -674,15 +663,15 @@ export class BossAshvael extends BossBase {
         this.vx = 0;
         this.vy = 0;
         this.stateTimer -= dtMs;
-        const progress = Phaser.Math.Clamp(1 - this.stateTimer / 860, 0, 1);
+        const progress = Phaser.Math.Clamp(1 - this.stateTimer / slash.nova.windupMs, 0, 1);
         this.mark = { shape: 'nova', x: this.x, y: this.groundY, progress };
         this.sprite.setTint(Math.floor(this.stateTimer / 65) % 2 === 0 ? 0xff4268 : 0xffe082);
         if (this.stateTimer <= 0) {
           this.sprite.clearTint();
           this.state = 'nova_burst';
-          this.stateTimer = 420;
+          this.stateTimer = slash.nova.swingMs + slash.nova.recoveryMs;
           this.hitTriggered = false;
-          this.playAnim('attack3', false);
+          this.playAnim('attack3', false, ASHVAEL_SLASH_RATE);
         }
         break;
       }
@@ -690,10 +679,14 @@ export class BossAshvael extends BossBase {
         this.vx = 0;
         this.vy = 0;
         this.stateTimer -= dtMs;
-        if (!this.hitTriggered && this.stateTimer <= 320) {
+        if (!this.hitTriggered && this.stateTimer <= slash.nova.recoveryMs) {
           this.hitTriggered = true;
           soundEngine.playMegaCrash();
           this.callbacks.onCameraShake(340, 0.016);
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'eclipse_nova', x: this.x, y: this.groundY,
+            color: this.round === 2 ? 0xff3b22 : 0xff2458, accent: 0xffd066, scale: this.round === 2 ? 1.18 : 1.0,
+          });
           this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '전방위 일식 충격파!', '#ff4268');
 
           // Close-range ground shockwave (jumpable!)
@@ -718,10 +711,11 @@ export class BossAshvael extends BossBase {
               this.x + Math.sign(d.vx) * 28,
               this.groundY,
               24,
-              d.vx,
-              d.vy,
+              d.vx * ASHVAEL_SLASH_RATE,
+              d.vy * ASHVAEL_SLASH_RATE,
               22,
-              1950
+              1950,
+              'ashvael_slash'
             );
           });
         }
@@ -747,9 +741,46 @@ export class BossAshvael extends BossBase {
     this.updateBasePhysics(dtSec, minX, maxX);
   }
 
+  private releaseSlash(style: 'wave' | 'heavy'): void {
+    const { height, forward } = slash[style];
+    const x = this.x + this.facing * forward;
+    this.callbacks.onBossImpactVfx?.({
+      t: 'boss_fx', kind: 'ashvael_slash', slash: style, x, y: this.groundY, z: height, facing: this.facing,
+    });
+    const heavy = style === 'heavy';
+    const lanes = heavy ? [0] : this.phase === 3 ? [-110, -55, 0, 55, 110] : [-78, 0, 78];
+    const speed = heavy ? slash.heavy.speed : (this.phase === 3 ? 420 : 350) * ASHVAEL_SLASH_RATE;
+    for (const vy of lanes) {
+      this.callbacks.onSpawnProjectile(
+        'eclipse_slash', x, this.groundY, height, this.facing * speed, vy * ASHVAEL_SLASH_RATE,
+        (heavy ? 18 : 17) + this.phase * 2, heavy ? 1450 : 2100, 'ashvael_slash'
+      );
+    }
+  }
+
+  private get waveWindupMs(): number {
+    return this.phase === 3 ? slash.wave.fastWindupMs : slash.wave.windupMs;
+  }
+
+  private slashPose() {
+    if (!this.alive || this.stunTimer > 0 || this.transformingToRound2) return;
+    const style = this.state === 'wave3_windup' || this.state === 'wave3_fire' ? 'wave'
+      : this.state === 'nova_windup' || this.state === 'nova_burst' ? 'nova'
+      : this.state === 'combo_hit2' ? 'heavy' : undefined;
+    if (!style) return;
+    const preparing = this.state.endsWith('_windup');
+    if (!preparing && this.hitTriggered) return;
+    const { swingMs, recoveryMs } = slash[style];
+    const duration = swingMs + (style === 'wave' ? this.waveWindupMs : style === 'nova' ? slash.nova.windupMs : 0);
+    const remaining = this.stateTimer + (preparing ? swingMs : -recoveryMs);
+    return { slash: style, windup: Phaser.Math.Clamp(1 - remaining / duration, 0, 1) } as const;
+  }
+
   public override getArtPose(): BossPose | undefined {
-    if (this.round !== 2 && this.phase < 2 && !this.mark && !this.ray && !this.guardMs && this.state !== 'counter_windup') return;
+    const charge = this.slashPose();
+    if (this.round !== 2 && this.phase < 2 && !charge && !this.mark && !this.ray && !this.guardMs && this.state !== 'counter_windup') return;
     return {
+      ...charge,
       ray: this.ray,
       mark: this.mark,
       kind: this.round === 2 ? 'archdemon' : 'corona', t: this.auraTime, state: this.guardMs ? 'guard' : this.state,
@@ -785,13 +816,17 @@ export class BossAshvael extends BossBase {
       this.setMotionAction('windup', this.stateTimer);
     } else if (chosen === 'wave3') {
       this.state = 'wave3_windup';
-      this.stateTimer = this.phase === 3 ? 440 : 560;
+      this.stateTimer = this.waveWindupMs;
       this.playAnim('magic');
     } else if (chosen === 'teleport') {
       this.state = 'teleport_vanish';
       this.stateTimer = 240;
       this.playAnim('magic', false);
       soundEngine.playTeleport();
+      this.callbacks.onBossImpactVfx?.({
+        t: 'boss_fx', kind: 'teleport_burst', x: this.x, y: this.groundY,
+        color: 0xb84dff, accent: 0xff3b78, scale: 0.92,
+      });
     } else if (chosen === 'meteor') {
       this.state = 'meteor_cast';
       this.stateTimer = 960;
@@ -817,7 +852,7 @@ export class BossAshvael extends BossBase {
       this.setMotionAction('windup', this.stateTimer);
     } else {
       this.state = 'nova_windup';
-      this.stateTimer = 860;
+      this.stateTimer = slash.nova.windupMs;
       this.playAnim('magic', false);
       soundEngine.playTrapTelegraph();
     }

@@ -1,7 +1,6 @@
 import { Ink, bone, gold, ink, steel } from './boss/Ink';
 
-// Bake once at boot. Keep the old dimensions and floor pivots, including the
-// second frame of the ordinary and sanctuary chest sheets.
+// Bake once at boot. Chest frames share a floor pivot across all three states.
 function bake(width: number, height: number, draw: (d: Ink) => void): HTMLCanvasElement {
   const hi = document.createElement('canvas');
   hi.width = width * 2;
@@ -87,25 +86,30 @@ function debris(d: Ink) {
   d.jewel(6, -3, 3.5, '#d82648');
 }
 
-function coffer(d: Ink, open: boolean, grand: boolean) {
+function coffer(d: Ink, frame: number, grand: boolean) {
   const bands = grand ? gold : steel;
   const trim = d.metal(-40, 39, bands);
-  if (open) {
+  if (frame !== 0) {
     d.path('M-22 -21L-25 -47Q0 -53 25 -47L22 -21Z', d.metal(-50, 27, wood));
     d.path('M-19 -23L-21 -43Q0 -47 21 -43L19 -23Z', '#25111b', bronze[1], 2);
-    d.oval(0, -25, 23, 6, '#ffb138', ink);
-    for (const [x, y] of [
-      [-18, -29],
-      [17, -28],
-      [7, -31],
-      [-6, -33],
-      [-12, -29],
-      [0, -28],
-      [12, -27],
-    ]) {
-      d.oval(x, y, 5, 2.7, d.grad(x, y - 2, 0, 4, gold), '#793c18', 0.9);
+    if (frame === 1) {
+      d.oval(0, -25, 23, 6, '#ffb138', ink);
+      for (const [x, y] of [
+        [-18, -29],
+        [17, -28],
+        [7, -31],
+        [-6, -33],
+        [-12, -29],
+        [0, -28],
+        [12, -27],
+      ]) {
+        d.oval(x, y, 5, 2.7, d.grad(x, y - 2, 0, 4, gold), '#793c18', 0.9);
+      }
+      d.glow(0, -31, 25, '#ffb82c');
+    } else {
+      d.path('M-25 -25L-20 -32H20L25 -25Z', d.metal(-32, 7, wood));
+      d.path('M-21 -25L-18 -30H18L21 -25Z', '#100a10', null);
     }
-    d.glow(0, -31, 25, '#ffb82c');
   } else {
     d.path('M-25 -22V-31Q-24 -44 -14 -44H14Q24 -44 25 -31V-22Z', d.metal(-44, 22, wood));
     d.stroke('M-22 -38H22M-24 -32H24M-24 -26H24', '#4a2020', 1.5);
@@ -126,15 +130,16 @@ function coffer(d: Ink, open: boolean, grand: boolean) {
 
 export function treasureSheet(kind: 'chest' | 'urn' | 'grand'): HTMLCanvasElement {
   const width = kind === 'urn' ? 56 : kind === 'grand' ? 76 : 64;
-  return bake(width * 2, 64, (d) => {
-    for (const frame of [0, 1])
+  const frames = kind === 'urn' ? 2 : 3;
+  return bake(width * frames, 64, (d) => {
+    for (let frame = 0; frame < frames; frame++)
       d.at(
         (frame + 0.5) * width,
         57,
         0,
         () => {
           if (kind === 'urn') frame ? debris(d) : amphora(d);
-          else coffer(d, frame === 1, kind === 'grand');
+          else coffer(d, frame, kind === 'grand');
         },
         kind === 'grand' ? 1.18 : 1,
         1

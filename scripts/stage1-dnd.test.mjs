@@ -36,9 +36,7 @@ const {
   module: { STAGE_DEFS },
 } = await runnerImport('./src/data/stages.ts');
 
-const {
-  module: { HolyFirePool, Projectile },
-} = await runnerImport('./src/entities/Projectile.ts', {
+const headless = {
   resolve: {
     alias: {
       phaser: 'virtual:renderer',
@@ -47,18 +45,26 @@ const {
   },
   plugins: [
     {
-      name: 'headless-stage1-projectiles',
+      name: 'headless-stage1',
       resolveId(id) {
         if (id === 'virtual:renderer') return '\0renderer';
         if (id === 'virtual:sound') return '\0sound';
       },
       load(id) {
-        if (id === '\0renderer') return 'export default {}';
+        if (id === '\0renderer') return 'export default { Math: { Clamp: (n, lo, hi) => Math.min(hi, Math.max(lo, n)) } }';
         if (id === '\0sound') return 'export const soundEngine = { playHolyWater() {} };';
       },
     },
   ],
-});
+};
+
+const {
+  module: { HolyFirePool, Projectile },
+} = await runnerImport('./src/entities/Projectile.ts', headless);
+
+const {
+  module: { DestructibleProp, FieldPickup, OpenChest },
+} = await runnerImport('./src/entities/PropAndPickup.ts', headless);
 
 function projectileFixture() {
   const live = new Set();
@@ -68,8 +74,9 @@ function projectileFixture() {
       key,
       frame: { name: frame },
       angle: 0,
-      setTexture(k) {
+      setTexture(k, frame) {
         this.key = k;
+        this.frame.name = frame;
         return this;
       },
       setFrame(n) {
@@ -198,6 +205,41 @@ test('non-mage heroes start with oil and hammers, and merchants stock both acros
   }
   assert.ok(oilStocked >= 3);
   assert.ok(hammerStocked >= 3);
+});
+
+test('only collecting the last drop from a chest empties it, even with overlapping loot', () => {
+  const { scene } = projectileFixture();
+  const prop = new DestructibleProp(scene, 'chest', 100, 400);
+  prop.sprite.visible = false;
+  assert.equal(prop.syncState(0, true), true);
+  const chest = prop.openChest;
+  const gold = new FieldPickup(scene, 'gold', 100, 400, { chest });
+  const bonus = new FieldPickup(scene, 'meat', 100, 400, { chest });
+  const other = new FieldPickup(scene, 'gold', 100, 400);
+  gold.collect();
+  gold.collect();
+  assert.equal(prop.sprite.frame.name, 1);
+  assert.equal(chest.empty, false);
+  bonus.collect();
+  assert.equal(chest.empty, true);
+  assert.equal(other.active, true);
+  assert.equal(prop.syncState(0, true), false);
+  assert.equal(prop.sprite.frame.name, 2);
+});
+
+test('a guest can receive an already empty grand chest without spawning local drops', () => {
+  const { scene } = projectileFixture();
+  const sprite = scene.add.sprite(520, 402, 'prop_grand_chest', 0);
+  let stopped = 0;
+  const glow = { visible: true, setFillStyle() {}, setVisible(value) { this.visible = value; } };
+  scene.tweens = { killTweensOf(target) { assert.equal(target, glow); stopped++; } };
+  const chest = new OpenChest(sprite, glow);
+  chest.setEmpty();
+  chest.setEmpty();
+  assert.equal(sprite.key, 'prop_grand_chest');
+  assert.equal(sprite.frame.name, 2);
+  assert.equal(glow.visible, false);
+  assert.equal(stopped, 1);
 });
 
 test('every campaign stage places valid trapped chests and only alive Sylvia can detect and disarm them', () => {

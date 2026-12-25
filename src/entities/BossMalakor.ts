@@ -45,7 +45,7 @@ export class BossMalakor extends BossBase {
     this.facing = -1;
     this.callbacks = callbacks;
     this.playAnim('idle');
-    soundEngine.playBossRoar();
+    soundEngine.playBossEntrance('malakor');
   }
 
   public override getArtPose(): BossPose | undefined {
@@ -202,6 +202,10 @@ export class BossMalakor extends BossBase {
           this.hitTriggered = true;
           soundEngine.playBossSlam();
           this.callbacks.onCameraShake(240, 0.012);
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'earth_slam', x: this.x + this.facing * 54, y: this.groundY,
+            color: 0xff4c28, accent: 0xffe078, scale: 1.05,
+          });
           // Direct slam hitbox
           if (Math.abs(player.x - (this.x + this.facing * 60)) <= 98 && absY <= 44 && player.z < 50) {
             this.callbacks.onBossMeleeHit(this.phase === 2 ? 28 : 22, 260, 220);

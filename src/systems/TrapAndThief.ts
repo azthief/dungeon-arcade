@@ -6,6 +6,7 @@ export const WAR_HAMMER_BOSS_DIMINISHED_STUN_MS = 320;
 export const WAR_HAMMER_BOSS_COOLDOWN_MS = 2500;
 export const OIL_POOL_BASE_DAMAGE = 12;
 export const OIL_POOL_LARGE_MULT = 1.35;
+export const TRAP_ARROW = { offset: 18, height: 28, speed: 690 } as const;
 
 const LARGE_OIL_FOES = new Set<RegularEnemyType>([
   'giant_skeleton',
@@ -51,7 +52,7 @@ export const CHEST_TRAPS: Record<
     damage: 16,
     radiusX: 34,
     radiusY: 26,
-    arrowSpeedX: 460,
+    arrowSpeedX: TRAP_ARROW.speed,
   },
   fire_blast: {
     nameKo: '폭발 함정',

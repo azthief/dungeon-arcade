@@ -344,8 +344,8 @@ export const STAGE_2B_DEF: StageDefinition = {
   ],
   gimmicks: [
     { id: 'st2b_chain_1', type: 'chandelier_drop', x: 500, groundY: 360, labelKo: '[타격] 샹들리에 사슬 절단' },
-    { id: 'st2b_altar_1', type: 'blood_altar', x: 1200, groundY: 366, maxHp: 130, labelKo: '적월의 제단 ① [파괴 목표]' },
-    { id: 'st2b_altar_2', type: 'blood_altar', x: 1480, groundY: 444, maxHp: 130, labelKo: '적월의 제단 ② [파괴 목표]' },
+    { id: 'st2b_altar_1', type: 'blood_altar', x: 1200, groundY: 366, maxHp: 130, labelKo: '제단 ① 파괴' },
+    { id: 'st2b_altar_2', type: 'blood_altar', x: 1480, groundY: 444, maxHp: 130, labelKo: '제단 ② 파괴' },
     { id: 'st2b_chain_2', type: 'chandelier_drop', x: 1810, groundY: 360, labelKo: '[타격] 대성소 샹들리에 낙하' },
     { id: 'st2b_chain_3', type: 'chandelier_drop', x: 2860, groundY: 360, labelKo: '[타격] 예배당 샹들리에 낙하' },
   ],
@@ -533,7 +533,7 @@ export const STAGE_3_DEF: StageDefinition = {
       triggerX: 430,
       lockMinX: 80,
       lockMaxX: 1040,
-      bannerText: 'WAVE 1 — 화염뱀의 세 갈래 불길',
+      bannerText: 'WAVE 1 — 화염뱀의 도약',
       spawns: [
         { type: 'hellhound', offsetX: 440, groundY: 382 },
         { type: 'magma_spider', offsetX: 520, groundY: 442, delayMs: 280 },
@@ -594,7 +594,7 @@ export const STAGE_3_DEF: StageDefinition = {
       lockMinX: 3560,
       lockMaxX: 4520,
       isBoss: true,
-      bannerText: 'BOSS — 철혈의 용광로 거수 이그니스 [마법 면역 · 주먹 파괴 → 노심 개방!]',
+      bannerText: 'BOSS — 이그니스 [마법 면역 · 양쪽 주먹을 모두 파괴해 노심 개방!]',
       spawns: [],
     },
   ],

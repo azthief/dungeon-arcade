@@ -12,7 +12,8 @@ import {
   StageResultData,
   WeaponId,
 } from '../types/game';
-import { ProjectileKind } from '../entities/Projectile';
+import type { ProjectileKind, ProjectileSkin } from '../entities/Projectile';
+import type { CaptureKind } from '../graphics/Restraint';
 import { TelegraphStrikeStyle } from '../entities/BossBase';
 import { KnockdownPhase } from '../entities/Fighter';
 
@@ -91,9 +92,11 @@ export interface GuestTransitionStatePacket {
 export type GuestToHostPayload = GuestInputPacket | GuestActionPacket | GuestTransitionStatePacket;
 
 export interface NetPlayerState {
-  captureKind?: 'ghoul' | 'mimic';
+  captureKind?: CaptureKind;
   captureMs?: number;
   webTimerMs?: number;
+  webAttackSlowed?: boolean;
+  carmillaStunned?: boolean;
   petrified?: boolean;
   burning?: boolean;
   awakened?: boolean;
@@ -144,6 +147,7 @@ export interface NetPlayerState {
   heroXp?: number;
   cursedSwings?: number;
   sunBuffMs?: number;
+  wardMs?: number;
   ringSlots: Array<{ id: RingItemId; count: number }>;
   ringOpen: boolean;
 }
@@ -183,6 +187,7 @@ export interface NetBossState {
   facing: 1 | -1;
   animKey: string;
   animState?: string;
+  animRate?: number;
   motion?: string;
   motionProg?: number;
   hp: number;
@@ -198,8 +203,10 @@ export interface NetBossState {
 export interface NetProjectileState {
   id: number;
   kind: ProjectileKind;
+  skin?: ProjectileSkin;
   fromPlayer: boolean;
   inflictsPoison?: boolean;
+  webProgress?: number;
   x: number;
   groundY: number;
   z: number;
@@ -228,6 +235,7 @@ export interface NetPickupState {
 export interface NetPropState {
   idx: number;
   broken: boolean;
+  chestEmpty?: boolean;
   hp: number;
   trapDetected?: boolean;
   trapDisarmed?: boolean;
@@ -267,6 +275,15 @@ export interface NetStrikeState {
 export type NetVfxEvent =
   | import('../graphics/fx/SpellEffects').Cast
   | import('../graphics/fx/Lightning').Lightning
+  | import('../graphics/fx/BossImpacts').BossBurstEffect
+  | import('../graphics/fx/CombatFx').EyeLaunch
+  | import('../graphics/fx/CombatFx').HoundLaunch
+  | import('../graphics/fx/CombatFx').TrapVolley
+  | import('../graphics/fx/CombatFx').WebLaunch
+  | { t: 'web_land'; x: number; gy: number }
+  | { t: 'proj_hit'; kind: ProjectileKind; x: number; y: number; poison?: boolean }
+  | { t: 'frost'; x: number; gy: number; rx: number; ry: number }
+  | { t: 'drain'; x: number; y: number; tx: number; ty: number }
   | { t: 'award'; result: import('../systems/ArcadeCombat').Award }
   | { t: 'voice'; slot: number; classId: ClassId; cue: import('../audio/HeroVoices').VoiceCue }
   | import('../graphics/EclipseFx').EclipseEffect
@@ -335,7 +352,7 @@ export interface WorldSnapshot {
   gimmicks?: NetGimmickState[];
   rockfall?: NetRockfall;
   strikes: NetStrikeState[];
-  secretDoors: Array<{ id: string; cleared: boolean }>;
+  secretDoors: Array<{ id: string; cleared: boolean; open?: boolean }>;
   sunBellRings?: number;
   sunBellAwakened?: boolean;
   difficulty?: import('../systems/ArcadeRun').RunDifficulty;
@@ -347,9 +364,11 @@ export interface WorldSnapshot {
     remainingCredits: number;
   } | null;
   secretRoom?: {
+    exitPrompt?: boolean;
     cleared: boolean;
     chestSpawned: boolean;
     chestOpened: boolean;
+    chestEmpty?: boolean;
   };
   events: NetVfxEvent[];
 }

@@ -4,7 +4,9 @@ import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
 import { STAGE1_CONFIG } from '../data/stage1';
-import { chooseBossMove } from '../systems/BossTactics';
+import { chooseBossMove, OSSIAN_SKULLS } from '../systems/BossTactics';
+
+const { barrage, warp } = OSSIAN_SKULLS;
 
 type OssianMove = 'beam' | 'barrage' | 'gaze' | 'awaken' | 'warp' | 'curse';
 
@@ -29,7 +31,7 @@ type OssianState =
  * Giant floating bone-sphere monster with a central tracking abyssal eye & 6 writhing eye-stalks!
  * Patterns:
  * 1. Sweeping Necro Eye-Beam (central eye fires a sweeping cyan-violet laser lane!)
- * 2. 6-Stalk Soul Barrage (fan of spectral soul orbs from all eye stalks)
+ * 2. The forward eye stalks channel a fan of skulls through a single rift.
  * 3. Room-wide Gaze of Petrification (turn away before the flash)
  * 4. Cursed Necro-Bolt Pillars (telegraphed floor strikes)
  * 5. Spectral Teleport + Statue Awakening
@@ -42,6 +44,7 @@ export class BossOssian extends BossBase {
   public readonly hudBarColorPhase1 = 0x26b8d9;
   public readonly hudBarColorPhase2 = 0x9b5cff;
   public readonly hudBorderColor = 0x4cf0ff;
+  public override readonly elementalResistances = ['dark'] as const;
 
   private state: OssianState = 'intro';
   private stateTimer = 1100;
@@ -73,7 +76,7 @@ export class BossOssian extends BossBase {
 
     // Hide humanoid fallback sprite — render full giant floating Beholder!
     this.sprite.setVisible(false);
-    soundEngine.playBossRoar();
+    soundEngine.playBossEntrance('ossian');
   }
 
   public override getHitTargets() {
@@ -306,19 +309,16 @@ export class BossOssian extends BossBase {
         if (!this.hitTriggered) {
           this.hitTriggered = true;
           soundEngine.playMagic();
-          const count = this.phase === 2 ? 5 : 3;
-          const speed = this.phase === 2 ? 320 : 275;
-          const vySpread = this.phase === 2 ? [-92, -46, 0, 46, 92] : [-58, 0, 58];
-          for (let i = 0; i < count; i++) {
+          const { speed, spread, damage } = this.phase === 2 ? barrage.enraged : barrage.normal;
+          const x = this.x + this.facing * barrage.forward;
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'ossian_barrage', x, y: this.groundY, z: barrage.height,
+            facing: this.facing, color: this.phase === 2 ? 0xbb74ff : 0x40eeff,
+          });
+          for (const vy of spread) {
             this.callbacks.onSpawnProjectile(
-              'soul_orb',
-              this.x + this.facing * 42,
-              this.groundY,
-              46,
-              this.facing * speed,
-              vySpread[i],
-              this.phase === 2 ? 18 : 14,
-              2150
+              'soul_orb', x, this.groundY, barrage.height, this.facing * speed,
+              vy, damage, 2150, 'ossian_skull'
             );
           }
         }
@@ -386,18 +386,26 @@ export class BossOssian extends BossBase {
           this.mark = undefined;
           soundEngine.playTeleport();
           this.state = 'teleport_arrive';
-          this.stateTimer = 360;
+          this.stateTimer = warp.arriveMs;
           this.hitTriggered = false;
         }
         break;
       }
 
       case 'teleport_arrive': {
-        if (!this.hitTriggered && this.stateTimer <= 200) {
+        if (!this.hitTriggered && this.stateTimer <= warp.arriveMs - warp.windupMs) {
           this.hitTriggered = true;
           this.callbacks.onCameraShake(140, 0.006);
-          this.callbacks.onSpawnProjectile('soul_orb', this.x + 24, this.groundY, 44, 240, 0, 14, 1500);
-          this.callbacks.onSpawnProjectile('soul_orb', this.x - 24, this.groundY, 44, -240, 0, 14, 1500);
+          this.callbacks.onBossImpactVfx?.({
+            t: 'boss_fx', kind: 'ossian_warp', x: this.x, y: this.groundY, z: warp.height,
+            color: this.phase === 2 ? 0xbb74ff : 0x40eeff,
+          });
+          for (const dir of [1, -1]) {
+            this.callbacks.onSpawnProjectile(
+              'soul_orb', this.x + dir * warp.forward, this.groundY, warp.height,
+              dir * warp.speed, 0, 14, 1500, 'ossian_skull'
+            );
+          }
         }
         if (this.stateTimer <= 0) {
           this.state = 'recover';
@@ -460,7 +468,7 @@ export class BossOssian extends BossBase {
       this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '심연 마안 광선!', '#7ef4ff');
     } else if (move === 'barrage') {
       this.state = 'barrage_windup';
-      this.stateTimer = 520;
+      this.stateTimer = barrage.windupMs;
       soundEngine.playTrapTelegraph();
     } else if (move === 'gaze') {
       this.state = 'petrify_windup';
@@ -487,7 +495,12 @@ export class BossOssian extends BossBase {
   }
 
   public override getArtPose(): BossPose {
+    let windup: number | undefined;
+    if (this.state === 'barrage_windup') windup = 1 - this.stateTimer / barrage.windupMs;
+    else if (this.state === 'barrage_fire' && !this.hitTriggered) windup = 1;
+    else if (this.state === 'teleport_arrive' && !this.hitTriggered) windup = (warp.arriveMs - this.stateTimer) / warp.windupMs;
     return {
+      windup,
       ray: this.ray,
       mark: this.mark,
       kind: 'ossian', t: this.animTime, state: this.state, phase: this.phase,

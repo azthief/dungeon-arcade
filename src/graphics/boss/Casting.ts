@@ -1,6 +1,9 @@
 import type { BossPose, FistPose } from './Pose';
 import { Ink } from './Ink';
-import { crackle, flare, wheel } from './Spells';
+import { flare, wheel } from './Spells';
+import { bossFrame } from './BossFrames';
+import { boltPath } from '../fx/Bolt';
+import { IGNIS_VENT } from '../../systems/BossTactics';
 
 const tau = 2 * Math.PI;
 
@@ -55,13 +58,55 @@ function gust(d: Ink, t: number, color: string, size = 1) {
 
 function storm(d: Ink, t: number, x: number, y: number, r: number, color: string) {
   d.at(x, y, 0, () => {
-    d.glow(0, 0, r, color, 0.47);
-    for (let i = 0; i < 5; i++) {
-      const a = i * tau / 5 + t * 1.32;
-      const length = r * (0.72 + Math.sin(15 * t + 2 * i) * 0.23);
-      d.at(0, 0, a, () => crackle(d, t + i * 0.11, length, length * 0.22, color, 0.75));
+    const c = d.c;
+    const radius = r * (0.28 + 0.024 * Math.sin(21 * t));
+    const halo = color.startsWith('#ff') ? '#f12413' : '#3e46ff';
+    d.glow(0, 0, r, halo, 0.54);
+    c.globalCompositeOperation = 'lighter';
+    // Short-lived forks converge in staggered waves on a rotating ball of charge.
+    for (let i = 0; i < 9; i++) {
+      const cycle = 4.6 * t + i * 0.618;
+      const seed = Math.floor(cycle) * 17531 + i * 73;
+      const u = cycle % 1;
+      const length = r * (1.03 - u * 0.48);
+      d.at(0, 0, 2.4 * i + t * 1.6 + 0.51 * Math.sin(seed), () => {
+        c.globalAlpha *= Math.sin(u * Math.PI);
+        const path = new Path2D();
+        const pts = boltPath([0, 0], [length, 0], seed);
+        for (const pt of pts) {
+          pt[1] *= 1.7;
+          path.lineTo(...pt);
+        }
+        const branch = pts[Math.floor(pts.length / 2)];
+        path.moveTo(...branch);
+        for (const pt of boltPath(branch, [length * 0.82, (i % 2 ? 1 : -1) * length * 0.29], seed + 53)) {
+          path.lineTo(...pt);
+        }
+        c.lineWidth = 3.2;
+        c.strokeStyle = d.grad(0, 0, length, 0, [halo, color + '6e', color + '00']);
+        c.stroke(path);
+        c.lineWidth = 0.8;
+        c.strokeStyle = d.grad(0, 0, length, 0, ['#ffffff', '#edffff', color + '00']);
+        c.stroke(path);
+      });
     }
-    flare(d, 0, 0, 18, color, t);
+    for (let i = 0; i < 23; i++) {
+      const u = (i * 0.61 + t * 1.53) % 1;
+      d.at(0, 0, i * 2.4 + u * u * 2.9, () => {
+        const a = r * (1 - 0.93 * u);
+        c.globalAlpha *= Math.sin(u * Math.PI);
+        d.oval(a, 0, 1.6 + 3 * u, 0.8, i % 3 ? color : '#ffffff', null);
+      });
+    }
+    d.glow(0, 0, radius * 2.1, color);
+    d.glow(0, 0, radius * 1.12, '#efffff', 0.99);
+    for (let i = 0; i < 3; i++) {
+      d.at(0, 0, i * 2.1 + t * (i % 2 ? 4.6 : -3.9), () => {
+        d.path('M-1.44 0C-1.5 -1.09 0 -1.44 1.28 -0.33C0 -1.23 -1.1 -0.96 -1.44 0',
+          d.grad(-1.5, 0, 3, 0, [color + '00', '#ffffff', color + '00']), null);
+      }, radius * (1.1 + i * 0.28), radius);
+    }
+    d.at(0, 0, 0, () => d.glow(0, 0, 1, '#ffffff', 0.83), radius * 2.8, 1.55);
   });
 }
 
@@ -71,10 +116,9 @@ function crimson(d: Ink, p: BossPose) {
   const { t, state } = p;
   const spider = p.phase > 1;
   const rose = '#ff3568';
-  if (state === 'siphon_cast' || state === 'phase2_roar' || state === 'wave_windup') {
-    const siphon = state === 'siphon_cast' || state === 'phase2_roar';
+  if (state === 'siphon_cast' || state === 'phase2_roar') {
     d.at(spider ? 49 : 42, spider ? -77 : -65, 0, () => {
-      const r = siphon ? 51 : 32;
+      const r = 51;
       d.glow(0, 0, r, rose);
       for (let i = 0; i < 8; i++) {
         d.at(0, 0, i * tau / 8 + Math.sin(t * 3) * 0.18, () => {
@@ -83,14 +127,13 @@ function crimson(d: Ink, p: BossPose) {
           flare(d, f * 42, 0, 6.4, rose);
         }, r / 42);
       }
-      const gem = spider && !siphon ? '#84ff3c' : rose;
       d.path('M0 -20C-3 -7 -14 0 -10 9C-6 19 8 17 11 7C13 0 3 -9 0 -20',
-        d.grad(-7, 0, 17, 0, [gem, '#520c32', gem]), '#ffdbbf', 1.5);
-      flare(d, -5, 1, 8, gem, -1);
+        d.grad(-7, 0, 17, 0, [rose, '#520c32', rose]), '#ffdbbf', 1.5);
+      flare(d, -5, 1, 8, rose, -1);
     }, spider ? 1 : 0.79);
   } else if (state === 'dash_slash') {
     slipstream(d, t, rose);
-  } else if (state === 'dash_windup' || state === 'wave_fire') {
+  } else if (state === 'dash_windup') {
     charge(d, t, spider ? 64 : 49, -56, rose, 20);
   } else if (state === 'dive_drop' || state === 'dive_leap') {
     for (let i = 0; i < 7; i++) {
@@ -214,7 +257,7 @@ export function casting(d: Ink, p: BossPose) {
       break;
     case 'ossian':
       if (state.startsWith('petrify')) charge(d, t, 24, -55, '#ffac39', 28);
-      if (state.startsWith('barrage') || state.endsWith('_cast')) {
+      if (state.endsWith('_cast')) {
         d.at(7, -70, 0, () => {
           const color = p.phase > 1 ? '#a354ff' : '#4cfcff';
           sparks(d, t, 76, color, true);
@@ -226,12 +269,29 @@ export function casting(d: Ink, p: BossPose) {
       }
       break;
     case 'vesper':
+      if (p.eye) {
+        const color = p.phase === 2 ? '#bd83ff' : '#58ddff';
+        const frame = bossFrame(p);
+        if (frame === 3) {
+          // The raised chest gathers the storm before the roar.
+          storm(d, t, 50, -98, 8 + 32 * (p.eye.elapsedMs / p.eye.warningMs), color);
+        } else if (frame === 7) {
+          const seed = Math.floor(p.eye.elapsedMs / 92);
+          d.glow(4, -92, 39, color, 0.77);
+          for (const side of [-1, 1]) {
+            const path = boltPath([5, -94], [side * 95, -137 + side * 32], seed * 889 + side);
+            const arc = 'M' + path.join('L');
+            d.stroke(arc, color + '7a', 5);
+            d.stroke(arc, '#effbff', 1.2);
+          }
+          flare(d, 4, -92, 12 + 5 * Math.sin(t * 14), color);
+        }
+      }
       if (state === 'storm_call') storm(d, t, 60, -172, 82, '#669aff');
       if (state === 'wing_windup') d.at(20, -78, 0, () => sparks(d, t, 62, '#86faff', true));
       if (state === 'wing_charge') storm(d, t, 72, -64, 12 + (p.windup ?? 0) * 33, '#43dfff');
-      else if (p.windup !== undefined) storm(d, t, 84, -168, 21 + p.windup * 37, '#43dfff');
+      else if (state === 'breath_windup' && p.windup !== undefined) storm(d, t, 84, -168, 21 + p.windup * 37, '#43dfff');
       if (state === 'swoop_rush' || state === 'wing_rush') slipstream(d, t, '#5be6ff', 188);
-      if (state === 'wing_buffet') gust(d, t, '#87efff', 1.35);
       break;
     case 'crimson_dragon':
       if (state === 'meteor_roar') storm(d, t, 64, -172, 92, '#ff6e24');
@@ -240,9 +300,9 @@ export function casting(d: Ink, p: BossPose) {
       if (state === 'wing_buffet' || state === 'wing_flap') gust(d, t, '#ff9c59', 1.38);
       break;
     case 'ignis':
-      if (p.windup !== undefined) {
+      if (p.windup !== undefined && !p.orbFan) {
         const heat = p.windup;
-        d.at(-68, -54, 0, () => {
+        d.at(IGNIS_VENT.x, IGNIS_VENT.y, 0, () => {
           d.glow(0, 0, 43, '#ff5115', 0.86);
           sparks(d, t, 54, '#ffa71b', true);
           flare(d, 0, 0, 9 + heat * 27, '#ff9320', t);
@@ -273,15 +333,14 @@ export function casting(d: Ink, p: BossPose) {
           flare(d, 0, 0, hot ? 26 : 17, '#ff3a0c', t * 2);
           flare(d, dx, dy, hot ? 35 : 21, '#ff4067', -t * 2.5);
         });
-      } else if (state === 'nova_windup' || state === 'summon_cast') {
+      } else if (state === 'summon_cast') {
         charge(d, t, 0, -140, '#ff4371', 45);
       } else if (state === 'meteor_cast') {
         for (let i = 0; i < 5; i++) {
           const a = i * 0.78 + 0.15 * Math.sin(t * 5);
           d.flame(Math.cos(a) * 92, -115 - 62 * Math.sin(a), 0.95 + 0.2 * Math.cos(i + t * 12), t, '#ff4067');
         }
-      } else if (state === 'wave3_windup') charge(d, t, 57, -65, '#ff2785', 33);
-      else if (state === 'chain_dash_rush') slipstream(d, t, '#ff3d47');
+      } else if (state === 'chain_dash_rush') slipstream(d, t, '#ff3d47');
       break;
   }
 }

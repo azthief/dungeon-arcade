@@ -14,8 +14,23 @@ import {
   type RunDifficulty,
   scaleStat,
 } from '../systems/ArcadeRun';
-import { bladeLight, type Cast, electricBurst, pillar, shockwave, showCast, spinFire } from '../graphics/fx/SpellEffects';
+import { type Cast, electricBurst, pillar, shockwave, showCast, spinFire } from '../graphics/fx/SpellEffects';
 import { type Lightning, showLightning } from '../graphics/fx/Lightning';
+import { type BossBurstEffect, showBossImpact } from '../graphics/fx/BossImpacts';
+import {
+  showBloodDrainStream,
+  showDustWisps,
+  showEnemySlash,
+  showEyeLaunch,
+  showHoundLaunch,
+  showFrostNova,
+  showHitSparks,
+  showProjectileImpact,
+  showTrapVolley,
+  showWebLanding,
+  showWebLaunch,
+  showWeaponSlash,
+} from '../graphics/fx/CombatFx';
 import { drawStrikeWarning, strikes } from '../graphics/fx/Strike';
 import { syncBurnArt } from '../graphics/fx/ProjectileZone';
 import { BossMeter, bossCaption } from '../graphics/BossMeter';
@@ -25,6 +40,9 @@ import { mountStageScenery } from '../graphics/StageScenery';
 import { type Award, WaveMerit } from '../systems/ArcadeCombat';
 import Phaser from 'phaser';
 import { chooseFormation, WaveDirector } from '../systems/WaveDirector';
+import { CULTIST_ORB, HOUND_ORB, MAGMA_WEB, webSize } from '../systems/EnemyTactics';
+import { CARMILLA_SNARE } from '../systems/BossTactics';
+import { isCarmillaWeb } from '../graphics/fx/CarmillaWeb';
 import { drawSpawnWarnings, entranceColor } from '../graphics/SpawnWarnings';
 import { Impact, ImpactKind, impactProfiles, showImpact } from '../graphics/Impact';
 import { CLASS_MAP } from '../data/classes';
@@ -48,6 +66,13 @@ import {
   SunBellTracker,
 } from '../systems/SunBellRitual';
 import {
+  applyElementalResistance,
+  megaCrashElement,
+  playerProjectileElement,
+  weaponAttackElement,
+  type AttackElement,
+} from '../systems/ElementalResistance';
+import {
   canDetectChestTrap,
   canDisarmChestTrap,
   CHEST_TRAPS,
@@ -59,6 +84,7 @@ import {
   SLIDE_PICKPOCKET_BOSS_RY,
   SLIDE_PICKPOCKET_ENEMY_RX,
   SLIDE_PICKPOCKET_ENEMY_RY,
+  TRAP_ARROW,
   WAR_HAMMER_ENEMY_STUN_MS,
 } from '../systems/TrapAndThief';
 import { CoopReviveTracker, REVIVE_RADIUS_X, REVIVE_RADIUS_Y } from '../systems/CoopRevive';
@@ -90,7 +116,7 @@ import { QUICK_ITEMS, QuickSlotKey, QuickslotBarUI } from '../systems/QuickslotB
 import { Player, PlayerCallbacks, PlayerHitboxEvent } from '../entities/Player';
 import { Enemy, EnemySlashStyle } from '../entities/Enemy';
 import { preloadBossArt } from '../graphics/boss/BossArtwork';
-import { MID_BOSS_BY_STAGE, SecretMidBoss } from '../entities/SecretMidBoss';
+import { MID_BOSS_BY_STAGE, midBossEntrance, SecretMidBoss } from '../entities/SecretMidBoss';
 import { BossBase, BossCallbacks, TelegraphStrikeStyle } from '../entities/BossBase';
 import { BossMalakor } from '../entities/BossMalakor';
 import { BossOssian } from '../entities/BossOssian';
@@ -114,9 +140,8 @@ import {
   hasExternalBackground,
   resolveFighterSprite,
   resolvePickupVisual,
-  resolveSecretDoorSprite,
-  SecretDoorVisualState,
 } from '../assets/AssetManifest';
+import { doorPrompt, mountSecretDoor } from '../graphics/SecretDoor';
 import { coopManager } from '../net/CoopManager';
 import {
   GuestActionPacket,
@@ -134,6 +159,7 @@ const statusEffects = {
   poison: ['중독', '#6eff78', 0x4dff6a],
   petrify: ['석화', '#caafff', 0xbd97ff],
   ghoul: ['물어뜯기', '#ff8e82', 0xf64240],
+  carmilla: ['흡혈', '#ff8ca0', 0xeb1749],
   mimic: ['삼키기', '#ffad73', 0xfb6d27],
   shared: ['피해 공유', '#ff7e99', 0xff326d],
 } as const;
@@ -153,14 +179,9 @@ interface TelegraphStrikeTask {
 
 interface SecretDoorNode {
   def: SecretDoorPlacement;
-  sprite: Phaser.GameObjects.Sprite;
-  glow: Phaser.GameObjects.Image;
-  portalSeamGlow: Phaser.GameObjects.Image;
-  floorLightSpill: Phaser.GameObjects.Image;
-  sconceGlows: Phaser.GameObjects.Image[];
+  art: ReturnType<typeof mountSecretDoor>;
   promptContainer: Phaser.GameObjects.Container;
-  clearedBadge: Phaser.GameObjects.Text;
-  visualState: SecretDoorVisualState;
+  clearedBadge: Phaser.GameObjects.Container;
   cleared: boolean;
 }
 
@@ -390,8 +411,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.joinedAsGuest = coopManager.isGuest();
     const heroes = new Set([this.classId]);
     for (const member of coopManager.getMembers()) heroes.add(member.classId);
+    const guardiansOnly = this.isSecretRoomScene || this.scene.key === 'ArenaScene';
+    if (!guardiansOnly) soundEngine.preloadBossEntrance(this.stageDef.bossType);
+    if (guardiansOnly || this.stageDef.secretDoors.length) {
+      soundEngine.preloadBossEntrance(midBossEntrance(this.stageDef.id));
+    }
     loadStageAssets(this, this.stageDef, heroes);
-    if (this.isSecretRoomScene || this.scene.key === 'ArenaScene' || this.registry.get('bossPreview')) {
+    if (guardiansOnly || this.registry.get('bossPreview')) {
       preloadBossArt(this, MID_BOSS_BY_STAGE[this.stageDef.id].archetype);
     }
     stageLoadingScreen(this, this.stageDef);
@@ -760,7 +786,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       onStatusDamage: (p, dmg, status) => {
         this.breakPartyCombo();
         const [label, color, spark] = statusEffects[status];
-        const bite = status === 'ghoul';
+        const bite = status === 'ghoul' || status === 'carmilla';
         if (bite) soundEngine.playHit();
         this.spawnHitSparks(bite ? p.biteShoulderX : p.x, p.groundY - p.z - (bite ? p.biteShoulderHeight : 40), spark, 5);
         this.spawnFloatingText(p.x, p.groundY - p.z - (bite ? p.getDisplayHeight() + 36 : 82), `-${dmg} ${label}`, color, '15px');
@@ -774,6 +800,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.spawnFloatingText(p.x, p.groundY - 96, '아군이 깨워줌! 기상!', '#8effc4', '16px');
         } else if (status === 'wake_hit' || status === 'wake_timeout') {
           this.spawnFloatingText(p.x, p.groundY - 96, '수면 해제!', '#cce6ff', '15px');
+        } else if (status === 'carmilla_venom') {
+          soundEngine.playTrapTrigger();
+          this.spawnFloatingText(p.x, p.groundY - 110, `맹독 · 이동 둔화! (${Math.ceil(p.webTimerMs / 1000)}초)`, '#aaff70', '16px');
         } else if (status === 'poison') {
           soundEngine.playTrapTrigger();
           this.spawnFloatingText(p.x, p.groundY - 102, '☠ 중독! (5초간 도트 피해)', '#6eff78', '16px');
@@ -807,6 +836,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected queueNetEvent(ev: NetVfxEvent): void {
     if (!coopManager.isHost()) return;
+    // One sound per volley, even when the fan has no central projectile.
+    if (ev.t === 'sfx' && (ev.name === 'magic' || ev.name === 'lightning') &&
+      this.pendingNetEvents.some(other => other.t === 'sfx' && other.name === ev.name)) return;
     if (this.pendingNetEvents.length < 48) {
       this.pendingNetEvents.push(ev);
     }
@@ -1204,160 +1236,21 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.showGoBanner(true);
   }
 
-  protected applySecretDoorVisualState(door: SecretDoorNode, state: SecretDoorVisualState): void {
-    if (door.visualState === state) return;
-    door.visualState = state;
-    const resolved = resolveSecretDoorSprite(this, state, 146);
-    door.sprite
-      .setTexture(resolved.textureKey, resolved.frameIndex)
-      .setOrigin(resolved.originX, resolved.originY)
-      .setScale(resolved.scale);
-    if (resolved.isExternal && state === 'sealed') {
-      door.sprite.setTint(0x7c748a);
-    } else {
-      door.sprite.clearTint();
-    }
-
-    const isSealed = state === 'sealed';
-    const isOpen = state === 'open';
-    door.glow.setVisible(!isSealed);
-    door.portalSeamGlow.setVisible(!isSealed);
-    door.floorLightSpill.setVisible(!isSealed);
-    door.sconceGlows.forEach((sg) => sg.setVisible(!isSealed));
-
-    if (!isSealed) {
-      door.portalSeamGlow.setTint(isOpen ? 0xffe48a : 0xffaa52).setAlpha(isOpen ? 0.56 : 0.34);
-      door.floorLightSpill.setTint(isOpen ? 0xffd26e : 0xff7b42).setAlpha(isOpen ? 0.58 : 0.32);
-      door.glow.setTint(isOpen ? 0xffb84d : 0xd9365e).setAlpha(isOpen ? 0.44 : 0.28);
-    }
-  }
-
   protected spawnSecretDoor(doorDef: SecretDoorPlacement): void {
     const bgCfg = getBackgroundConfig(this.stageDef.id);
     // Align bottom stone plinth flush onto the walkMinY (318) baseboard molding lip
     const doorY = (bgCfg?.horizonY ?? STAGE1_CONFIG.walkMinY) + 2;
-    const resolved = resolveSecretDoorSprite(this, 'active', 146);
+    const art = mountSecretDoor(this, doorDef.x, doorY);
+    this.torchSprites.push(this.add.sprite(doorDef.x, doorY - 78, this.stageDef.torchTextureKey).setVisible(false));
 
-    // Grounding ambient-occlusion contact shadow along the stone baseboard under the door
-    this.add
-      .image(doorDef.x, doorY + 4, 'fx_soft_glow')
-      .setDisplaySize(134, 22)
-      .setTint(0x050208)
-      .setAlpha(0.72)
-      .setDepth(10);
-
-    // Soft volumetric golden-crimson portal light spilling outward onto the stone floor threshold
-    const floorLightSpill = this.add
-      .image(doorDef.x, doorY + 11, 'fx_soft_glow')
-      .setDisplaySize(124, 34)
-      .setTint(0xff7b42)
-      .setAlpha(0.32)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(11);
-
-    // Soft gothic archway aura behind the stone surround
-    const glow = this.add
-      .image(doorDef.x, doorY - 64, 'fx_soft_glow')
-      .setDisplaySize(156, 174)
-      .setTint(0xd9365e)
-      .setAlpha(0.28)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(12);
-
-    const sprite = this.add
-      .sprite(doorDef.x, doorY, resolved.textureKey, resolved.frameIndex)
-      .setOrigin(resolved.originX, resolved.originY)
-      .setScale(resolved.scale)
-      .setDepth(14);
-
-    // Vertical luminous portal light seam breathing along the center of the gothic doors
-    const portalSeamGlow = this.add
-      .image(doorDef.x, doorY - 58, 'fx_soft_glow')
-      .setDisplaySize(46, 112)
-      .setTint(0xffaa52)
-      .setAlpha(0.34)
-      .setBlendMode(Phaser.BlendModes.ADD)
-      .setDepth(15);
-
-    // Twin flickering candle/torch sconce glow halos flanking both stone pillars
-    const sconceGlows: Phaser.GameObjects.Image[] = [];
-    for (const side of [-1, 1] as const) {
-      const sx = doorDef.x + side * 52;
-      const sy = doorY - 82;
-      const halo = this.add
-        .image(sx, sy, 'fx_soft_glow')
-        .setDisplaySize(64, 64)
-        .setTint(0xff9a3c)
-        .setAlpha(0.46)
-        .setBlendMode(Phaser.BlendModes.ADD)
-        .setDepth(15);
-      this.tweens.add({
-        targets: halo,
-        alpha: 0.66,
-        scaleX: halo.scaleX * 1.14,
-        scaleY: halo.scaleY * 1.14,
-        duration: 420 + (side > 0 ? 110 : 0),
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      });
-      sconceGlows.push(halo);
-    }
-
-    // Register subtle invisible WebGL dynamic torch light anchor at the secret doorway
-    const doorLightAnchor = this.add
-      .sprite(doorDef.x, doorY - 78, this.stageDef.torchTextureKey)
-      .setVisible(false)
-      .setDepth(13);
-    this.torchSprites.push(doorLightAnchor);
-
-    // Subtle pulsing portal & rune aura so the player spots the hidden gothic doorway naturally
-    this.tweens.add({
-      targets: [glow, portalSeamGlow, floorLightSpill],
-      alpha: '+=0.16',
-      duration: 980,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut',
-    });
-
-    const promptBg = this.add
-      .rectangle(0, 0, 224, 28, 0x14081d, 0.94)
-      .setStrokeStyle(1.5, 0xffe066);
-    const promptTxt = this.add
-      .text(0, 0, `[↑ / E] ${doorDef.labelKo} 입장`, {
-        fontSize: '11.5px',
-        fontStyle: 'bold',
-        color: '#ffe896',
-      })
-      .setOrigin(0.5);
-    const promptContainer = this.add
-      .container(doorDef.x, doorY - 156, [promptBg, promptTxt])
-      .setDepth(4500)
-      .setVisible(false);
-
-    const clearedBadge = this.add
-      .text(doorDef.x, doorY - 148, 'CLEARED', {
-        fontSize: '11px',
-        fontStyle: 'bold',
-        color: '#88e0a8',
-        backgroundColor: 'rgba(14, 10, 20, 0.88)',
-        padding: { x: 6, y: 2 },
-      })
-      .setOrigin(0.5)
-      .setDepth(4400)
-      .setVisible(false);
+    const promptContainer = doorPrompt(this, doorDef.x, art.top - 16, `↑ / E   ${doorDef.labelKo} 입장`, '#ffe4a0');
+    const clearedBadge = doorPrompt(this, doorDef.x, art.top - 16, '격파 완료', '#a0f3bd');
 
     this.secretDoors.push({
       def: doorDef,
-      sprite,
-      glow,
-      portalSeamGlow,
-      floorLightSpill,
-      sconceGlows,
+      art,
       promptContainer,
       clearedBadge,
-      visualState: 'active',
       cleared: false,
     });
   }
@@ -1936,6 +1829,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected refreshHud(): void {
+    // Door signs share the strip below the HUD with wave announcements.
+    for (const door of this.secretDoors) {
+      const underCards = coopManager.isCoop() && door.def.x - this.cameras.main.scrollX < 440;
+      const y = this.waveBannerText.visible || underCards ? 168 : door.art.top - 16;
+      door.promptContainer.setY(y);
+      door.clearedBadge.setY(y).setVisible(door.cleared && !this.waveBannerText.visible);
+    }
     this.eclipseHud.sync(this.player.eclipse);
     this.heroAuras.begin();
     if (this.guestRenderer && this.latestGuestSnapshot) {
@@ -2269,19 +2169,19 @@ export abstract class BaseStageScene extends Phaser.Scene {
       case 'flame':
         this.drawPillarVfx(front, y, 76, 0xffed90, tint, 435, 'molten_drop');
         this.drawGroundShockwaveEllipseVfx(front, y, 94, 48, tint, 300);
-        this.damageEnemiesInRadius(front, y, 94, 48, Math.round(atk * 1.55), 90, 130, tint, 1, 0, 0, 'magic', true, actor);
+        this.damageEnemiesInRadius(front, y, 94, 48, Math.round(atk * 1.55), 90, 130, tint, 1, 0, 0, 'magic', true, actor, 'fire');
         break;
       case 'frost':
-        this.drawGroundShockwaveEllipseVfx(x, y, 172, 88, tint, 455);
-        this.drawRingBurstVfx(x, y - 40, 150, tint, 320);
-        this.spawnHitSparks(x, y - 50, tint, 22);
-        this.damageEnemiesInRadius(x, y, 172, 88, atk, 220, 0, tint, 1, 1400, 500, 'magic', false, actor);
+        showFrostNova(this, x, y, 172, 88);
+        this.queueNetEvent({ t: 'frost', x: Math.round(x), gy: Math.round(y), rx: 172, ry: 88 });
+        this.damageEnemiesInRadius(x, y, 172, 88, atk, 220, 0, tint, 1, 1400, 500, 'magic', false, actor, 'ice');
         break;
       case 'ward':
         this.drawGroundShockwaveEllipseVfx(x, y, 196, 96, tint, 460);
         for (const { player } of this.partyMembers) {
           if (!player.alive || Math.abs(player.x - x) > 196 || Math.abs(player.groundY - y) > 96) continue;
           player.invulnTimer = Math.max(player.invulnTimer, 1500);
+          player.wardTimerMs = Math.max(player.wardTimerMs, 1500);
           this.drawRingBurstVfx(player.x, player.groundY - player.z - 52, 74, tint, 640);
           this.spawnHitSparks(player.x, player.groundY - player.z - 52, tint, 12);
         }
@@ -2304,7 +2204,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         this.drawGroundShockwaveEllipseVfx(tx, ty, 184, 91, tint, 540);
         this.cameras.main.shake(210, 0.009);
         this.queueNetEvent({ t: 'shake', dur: 210, inten: 0.009 });
-        this.damageEnemiesInRadius(tx, ty, 184, 91, Math.round(atk * 3.6), 250, 280, tint, 1, 0, 0, 'magic', true, actor);
+        this.damageEnemiesInRadius(tx, ty, 184, 91, Math.round(atk * 3.6), 250, 280, tint, 1, 0, 0, 'magic', true, actor, 'fire');
         break;
       }
     }
@@ -2394,25 +2294,17 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected spawnHitSparksLocal(x: number, y: number, color = 0xffe08a, count = 8): void {
-    for (let i = 0; i < count; i++) {
-      const sp = this.add.image(x, y, 'fx_spark').setTint(color).setDepth(5100);
-      const angle = Math.random() * Math.PI * 2;
-      const dist = 22 + Math.random() * 44;
-      this.tweens.add({
-        targets: sp,
-        x: x + Math.cos(angle) * dist,
-        y: y + Math.sin(angle) * dist,
-        scale: 0.1,
-        alpha: 0,
-        duration: 240 + Math.random() * 140,
-        onComplete: () => sp.destroy(),
-      });
-    }
+    showHitSparks(this, x, y, color, count);
   }
 
   protected spawnHitSparks(x: number, y: number, color = 0xffe08a, count = 8): void {
     this.spawnHitSparksLocal(x, y, color, count);
     this.queueNetEvent({ t: 'sparks', x: Math.round(x), y: Math.round(y), color, count });
+  }
+
+  protected emitProjectileImpact(kind: ProjectileKind, x: number, y: number, poison = false): void {
+    showProjectileImpact(this, kind, x, y, poison);
+    this.queueNetEvent({ t: 'proj_hit', kind, x: Math.round(x), y: Math.round(y), poison: poison || undefined });
   }
 
   protected registerComboHit(): void {
@@ -2423,49 +2315,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected spawnSlideDust(x: number, groundY: number, dir: 1 | -1): void {
-    for (let i = 0; i < 3; i++) {
-      const puff = this.add
-        .circle(x + (Math.random() - 0.5) * 10, groundY - 2 - Math.random() * 5, 4 + Math.random() * 4, 0xd4c2b2, 0.58)
-        .setDepth(groundY + 6);
-      this.tweens.add({
-        targets: puff,
-        x: puff.x - dir * (20 + Math.random() * 24),
-        y: puff.y - (8 + Math.random() * 14),
-        scale: 1.7,
-        alpha: 0,
-        duration: 240 + Math.random() * 110,
-        ease: 'Quad.easeOut',
-        onComplete: () => puff.destroy(),
-      });
-    }
-    const sp = this.add.image(x + dir * 10, groundY - 3, 'fx_spark').setTint(0xffd47a).setScale(0.85).setDepth(groundY + 14);
-    this.tweens.add({
-      targets: sp,
-      x: sp.x - dir * (26 + Math.random() * 18),
-      y: sp.y - (10 + Math.random() * 12),
-      scale: 0.15,
-      alpha: 0,
-      duration: 210,
-      onComplete: () => sp.destroy(),
-    });
+    showDustWisps(this, x, groundY, dir, 4, true);
   }
 
   protected spawnBackhopBurst(x: number, groundY: number, z: number, facing: 1 | -1): void {
-    for (let i = 0; i < 5; i++) {
-      const puff = this.add
-        .circle(x + facing * (4 + Math.random() * 8), groundY - Math.min(z, 12) - Math.random() * 6, 4 + Math.random() * 3, 0xe2d5cc, 0.55)
-        .setDepth(groundY + 5);
-      this.tweens.add({
-        targets: puff,
-        x: puff.x + facing * (18 + Math.random() * 20),
-        y: puff.y - (6 + Math.random() * 12),
-        scale: 1.6,
-        alpha: 0,
-        duration: 220 + Math.random() * 90,
-        ease: 'Quad.easeOut',
-        onComplete: () => puff.destroy(),
-      });
-    }
+    showDustWisps(this, x + facing * 6, groundY - Math.min(z, 12), (-facing) as 1 | -1, 5, false);
   }
 
   private showEclipseMove(event: EclipseEffect): void {
@@ -2567,47 +2421,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
   }
 
-  private drawTaperedSlashCrescent(
-    gfx: Phaser.GameObjects.Graphics,
-    cx: number,
-    cy: number,
-    radiusX: number,
-    radiusY: number,
-    startRad: number,
-    endRad: number,
-    maxThickness: number,
-    fillColor: number,
-    alpha: number,
-    segments = 18
-  ): void {
-    const outerPts: Array<{ x: number; y: number }> = [];
-    const innerPts: Array<{ x: number; y: number }> = [];
-    for (let i = 0; i <= segments; i++) {
-      const t = i / segments;
-      const a = Phaser.Math.Linear(startRad, endRad, t);
-      const taper = Math.sin(t * Math.PI);
-      const thick = maxThickness * Math.pow(taper, 0.72);
-      const cos = Math.cos(a);
-      const sin = Math.sin(a);
-      outerPts.push({ x: cx + cos * radiusX, y: cy + sin * radiusY });
-      innerPts.push({
-        x: cx + cos * Math.max(4, radiusX - thick),
-        y: cy + sin * Math.max(4, radiusY - thick * 0.85),
-      });
-    }
-    gfx.fillStyle(fillColor, alpha);
-    gfx.beginPath();
-    gfx.moveTo(outerPts[0].x, outerPts[0].y);
-    for (let i = 1; i < outerPts.length; i++) {
-      gfx.lineTo(outerPts[i].x, outerPts[i].y);
-    }
-    for (let i = innerPts.length - 1; i >= 0; i--) {
-      gfx.lineTo(innerPts[i].x, innerPts[i].y);
-    }
-    gfx.closePath();
-    gfx.fillPath();
-  }
-
   protected spawnWeaponSlashVfxLocal(
     x: number,
     groundY: number,
@@ -2617,182 +2430,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     style: 'combo' | 'combo1' | 'combo2' | 'heavy' | 'thrust' | 'stun' | 'launcher',
     classId: ClassId = this.classId
   ): void {
-    const w = getWeapon(weaponId, classId);
-    const cx = x + facing * (style === 'stun' ? 44 : style === 'thrust' ? 52 : 34);
-    const cy = groundY - z - 38;
-    const gfx = this.add.graphics().setDepth(groundY + 28);
-
-    const stunSk = style === 'stun' ? getClassSkill(classId, 'stun_strike') : null;
-    const launchSk = style === 'launcher' ? getClassSkill(classId, 'rising_launcher') : null;
-
-    // Weapon attribute color palette: steel silver-white / sacred flame orange-crimson / storm cyan / eclipse crimson-violet
-    const weaponOuter =
-      weaponId === 'iron_default'
-        ? 0xcadcf2
-        : weaponId === 'crimson_flame'
-          ? 0xff5a1f
-          : weaponId === 'silver_storm'
-            ? 0x3ae8ff
-            : 0xff1e5c;
-    const weaponGlow =
-      weaponId === 'iron_default'
-        ? 0x8ea9cc
-        : weaponId === 'crimson_flame'
-          ? 0xffa638
-          : weaponId === 'silver_storm'
-            ? 0x7ef2ff
-            : 0xb84dff;
-    const weaponCore =
-      weaponId === 'iron_default'
-        ? 0xffffff
-        : weaponId === 'crimson_flame'
-          ? 0xfff0a3
-          : weaponId === 'silver_storm'
-            ? 0xf2feff
-            : 0xffd6ec;
-
-    const outerColor = stunSk ? stunSk.primaryColor : launchSk ? launchSk.primaryColor : weaponOuter;
-    const haloColor = stunSk ? stunSk.secondaryColor : launchSk ? launchSk.secondaryColor : weaponGlow;
-    const coreColor = weaponCore;
-    if (style === 'heavy' || style === 'stun' || style === 'launcher') {
-      const red = classId === 'mercenary' || weaponId === 'eclipse_relic';
-      bladeLight(this, cx + facing * 39, cy - 12, groundY + 29, facing, red, style === 'launcher', 147, outerColor);
-    }
-
-    const originX = x + facing * 12;
-    const originY = cy;
-
-    if (style === 'thrust') {
-      // Piercing lance thrust wedge + forward shock cone
-      const len = classId === 'witchhunter' ? 92 : 78;
-      const tipX = originX + facing * len;
-      gfx.fillStyle(haloColor, 0.34);
-      gfx.beginPath();
-      gfx.moveTo(originX - facing * 6, originY - 18);
-      gfx.lineTo(tipX + facing * 10, originY);
-      gfx.lineTo(originX - facing * 6, originY + 18);
-      gfx.closePath();
-      gfx.fillPath();
-
-      gfx.fillStyle(outerColor, 0.88);
-      gfx.beginPath();
-      gfx.moveTo(originX, originY - 12);
-      gfx.lineTo(tipX, originY);
-      gfx.lineTo(originX, originY + 12);
-      gfx.closePath();
-      gfx.fillPath();
-
-      gfx.fillStyle(coreColor, 0.96);
-      gfx.beginPath();
-      gfx.moveTo(originX + facing * 10, originY - 4.5);
-      gfx.lineTo(tipX - facing * 4, originY);
-      gfx.lineTo(originX + facing * 10, originY + 4.5);
-      gfx.closePath();
-      gfx.fillPath();
-
-      // Forward shock ring around lance mid-point
-      gfx.lineStyle(3, outerColor, 0.82);
-      gfx.strokeEllipse(originX + facing * (len * 0.56), originY, 16, 44);
-      gfx.lineStyle(1.5, coreColor, 0.95);
-      gfx.strokeEllipse(originX + facing * (len * 0.62), originY, 12, 34);
-    } else {
-      let rx = 56;
-      let ry = 46;
-      let thick = 14;
-      let startDeg = -58;
-      let endDeg = 46;
-      let shiftY = 0;
-
-      if (style === 'launcher') {
-        rx = classId === 'mercenary' ? 74 : 64;
-        ry = classId === 'mercenary' ? 72 : 64;
-        thick = classId === 'mercenary' ? 20 : 17;
-        startDeg = 68;
-        endDeg = -102;
-        shiftY = 6;
-      } else if (style === 'stun') {
-        rx = classId === 'witchhunter' ? 76 : 68;
-        ry = 60;
-        thick = 21;
-        startDeg = -96;
-        endDeg = 52;
-      } else if (style === 'heavy') {
-        rx = classId === 'mercenary' ? 76 : 66;
-        ry = 58;
-        thick = 19;
-        startDeg = -90;
-        endDeg = 50;
-      } else if (style === 'combo2') {
-        // Reverse upward back-slash
-        rx = 58;
-        ry = 50;
-        thick = 15;
-        startDeg = 58;
-        endDeg = -56;
-        shiftY = 2;
-      } else {
-        // Combo 1 crisp wide horizontal cleave
-        rx = 58;
-        ry = 44;
-        thick = 15;
-        startDeg = -56;
-        endDeg = 44;
-      }
-
-      const toRad = (deg: number) =>
-        facing > 0 ? Phaser.Math.DegToRad(deg) : Math.PI - Phaser.Math.DegToRad(deg);
-      const a0 = toRad(startDeg);
-      const a1 = toRad(endDeg);
-      const arcCx = originX;
-      const arcCy = originY + shiftY;
-
-      // 1. Soft wide outer attribute glow bloom
-      this.drawTaperedSlashCrescent(gfx, arcCx, arcCy, rx + 7, ry + 6, a0, a1, thick + 10, haloColor, 0.34);
-      // 2. Bold saturated weapon-element crescent blade
-      this.drawTaperedSlashCrescent(gfx, arcCx, arcCy, rx + 2, ry + 2, a0, a1, thick, outerColor, 0.92);
-      // 3. Incandescent razor-sharp white-hot leading edge
-      this.drawTaperedSlashCrescent(gfx, arcCx, arcCy, rx + 3, ry + 2, a0, a1, Math.max(4, thick * 0.42), coreColor, 0.98);
-
-      // Storm weapon crackling lightning zig-zag along the slash arc
-      if (w.lightningEffect) {
-        gfx.lineStyle(2.2, 0xe8fdff, 0.95);
-        gfx.beginPath();
-        for (let i = 0; i <= 8; i++) {
-          const t = i / 8;
-          const a = Phaser.Math.Linear(a0, a1, t);
-          const jitter = i === 0 || i === 8 ? 0 : (i % 2 === 0 ? 7 : -7);
-          const px = arcCx + Math.cos(a) * (rx - 4 + jitter);
-          const py = arcCy + Math.sin(a) * (ry - 4 + jitter);
-          if (i === 0) gfx.moveTo(px, py);
-          else gfx.lineTo(px, py);
-        }
-        gfx.strokePath();
-      }
-    }
-
-    // Pivot scale animation around character origin so the slash expands outward cleanly!
-    gfx.setPosition(originX, originY);
-    gfx.setX(0);
-    gfx.setY(0);
-    this.tweens.add({
-      targets: gfx,
-      alpha: 0,
-      x: facing * (style === 'thrust' ? 18 : 10),
-      y: style === 'launcher' ? -10 : 0,
-      duration: style === 'stun' || style === 'launcher' || style === 'heavy' ? 225 : 165,
-      ease: 'Quad.easeOut',
-      onComplete: () => gfx.destroy(),
-    });
-
-    if (w.burnDamage > 0) {
-      this.spawnHitSparksLocal(cx, cy, 0xff7b2e, 6);
-    } else if (w.lightningEffect) {
-      this.spawnHitSparksLocal(cx, cy, 0x7ef2ff, 6);
-    } else if (w.critChance > 0) {
-      this.spawnHitSparksLocal(cx, cy, 0xd84dff, 7);
-    } else if (style === 'heavy' || style === 'stun' || style === 'launcher') {
-      this.spawnHitSparksLocal(cx, cy, outerColor, 5);
-    }
+    showWeaponSlash(this, x, groundY, z, facing, weaponId, style, classId);
   }
 
   protected spawnWeaponSlashVfx(
@@ -2826,84 +2464,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     color = 0xff3b52,
     scale = 1.0
   ): void {
-    const cx = x + facing * Math.round(14 * scale);
-    const cy = groundY - z - Math.round(36 * scale);
-    const gfx = this.add.graphics().setDepth(groundY + 26);
-
-    if (style === 'heavy') {
-      bladeLight(this, cx + facing * 46 * scale, cy - 8, groundY + 27, facing, true, false, 134 * scale, color);
-    }
-    if (style === 'claw') {
-      // Triple parallel beast claw rake arcs!
-      for (let i = -1; i <= 1; i++) {
-        const yOff = i * 11 * scale;
-        const xOff = facing * Math.abs(i) * -4 * scale;
-        const a0 = facing > 0 ? Phaser.Math.DegToRad(-46) : Math.PI - Phaser.Math.DegToRad(-46);
-        const a1 = facing > 0 ? Phaser.Math.DegToRad(38) : Math.PI - Phaser.Math.DegToRad(38);
-        this.drawTaperedSlashCrescent(
-          gfx,
-          cx + xOff,
-          cy + yOff,
-          48 * scale,
-          36 * scale,
-          a0,
-          a1,
-          7 * scale,
-          color,
-          0.9,
-          12
-        );
-        this.drawTaperedSlashCrescent(
-          gfx,
-          cx + xOff,
-          cy + yOff,
-          49 * scale,
-          36 * scale,
-          a0,
-          a1,
-          2.6 * scale,
-          0xffe6eb,
-          0.95,
-          12
-        );
-      }
-    } else if (style === 'bite') {
-      // Double snapping magma-spider fang jaws
-      const fx = x + facing * Math.round(44 * scale);
-      gfx.lineStyle(5 * scale, color, 0.92);
-      gfx.beginPath();
-      gfx.arc(fx, cy - 16 * scale, 22 * scale, Math.PI * 0.15, Math.PI * 0.85, false);
-      gfx.strokePath();
-      gfx.beginPath();
-      gfx.arc(fx, cy + 16 * scale, 22 * scale, -Math.PI * 0.85, -Math.PI * 0.15, false);
-      gfx.strokePath();
-      gfx.lineStyle(2 * scale, 0xfff0b8, 0.95);
-      gfx.beginPath();
-      gfx.arc(fx, cy - 14 * scale, 18 * scale, Math.PI * 0.2, Math.PI * 0.8, false);
-      gfx.strokePath();
-      gfx.beginPath();
-      gfx.arc(fx, cy + 14 * scale, 18 * scale, -Math.PI * 0.8, -Math.PI * 0.2, false);
-      gfx.strokePath();
-    } else {
-      const isHeavy = style === 'heavy';
-      const rx = (isHeavy ? 68 : 50) * scale;
-      const ry = (isHeavy ? 56 : 40) * scale;
-      const thick = (isHeavy ? 17 : 12) * scale;
-      const a0 = facing > 0 ? Phaser.Math.DegToRad(isHeavy ? -86 : -54) : Math.PI - Phaser.Math.DegToRad(isHeavy ? -86 : -54);
-      const a1 = facing > 0 ? Phaser.Math.DegToRad(48) : Math.PI - Phaser.Math.DegToRad(48);
-      this.drawTaperedSlashCrescent(gfx, cx, cy, rx + 6, ry + 5, a0, a1, thick + 8, color, 0.34, 16);
-      this.drawTaperedSlashCrescent(gfx, cx, cy, rx, ry, a0, a1, thick, color, 0.92, 16);
-      this.drawTaperedSlashCrescent(gfx, cx, cy, rx + 2, ry + 1, a0, a1, Math.max(3, thick * 0.38), 0xffeef2, 0.96, 16);
-    }
-
-    this.tweens.add({
-      targets: gfx,
-      alpha: 0,
-      x: facing * (style === 'heavy' ? 14 : 9),
-      duration: style === 'heavy' ? 230 : 175,
-      ease: 'Quad.easeOut',
-      onComplete: () => gfx.destroy(),
-    });
+    showEnemySlash(this, x, groundY, z, facing, style, color, scale);
   }
 
   protected spawnEnemySlashVfx(
@@ -2934,16 +2495,29 @@ export abstract class BaseStageScene extends Phaser.Scene {
     else this.burnOwners.delete(enemy);
   }
 
+  private readonly resistToastAt = new WeakMap<object, number>();
+  protected notifyElementalResist(target: Enemy | BossBase, labelKo: string, colorHex: string): void {
+    const now = this.time.now;
+    if (now - (this.resistToastAt.get(target) ?? -9999) < 420) return;
+    this.resistToastAt.set(target, now);
+    this.spawnFloatingText(target.x, target.getLabelY() - 22, `${labelKo} (1/3)`, colorHex, '13px');
+  }
+
   private updateBurn(target: Enemy | BossBase, dtMs: number): void {
     if (this.stageEnded || this.bossDefeated) return;
-    const damage = target.advanceBurn(dtMs);
-    if (!damage) return;
+    const rawDamage = target.advanceBurn(dtMs);
+    if (!rawDamage) return;
+    const res = applyElementalResistance(rawDamage, 'fire', target.elementalResistances);
+    const damage = res.damage;
     const before = target.hp;
     if (target instanceof Enemy) target.takeBurnDamage(damage);
     else target.takeDamage(damage, 0, 0, 0); // Keep boss immunity and phase transitions.
     if (target.hp >= before) return;
-    this.spawnHitSparks(target.x, target.groundY - target.z - 30, 0xff6e26, 4);
-    this.spawnFloatingText(target.x, target.getLabelY(), `화상 -${before - target.hp}`, '#ffab57', '14px');
+    this.spawnHitSparks(target.x, target.groundY - target.z - 30, res.resisted ? 0x9eb4cc : 0xff6e26, res.resisted ? 3 : 4);
+    this.spawnFloatingText(target.x, target.getLabelY(), `화상 -${before - target.hp}`, res.resisted ? '#9eb4cc' : '#ffab57', res.resisted ? '12px' : '14px');
+    if (res.resisted && res.labelKo && res.colorHex) {
+      this.notifyElementalResist(target, res.labelKo, res.colorHex);
+    }
     if (!target.alive) {
       if (target instanceof Enemy) this.onEnemyKilled(target, this.burnOwners.get(target));
       else this.onBossDefeated();
@@ -3096,6 +2670,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
         evt.knockbackX, evt.launchZ, actorWeaponId === 'crimson_flame', hitSet);
     }
     const wDef = getWeapon(evt.weaponId ?? actorWeaponId, actorClassId);
+    const meleeElement: AttackElement =
+      evt.isStunStrike && actorClassId === 'witchhunter'
+        ? 'lightning'
+        : weaponAttackElement(evt.weaponId ?? actorWeaponId);
     const fiery = wDef.burnDamage > 0 || (actorClassId === 'paladin' && (actorPlayer.isHolyEmpowered() || evt.isRisingLauncher));
     const stunSk = evt.isStunStrike ? getClassSkill(actorClassId, 'stun_strike') : null;
     const launchSk = evt.isRisingLauncher ? getClassSkill(actorClassId, 'rising_launcher') : null;
@@ -3151,7 +2729,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const isCrit = wDef.critChance > 0 && Math.random() < wDef.critChance;
         const critMult = isCrit ? wDef.critMult : 1.0;
         const otgMult = otgProc ? 1.35 : 1.0;
-        const dmg = Math.round(evt.damage * heavyBonus * bonus * critMult * otgMult);
+        const rawDmg = Math.round(evt.damage * heavyBonus * bonus * critMult * otgMult);
+        const res = applyElementalResistance(rawDmg, meleeElement, enemy.elementalResistances);
+        const dmg = res.damage;
         const hpBefore = enemy.hp;
         // Boost air-juggle lift when hitting an already launched enemy or executing an OTG pursuit!
         const effectiveLaunchZ = otgProc
@@ -3167,14 +2747,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
           actorPlayer.eclipse.earn('heavy');
         }
         const shownDmg = guarded ? hpBefore - enemy.hp : dmg;
-        contact(enemy.x - 12 * evt.facing, enemy.groundY - enemy.z - sparkYOffset, guarded ? 0x9ce6ff : otgProc ? 0xffe478 : isCrit ? 0xff4da6 : baseSparkColor,
-          guarded ? 'block' : died || isCrit || otgProc ? 'finish' : kind);
+        contact(enemy.x - 12 * evt.facing, enemy.groundY - enemy.z - sparkYOffset, guarded ? 0x9ce6ff : res.resisted ? 0x9eb4cc : otgProc ? 0xffe478 : isCrit ? 0xff4da6 : baseSparkColor,
+          guarded || res.resisted ? 'block' : died || isCrit || otgProc ? 'finish' : kind);
         this.registerComboHit();
         this.spawnHitSparks(
           enemy.x,
           enemy.groundY - enemy.z - sparkYOffset,
-          guarded ? 0x9ce6ff : otgProc ? 0xffe478 : isCrit ? 0xff4da6 : baseSparkColor,
-          evt.heavy || isCrit || otgProc ? 8 : 4
+          guarded ? 0x9ce6ff : res.resisted ? 0x9eb4cc : otgProc ? 0xffe478 : isCrit ? 0xff4da6 : baseSparkColor,
+          res.resisted ? 4 : evt.heavy || isCrit || otgProc ? 8 : 4
         );
         const dmgText = guarded
           ? `GUARD ${shownDmg}`
@@ -3187,17 +2767,22 @@ export abstract class BaseStageScene extends Phaser.Scene {
                 : `${shownDmg}`;
         const dmgColor = guarded
           ? '#9ce6ff'
-          : otgProc
-            ? '#ffe675'
-            : isCrit
-              ? '#ff7ae0'
-              : bonus > 1.2
-                ? '#e3a6ff'
-                : evt.heavy
-                  ? '#ffd059'
-                  : '#ffffff';
+          : res.resisted
+            ? '#9db8d2'
+            : otgProc
+              ? '#ffe675'
+              : isCrit
+                ? '#ff7ae0'
+                : bonus > 1.2
+                  ? '#e3a6ff'
+                  : evt.heavy
+                    ? '#ffd059'
+                    : '#ffffff';
         const textY = enemy.getLabelY();
-        this.spawnFloatingText(enemy.x, textY, dmgText, dmgColor, evt.heavy || isCrit || otgProc ? '20px' : '16px');
+        this.spawnFloatingText(enemy.x, textY, dmgText, dmgColor, res.resisted ? '14px' : evt.heavy || isCrit || otgProc ? '20px' : '16px');
+        if (res.resisted && res.labelKo && res.colorHex) {
+          this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
+        }
 
         if (!died) {
           if (wasAirborneBat) {
@@ -3249,7 +2834,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
           const critMult = isCrit ? wDef.critMult : 1.0;
           const undeadMult = boss.isUndead ? actorPlayer.classDef.undeadBonus + wDef.undeadBonusAdd : 1.0;
           const sunMult = this.sunBell.awakened && boss instanceof BossAshvael ? SUN_BELL_BOSS_DAMAGE_MULT : 1.0;
-          const dmg = Math.max(1, Math.round(evt.damage * heavyBonus * undeadMult * critMult * partMult * sunMult));
+          const rawDmg = Math.max(1, Math.round(evt.damage * heavyBonus * undeadMult * critMult * partMult * sunMult));
+          const res = applyElementalResistance(rawDmg, meleeElement, boss.elementalResistances);
+          const dmg = res.damage;
           const isFistPart = matchedTarget.partId === 'left_hand' || matchedTarget.partId === 'right_hand';
           const before = boss.hp;
           const died = boss.takePartDamage(matchedTarget.partId, dmg, evt.facing, evt.knockbackX, evt.launchZ);
@@ -3257,22 +2844,25 @@ export abstract class BaseStageScene extends Phaser.Scene {
           // Exposed Ignis fists have separate HP and leave the core's HP untouched.
           if (isFistPart || boss.hp < before) cleanHit = true;
           contact(matchedTarget.x, matchedTarget.groundY - (evt.isLowSweep ? 20 : 58),
-            isCrit || partMult > 1.2 ? 0xff4da6 : isFistPart ? 0xffbe55 : baseSparkColor,
-            died || isCrit || partMult > 1.2 ? 'finish' : kind);
+            res.resisted ? 0x9eb4cc : isCrit || partMult > 1.2 ? 0xff4da6 : isFistPart ? 0xffbe55 : baseSparkColor,
+            res.resisted ? 'block' : died || isCrit || partMult > 1.2 ? 'finish' : kind);
           this.registerComboHit();
           this.spawnHitSparks(
             matchedTarget.x,
             matchedTarget.groundY - (evt.isLowSweep ? 20 : 58),
-            isCrit || partMult > 1.2 ? 0xff4da6 : isFistPart ? 0xffbe55 : baseSparkColor,
-            evt.heavy || isCrit || partMult > 1.2 ? 14 : 8
+            res.resisted ? 0x9eb4cc : isCrit || partMult > 1.2 ? 0xff4da6 : isFistPart ? 0xffbe55 : baseSparkColor,
+            res.resisted ? 6 : evt.heavy || isCrit || partMult > 1.2 ? 14 : 8
           );
           this.spawnFloatingText(
             matchedTarget.x,
             isFistPart ? matchedTarget.groundY - 74 : boss.getLabelY(),
             isFistPart ? `주먹 ${shown}` : isCrit ? `CRIT ${shown}!` : partMult > 1.2 ? `WEAK ${shown}!` : `${shown}`,
-            isFistPart ? '#ffbe55' : isCrit ? '#ff7ae0' : partMult > 1.2 ? '#ffe866' : evt.heavy ? '#ffd059' : '#ffffff',
-            evt.heavy || isCrit || partMult > 1.2 ? '21px' : '17px'
+            res.resisted ? '#9db8d2' : isFistPart ? '#ffbe55' : isCrit ? '#ff7ae0' : partMult > 1.2 ? '#ffe866' : evt.heavy ? '#ffd059' : '#ffffff',
+            res.resisted ? '15px' : evt.heavy || isCrit || partMult > 1.2 ? '21px' : '17px'
           );
+          if (res.resisted && res.labelKo && res.colorHex) {
+            this.notifyElementalResist(boss, res.labelKo, res.colorHex);
+          }
           if (!died && !isFistPart && evt.stunMs && evt.stunMs > 0) {
             if (boss.applyStun(evt.bossStunMs ?? 800)) {
               this.spawnFloatingText(matchedTarget.x, boss.getLabelY() - 24, 'STUN!', stunSk?.primaryHex ?? '#ffe866', '18px');
@@ -3321,7 +2911,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (smashed) {
           this.score += 100;
           const drop: PickupType = prop.guaranteedDrop ?? (Math.random() < 0.4 ? 'meat' : 'gold');
-          this.pickups.push(new FieldPickup(this, drop, prop.x, prop.groundY));
+          this.pickups.push(new FieldPickup(this, drop, prop.x, prop.groundY, { chest: prop.openChest }));
           if (prop.trap && !prop.trapDisarmed) {
             this.triggerChestTrap(prop);
           }
@@ -3516,7 +3106,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.drawPillarVfx(px, py, 56, 0xfff2a8, 0xffa62b, 380);
     this.spawnHitSparks(px, py - 38, 0xffe066, 12);
     return this.damageEnemiesInRadius(px, py, 78, 44, Math.round(player.getEffectiveAtk() * 0.9),
-      180, 225, 0xffe066, 1.25, 0, 0, 'divine', true, this.getPartyMemberByPlayer(player));
+      180, 225, 0xffe066, 1.25, 0, 0, 'divine', true, this.getPartyMemberByPlayer(player), 'holy');
   }
 
   protected handlePaladinDiveLand(player: Player): void {
@@ -3527,7 +3117,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.drawRingBurstVfx(cx, cy - 16, 110, 0xffe066, 320);
     this.drawGroundShockwaveEllipseVfx(cx, cy, 118, 48, 0xffa62b, 340);
     this.spawnHitSparks(cx, cy - 12, 0xffe066, 12);
-    this.damageEnemiesInRadius(cx, cy, 116, 52, Math.round(player.getEffectiveAtk() * 1.25), 210, 195, 0xffe066, 1.2);
+    this.damageEnemiesInRadius(cx, cy, 116, 52, Math.round(player.getEffectiveAtk() * 1.25), 210, 195, 0xffe066, 1.2, 0, 0, 'divine', false, this.getPartyMemberByPlayer(player), 'holy');
   }
 
   private hitAllies(source: Player, x: number, y: number, rx: number, ry: number, damage: number,
@@ -3554,7 +3144,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const damage = Math.round(player.getEffectiveAtk() * 1.05);
     if (player.berserk) this.hitAllies(player, cx, cy, 152, 74, damage, 270, 265, true);
     return this.damageEnemiesInRadius(cx, cy, 152, 74, damage, 270, 265, 0xff5a36,
-      1.0, 0, 0, 'physical', true, this.getPartyMemberByPlayer(player));
+      1.0, 0, 0, 'physical', true, this.getPartyMemberByPlayer(player), 'fire');
   }
 
   protected handleMercenaryWhirlwindTick(player: Player): void {
@@ -3563,7 +3153,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const damage = Math.round(atk * 0.72);
     if (player.berserk) this.hitAllies(player, player.x, player.groundY, 122, 60, damage, 115, 0, true);
     this.damageEnemiesInRadius(player.x, player.groundY, 122, 60, damage, 115, 0, 0xff6e26,
-      1.0, 0, 0, 'physical', true, this.getPartyMemberByPlayer(player));
+      1.0, 0, 0, 'physical', true, this.getPartyMemberByPlayer(player), 'fire');
   }
 
   protected handleWitchHunterAirStep(player: Player): void {
@@ -3579,7 +3169,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.cameras.main.shake(120, 0.0065);
     this.drawRingBurstVfx(cx, cy - 14, 134, 0xd89eff, 360);
     this.drawGroundShockwaveEllipseVfx(cx, cy, 136, 56, 0xffe066, 360);
-    this.damageEnemiesInRadius(cx, cy, 134, 62, Math.round(player.getEffectiveAtk() * 1.15), 230, 185, 0xd89eff, 1.35, 0, 0, 'divine');
+    this.damageEnemiesInRadius(cx, cy, 134, 62, Math.round(player.getEffectiveAtk() * 1.15), 230, 185, 0xd89eff, 1.35, 0, 0, 'divine', false, this.getPartyMemberByPlayer(player), 'holy');
   }
 
   private crestTextOffset(x: number): number {
@@ -3634,7 +3224,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.drawGroundShockwaveEllipseVfx(px, py, 76, 34, 0xffe066, 320);
           this.cameras.main.shake(100, 0.006);
           this.damageEnemiesInRadius(px, py, 82, 52, Math.round(atk * 1.45),
-            210, 275, 0xffe066, 1.25, 0, 0, 'divine', true, this.getPartyMemberByPlayer(player));
+            210, 275, 0xffe066, 1.25, 0, 0, 'divine', true, this.getPartyMemberByPlayer(player), 'holy');
         });
       });
     } else if (id === 'mercenary') {
@@ -3663,7 +3253,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.sanctuaryZones.push(zone);
       this.drawRingBurstVfx(player.x, player.groundY - 20, 146, 0xffe066, 460);
       // Immediate initial Turn Undead pulse
-      this.damageEnemiesInRadius(player.x, player.groundY, 136, 64, Math.round(atk * 1.15), 270, 190, 0xd89eff, 1.65, 0, 0, 'divine');
+      this.damageEnemiesInRadius(player.x, player.groundY, 136, 64, Math.round(atk * 1.15), 270, 190, 0xd89eff, 1.65, 0, 0, 'divine', false, this.getPartyMemberByPlayer(player), 'holy');
     }
   }
 
@@ -3695,6 +3285,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
 
     const caster = this.getPartyMemberByPlayer(player);
+    const crashEl = megaCrashElement(cls.id);
     if (player.berserk) this.hitAllies(player, cx, cy, radiusX, radiusY, Math.round(player.getEffectiveAtk() * 2.4), 360, 275, true);
     for (const enemy of this.enemies) {
       if (!enemy.alive) continue;
@@ -3703,7 +3294,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const normDistSq = (dx / radiusX) * (dx / radiusX) + (dy / radiusY) * (dy / radiusY);
       if (normDistSq <= 1.0) {
         const dir: 1 | -1 = dx >= 0 ? 1 : -1;
-        const dmg = player.getMegaCrashDamage(enemy.isUndead);
+        const rawDmg = player.getMegaCrashDamage(enemy.isUndead);
+        const res = applyElementalResistance(rawDmg, crashEl, enemy.elementalResistances);
+        const dmg = res.damage;
         const before = enemy.hp;
         const died = enemy.takeDamage(dmg, dir, 360, 275);
         // The original burn dealt 4 x 3. Keep the quarter-strength burn integral.
@@ -3712,8 +3305,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
           enemy.vy = Math.sign(dy) * 95;
         }
         this.registerComboHit();
-        this.spawnHitSparks(enemy.x, enemy.groundY - 40, cls.accentColor, 12);
-        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}!`, '#ffe885', '21px');
+        this.spawnHitSparks(enemy.x, enemy.groundY - 40, res.resisted ? 0x9eb4cc : cls.accentColor, res.resisted ? 6 : 12);
+        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}!`, res.resisted ? '#9db8d2' : '#ffe885', res.resisted ? '16px' : '21px');
+        if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
         if (died) this.onEnemyKilled(enemy, caster);
       }
     }
@@ -3726,14 +3320,17 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const bRy = radiusY + 18;
       if ((dx / bRx) * (dx / bRx) + (dy / bRy) * (dy / bRy) <= 1.0) {
         const dir: 1 | -1 = dx >= 0 ? 1 : -1;
-        const dmg = player.getMegaCrashDamage(boss.isUndead);
+        const rawDmg = player.getMegaCrashDamage(boss.isUndead);
+        const res = applyElementalResistance(rawDmg, crashEl, boss.elementalResistances);
+        const dmg = res.damage;
         const prevHp = boss.hp;
         const died = boss.takeDamage(dmg, dir, 320, 250);
         if (boss.hp < prevHp) {
           if (cls.id === 'mercenary') boss.applyBurn(1, 3);
           this.registerComboHit();
-          this.spawnHitSparks(boss.x, boss.groundY - 58, cls.accentColor, 14);
-          this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}!`, '#ffe885', '22px');
+          this.spawnHitSparks(boss.x, boss.groundY - 58, res.resisted ? 0x9eb4cc : cls.accentColor, res.resisted ? 7 : 14);
+          this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}!`, res.resisted ? '#9db8d2' : '#ffe885', res.resisted ? '16px' : '22px');
+          if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(boss, res.labelKo, res.colorHex);
         }
         if (died) this.onBossDefeated();
       }
@@ -3749,7 +3346,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (smashed) {
           this.score += 100;
           const drop: PickupType = prop.guaranteedDrop ?? (Math.random() < 0.4 ? 'meat' : 'gold');
-          this.pickups.push(new FieldPickup(this, drop, prop.x, prop.groundY));
+          this.pickups.push(new FieldPickup(this, drop, prop.x, prop.groundY, { chest: prop.openChest }));
         }
       }
     }
@@ -3848,12 +3445,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (cls.id === 'paladin') {
       targets.forEach((t) => this.drawPillarVfx(t.x, t.groundY, 64, 0xfff2a8, 0xf4b942, 620));
       if (targets.length === 0) this.drawPillarVfx(p.x + p.facing * 120, p.groundY, 64, 0xfff2a8, 0xf4b942, 620);
-      this.damageAllVisibleEnemies(p.scaleAwakenedAttack(Math.round(cls.stats.atk * 3.8)), 260, 0xffe478, 1.35);
+      this.damageAllVisibleEnemies(p.scaleAwakenedAttack(Math.round(cls.stats.atk * 3.8)), 260, 0xffe478, 1.35, false, actor, 'holy');
     } else if (cls.id === 'mercenary') {
       const damage = p.scaleAwakenedAttack(Math.round(cls.stats.atk * 3.6));
       const view = this.cameras.main.worldView;
       if (p.berserk) this.hitAllies(p, view.centerX, view.centerY, view.width / 2, view.height / 2, damage, 220, 310, true);
-      this.damageAllVisibleEnemies(damage, 310, 0xff5a36, 1.15, true, actor);
+      this.damageAllVisibleEnemies(damage, 310, 0xff5a36, 1.15, true, actor, 'fire');
     } else if (cls.id === 'witchhunter') {
       soundEngine.playLightning();
       this.castLightningChain(p.x, p.groundY - 40, 12, p.scaleAwakenedAttack(Math.round(cls.stats.atk * 4.1)), 0x80e5ff);
@@ -3861,7 +3458,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const healed = p.heal(Math.round(p.maxHp * 0.4));
       if (healed > 0) this.spawnFloatingText(p.x, p.groundY - 82, `+${healed} HP`, '#78ffaa', '19px');
       this.drawRingBurstVfx(p.x, p.groundY - 26, 360, 0xd89eff, 680);
-      this.damageAllVisibleEnemies(p.scaleAwakenedAttack(Math.round(cls.stats.atk * 3.4)), 260, 0xd89eff, 1.75);
+      this.damageAllVisibleEnemies(p.scaleAwakenedAttack(Math.round(cls.stats.atk * 3.4)), 260, 0xd89eff, 1.75, false, actor, 'holy');
     }
   }
 
@@ -3890,23 +3487,28 @@ export abstract class BaseStageScene extends Phaser.Scene {
     bossStunMs = 0,
     damageType: 'physical' | 'magic' | 'divine' | 'holy_water' = 'physical',
     inflictsBurn = false,
-    actor?: PartyMemberState
+    actor?: PartyMemberState,
+    element: AttackElement = damageType === 'holy_water' || damageType === 'divine' ? 'holy' : inflictsBurn ? 'fire' : 'physical'
   ): Enemy | BossBase | undefined {
     let contact: Enemy | BossBase | undefined;
     for (const enemy of this.enemies) {
       if (!enemy.alive || (damageType === 'holy_water' && enemy.enemyType === 'flaming_sword')) continue;
       if (Math.abs(enemy.x - cx) <= rx && Math.abs(enemy.groundY - cy) <= ry) {
         const dir = enemy.x >= cx ? 1 : -1;
-        const dmg = Math.round(baseDmg * (enemy.isUndead ? undeadMult : 1));
+        const rawDmg = Math.round(baseDmg * (enemy.isUndead ? undeadMult : 1));
+        const res = applyElementalResistance(rawDmg, element, enemy.elementalResistances);
+        const dmg = res.damage;
         const hpBefore = enemy.hp;
         const died = enemy.takeDamage(dmg, dir, knockX, launchZ, stunMs);
         if (hpBefore === enemy.hp) continue;
         if (inflictsBurn) this.igniteEnemy(enemy, actor);
         if (!contact || died) contact = enemy;
         this.registerComboHit();
-        this.spawnHitSparks(enemy.x, enemy.groundY - 40, sparkColor, 10);
-        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}`, '#ffe285', '19px');
-        if (!died && stunMs > 0) {
+        this.spawnHitSparks(enemy.x, enemy.groundY - 40, res.resisted ? 0x9eb4cc : sparkColor, res.resisted ? 5 : 10);
+        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}`, res.resisted ? '#9db8d2' : '#ffe285', res.resisted ? '14px' : '19px');
+        if (res.resisted && res.labelKo && res.colorHex) {
+          this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
+        } else if (!died && stunMs > 0) {
           this.spawnFloatingText(enemy.x, enemy.getLabelY() - 24, 'STUN!', '#ffe866', '15px');
         }
         if (died) this.onEnemyKilled(enemy, actor);
@@ -3921,16 +3523,20 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.notifyBossMagicImmune(boss);
         } else {
           const dir = boss.x >= cx ? 1 : -1;
-          const dmg = Math.round(baseDmg * (boss.isUndead ? undeadMult : 1));
+          const rawDmg = Math.round(baseDmg * (boss.isUndead ? undeadMult : 1));
+          const res = applyElementalResistance(rawDmg, element, boss.elementalResistances);
+          const dmg = res.damage;
           const prevHp = boss.hp;
           const died = boss.takeDamage(dmg, dir, knockX, launchZ);
           if (boss.hp < prevHp) {
             if (inflictsBurn) boss.applyBurn();
             if (!contact || died) contact = boss;
             this.registerComboHit();
-            this.spawnHitSparks(boss.x, boss.groundY - 58, sparkColor, 12);
-            this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}`, '#ffe285', '21px');
-            if (!died && bossStunMs > 0 && boss.applyStun(bossStunMs)) {
+            this.spawnHitSparks(boss.x, boss.groundY - 58, res.resisted ? 0x9eb4cc : sparkColor, res.resisted ? 6 : 12);
+            this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}`, res.resisted ? '#9db8d2' : '#ffe285', res.resisted ? '15px' : '21px');
+            if (res.resisted && res.labelKo && res.colorHex) {
+              this.notifyElementalResist(boss, res.labelKo, res.colorHex);
+            } else if (!died && bossStunMs > 0 && boss.applyStun(bossStunMs)) {
               this.spawnFloatingText(boss.x, boss.getLabelY() - 24, 'STUN!', '#ffe866', '16px');
             }
           }
@@ -3942,21 +3548,25 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected damageAllVisibleEnemies(
-    baseDmg: number, launchZ: number, sparkColor: number, undeadMult = 1.2, inflictsBurn = false, actor?: PartyMemberState
+    baseDmg: number, launchZ: number, sparkColor: number, undeadMult = 1.2, inflictsBurn = false, actor?: PartyMemberState,
+    element: AttackElement = inflictsBurn ? 'fire' : 'physical'
   ): void {
     const cam = this.cameras.main;
     const minX = cam.scrollX - 60;
     const maxX = cam.scrollX + cam.width + 60;
     for (const enemy of this.enemies) {
       if (!enemy.alive || enemy.x < minX || enemy.x > maxX) continue;
-      const dmg = Math.round(baseDmg * (enemy.isUndead ? undeadMult : 1));
+      const rawDmg = Math.round(baseDmg * (enemy.isUndead ? undeadMult : 1));
+      const res = applyElementalResistance(rawDmg, element, enemy.elementalResistances);
+      const dmg = res.damage;
       const dir = enemy.x >= this.player.x ? 1 : -1;
       const before = enemy.hp;
       const died = enemy.takeDamage(dmg, dir, 220, launchZ);
       if (inflictsBurn && enemy.hp < before) this.igniteEnemy(enemy, actor);
       this.registerComboHit();
-      this.spawnHitSparks(enemy.x, enemy.groundY - 40, sparkColor, 10);
-      this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}!`, '#ffe88a', '20px');
+      this.spawnHitSparks(enemy.x, enemy.groundY - 40, res.resisted ? 0x9eb4cc : sparkColor, res.resisted ? 5 : 10);
+      this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}!`, res.resisted ? '#9db8d2' : '#ffe88a', res.resisted ? '15px' : '20px');
+      if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
       if (died) this.onEnemyKilled(enemy, actor);
     }
     for (const boss of this.encounterBosses) {
@@ -3964,15 +3574,18 @@ export abstract class BaseStageScene extends Phaser.Scene {
       if (boss.magicImmune) {
         this.notifyBossMagicImmune(boss);
       } else {
-        const dmg = Math.round(baseDmg * (boss.isUndead ? undeadMult : 1));
+        const rawDmg = Math.round(baseDmg * (boss.isUndead ? undeadMult : 1));
+        const res = applyElementalResistance(rawDmg, element, boss.elementalResistances);
+        const dmg = res.damage;
         const dir = boss.x >= this.player.x ? 1 : -1;
         const prevHp = boss.hp;
         const died = boss.takeDamage(dmg, dir, 180, launchZ);
         if (boss.hp < prevHp) {
           if (inflictsBurn) boss.applyBurn();
           this.registerComboHit();
-          this.spawnHitSparks(boss.x, boss.groundY - 60, sparkColor, 14);
-          this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}!`, '#ffe88a', '22px');
+          this.spawnHitSparks(boss.x, boss.groundY - 60, res.resisted ? 0x9eb4cc : sparkColor, res.resisted ? 7 : 14);
+          this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}!`, res.resisted ? '#9db8d2' : '#ffe88a', res.resisted ? '16px' : '22px');
+          if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(boss, res.labelKo, res.colorHex);
         }
         if (died) this.onBossDefeated();
       }
@@ -4038,19 +3651,23 @@ export abstract class BaseStageScene extends Phaser.Scene {
         this.notifyBossMagicImmune(entry.target as BossBase);
         return;
       }
-      const chainDmg = Math.max(8, Math.round(dmg * (1 - idx * 0.06)));
+      const rawChainDmg = Math.max(8, Math.round(dmg * (1 - idx * 0.06)));
+      const res = applyElementalResistance(rawChainDmg, 'lightning', entry.target.elementalResistances);
+      const chainDmg = res.damage;
       const prevHp = entry.target.hp;
       const died = entry.isBoss
         ? (entry.target as BossBase).takeDamage(chainDmg, dir, 140, 120)
-        : (entry.target as Enemy).takeDamage(chainDmg, dir, 170, 140, applyShockStun ? 1100 : 0);
+        : (entry.target as Enemy).takeDamage(chainDmg, dir, 170, 140, applyShockStun && !res.resisted ? 1100 : 0);
       if (entry.target.hp < prevHp) {
-        if (!died && applyShockStun && entry.isBoss) {
+        if (!died && applyShockStun && !res.resisted && entry.isBoss) {
           (entry.target as BossBase).applyStun(520);
         }
         this.registerComboHit();
-        this.spawnHitSparks(tx, ty, color, 10);
-        this.spawnFloatingText(tx, entry.target.getLabelY(), `${prevHp - entry.target.hp}⚡`, '#d8a6ff', '19px');
-        if (!died && applyShockStun) {
+        this.spawnHitSparks(tx, ty, res.resisted ? 0x9eb4cc : color, res.resisted ? 5 : 10);
+        this.spawnFloatingText(tx, entry.target.getLabelY(), `${prevHp - entry.target.hp}⚡`, res.resisted ? '#9db8d2' : '#d8a6ff', res.resisted ? '14px' : '19px');
+        if (res.resisted && res.labelKo && res.colorHex) {
+          this.notifyElementalResist(entry.target, res.labelKo, res.colorHex);
+        } else if (!died && applyShockStun) {
           this.spawnFloatingText(tx, entry.target.getLabelY() - 22, 'SHOCK!', '#8ceeff', '13px');
         }
       }
@@ -4063,6 +3680,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   private emitLightning(event: Lightning): void {
     showLightning(this, event);
+    this.queueNetEvent(event);
+  }
+
+  protected emitBossImpactVfx(event: BossBurstEffect): void {
+    showBossImpact(this, event);
     this.queueNetEvent(event);
   }
 
@@ -4494,12 +4116,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
     knockX: number,
     launchZ: number,
     targetPlayer: Player = this.player,
-    effects: { burn?: boolean; magic?: boolean } = {}
+    effects: { burn?: boolean; magic?: boolean; unblockable?: boolean } = {}
   ): boolean {
     if (this.stageEnded || this.bossDefeated) return false;
     const dmgScale = difficultyConfig(this.runDifficulty).enemyDamageMult;
     damage = scaleStat(damage, dmgScale);
-    const outcome = targetPlayer.takeDamage(damage, sourceX, knockX, launchZ, effects.magic);
+    const outcome = targetPlayer.takeDamage(damage, sourceX, knockX, launchZ, effects.magic, effects.unblockable);
     if (outcome === 'hit' || outcome === 'armor') {
       this.breakPartyCombo();
       if (effects.burn && targetPlayer.alive && !targetPlayer.awakened) {
@@ -5121,9 +4743,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const door = this.secretDoors.find((d) => d.def.id === clearedDoorId);
     if (door) {
       door.cleared = true;
-      this.applySecretDoorVisualState(door, 'sealed');
+      door.art.setState('sealed');
       door.promptContainer.setVisible(false);
-      door.clearedBadge.setVisible(true);
       this.partyMembers.forEach((m, i) => {
         m.player.x = door.def.x + (i === 0 ? 0 : (i % 2 === 1 ? -28 : 28) * Math.ceil(i / 2));
         m.player.groundY = 348 + (i % 2) * 14;
@@ -5191,7 +4812,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         }
       }
       door.promptContainer.setVisible(anyNear);
-      this.applySecretDoorVisualState(door, anyNear ? 'open' : 'active');
+      door.art.setState(anyNear ? 'open' : 'active');
       if (triggered) {
         this.enterSecretRoom(door);
         return true;
@@ -5361,10 +4982,33 @@ export abstract class BaseStageScene extends Phaser.Scene {
         return hit;
       },
       onEnemyFireOrb: (ox, ogy, facing, dmg, vy = 0, kind = 'cultist_orb', height = 38) => {
-        this.projectiles.push(new Projectile(this, kind, false, ox, ogy, height, facing * 280, 0, dmg, 2100, false, vy));
+        const skin = type === 'hellhound' && kind === 'magma_orb' ? 'hound_orb' : undefined;
+        const speed = skin === 'hound_orb' ? HOUND_ORB.speed : kind === 'cultist_orb' ? CULTIST_ORB.speed : 280;
+        this.projectiles.push(new Projectile(this, kind, false, ox, ogy, height, facing * speed, 0, dmg, 2100, false, vy, 1, skin));
+        if (skin === 'hound_orb') {
+          const event = { t: 'hound_launch' as const, x: ox, gy: ogy, facing };
+          showHoundLaunch(this, event);
+          this.queueNetEvent(event);
+        } else if (kind === 'cultist_orb') {
+          const event = { t: 'eye_launch' as const, x: ox, gy: ogy, z: height, facing };
+          showEyeLaunch(this, event);
+          this.queueNetEvent(event);
+        }
       },
-      onEnemyFireMagmaWeb: (ox, ogy, facing, dmg, vy = 0) => {
-        this.projectiles.push(new Projectile(this, 'magma_web', false, ox, ogy, 28, facing * 265, 0, dmg, 2100, false, vy));
+      onSerpentBreathHit: (e, hero, damage) => {
+        this.applyDamageToPlayer(damage, e.x, 180, 0, hero, { magic: true, burn: true });
+      },
+      onEnemyFireMagmaWeb: (x, gy, facing, dmg, spread, range) => {
+        const drift = spread * MAGMA_WEB.spreadScale;
+        for (const vy of [-drift, drift]) {
+          const web = new Projectile(this, 'magma_web', false, x, gy, MAGMA_WEB.height,
+            facing * MAGMA_WEB.speed, 0, dmg, 2100, false, vy);
+          web.lobWeb(range);
+          this.projectiles.push(web);
+        }
+        const event = { t: 'web_launch' as const, x, gy, facing, spread };
+        showWebLaunch(this, event);
+        this.queueNetEvent(event);
       },
       onEnemyCastCurse: (cx, cgy, dmg) => {
         const gfx = this.add.graphics().setDepth(cgy - 2);
@@ -5520,8 +5164,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.cameras.main.shake(520, 0.018);
           this.showBanner(b.phase3BannerKo ?? 'PHASE 3 — 붉은 일식 개방!', '#ff4d72', 2400);
         },
-        onBossTargetHit: (hero, damage, knock, launch, sourceX) => {
-          this.applyDamageToPlayer(damage, sourceX, knock, launch, hero);
+        onBossTargetHit: (hero, damage, knock, launch, sourceX, magic) => {
+          this.applyDamageToPlayer(damage, sourceX, knock, launch, hero, { magic });
         },
         onBossMeleeHit: (dmg, knockX, launchZ, magic) => {
           if (!this.boss) return;
@@ -5540,8 +5184,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
             }
           }
         },
-        onSpawnProjectile: (kind: ProjectileKind, x, gy, z, vx, vy, dmg, lifeMs = 1900) => {
-          this.projectiles.push(new Projectile(this, kind, false, x, gy, z, vx, 0, dmg, lifeMs, false, vy));
+        onSpawnProjectile: (kind: ProjectileKind, x, gy, z, vx, vy, dmg, lifeMs = 1900, skin) => {
+          if (kind === 'storm_bolt') this.queueNetEvent({ t: 'sfx', name: 'magic' });
+          this.projectiles.push(new Projectile(this, kind, false, x, gy, z, vx, 0, dmg, lifeMs, false, vy, 1, skin));
         },
         onSpawnTelegraphStrike: (x, gy, dmg, style, delayMs = 850, radiusX = 48, radiusY = 28, onHitPlayer) => {
           const gfx = this.add.graphics().setDepth(gy - 2);
@@ -5560,7 +5205,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         },
         onSummonMinion: (type, sx, sy) => {
           if (this.stageEnded || this.bossDefeated) return;
-          this.drawRingBurstVfx(sx, sy - 10, 56, 0x4cf0ff, 340);
+          this.drawRingBurstVfx(sx, sy - 10, 56, type === 'flaming_sword' ? 0xff7a1a : 0x4cf0ff, 340);
           this.spawnRegularEnemy(type, sx, sy);
         },
         onSpawnAfterimage: (x, y, flipX, tex, frame, tint) => this.spawnAfterimage(x, y, flipX, tex, frame, tint),
@@ -5569,6 +5214,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         onBossAttackSlash: (b, style, color) => {
           this.spawnEnemySlashVfx(b.x, b.groundY, b.z, b.facing, style, color, 1.55);
         },
+        onBossImpactVfx: (ev) => this.emitBossImpactVfx(ev),
         onBossBeam: (beam, hits, nowMs, damage, knockX, launchZ) => {
           if (!this.boss) return;
           for (const { player } of this.getAlivePartyMembers()) {
@@ -5581,6 +5227,15 @@ export abstract class BaseStageScene extends Phaser.Scene {
         },
         onInflictPlayerPoison: (targetP, durationMs = 5000) => {
           if (!targetP.awakened) targetP.applyPoison(durationMs);
+        },
+        onCarmillaWeb: (source, target, damage) => {
+          const { forward, height } = CARMILLA_SNARE;
+          const web = new Projectile(this, 'magma_web', false, source.x + source.facing * forward, source.groundY,
+            height, 0, 0, damage, 1500, false, 0, 1, target.snare ? 'carmilla_snare' : 'carmilla_web');
+          web.inflictsPoison = true;
+          web.lobCarmillaWeb(target.x, target.y);
+          this.projectiles.push(web);
+          return web;
         },
         onSpawnPoisonProjectile: (kind: ProjectileKind, x, gy, z, vx, vy, dmg, lifeMs = 1900) => {
           const p = new Projectile(this, kind, false, x, gy, z, vx, 0, dmg, lifeMs, false, vy);
@@ -5914,11 +5569,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
     // Solo pauses on Help overlay; Still-Cut transformation cutscene pauses simulation cleanly!
     if ((this.helpOpen && !this.stageEnded && coopManager.isSolo()) || this.stillCutActive) {
+      soundEngine.stopBreath();
       return;
     }
 
     if (coopManager.isHost() || coopManager.isSolo()) {
       if (this.continueActive) {
+        soundEngine.stopBreath();
         this.continueCountdownMs = Math.max(0, this.continueCountdownMs - realDtMs);
         const sec = Math.max(0, Math.ceil(this.continueCountdownMs / 1000));
         if (sec !== this.continueLastSec) {
@@ -6203,10 +5860,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (!this.stageEnded && !this.bossDefeated) {
       const allPlayers = this.partyMembers.map((m) => m.player);
       const gimmickCb = this.createGimmickCallbacks();
+      const shelter = this.boss instanceof BossVesper && this.boss.performingEye;
       for (const hazard of this.hazards) {
         const fiery = hazard.type === 'lava_geyser' || hazard.type === 'molten_slag' ||
           hazard.type === 'flame_vent' || hazard.type === 'falling_chandelier';
-        if (this.gateHold && hazard.x >= this.arenaMinX && hazard.x <= this.arenaMaxX) hazard.suppress(500);
+        // The bridge's own lightning must never land in the promised safe area.
+        if ((this.gateHold || (shelter && hazard.type === 'lightning_strike')) &&
+            hazard.x >= this.arenaMinX && hazard.x <= this.arenaMaxX) hazard.suppress(500);
         hazard.updateParty(
           dtSec,
           allPlayers,
@@ -6249,7 +5909,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         Boolean(this.boss && this.boss.alive),
         this.player,
         gimmickCb,
-        this.boss instanceof BossVesper && this.boss.performingGale
+        shelter || (this.boss instanceof BossVesper && this.boss.performingGale)
       );
     }
 
@@ -6286,11 +5946,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
           for (const enemy of this.enemies) {
             if (!enemy.alive || !z.containsPoint(enemy.x, enemy.groundY)) continue;
             const dir: 1 | -1 = enemy.x >= z.x ? 1 : -1;
-            const dmg = Math.round(z.baseDamage * (enemy.isUndead ? 1.55 : 1.0));
+            const rawDmg = Math.round(z.baseDamage * (enemy.isUndead ? 1.55 : 1.0));
+            const res = applyElementalResistance(rawDmg, 'holy', enemy.elementalResistances);
+            const dmg = res.damage;
             const died = enemy.takeDamage(dmg, dir, enemy.isUndead ? 195 : 42, enemy.isUndead ? 120 : 0);
             this.registerComboHit();
-            this.spawnHitSparks(enemy.x, enemy.groundY - 36, enemy.isUndead ? 0xffe066 : 0xc982ff, 6);
-            this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}`, enemy.isUndead ? '#ffe485' : '#e0b3ff', '15px');
+            this.spawnHitSparks(enemy.x, enemy.groundY - 36, res.resisted ? 0x9eb4cc : enemy.isUndead ? 0xffe066 : 0xc982ff, res.resisted ? 4 : 6);
+            this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}`, res.resisted ? '#9db8d2' : enemy.isUndead ? '#ffe485' : '#e0b3ff', res.resisted ? '13px' : '15px');
+            if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
             if (died) this.onEnemyKilled(enemy);
           }
           for (const boss of this.encounterBosses) {
@@ -6299,13 +5962,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
               this.notifyBossMagicImmune(boss);
             } else {
               const dir: 1 | -1 = boss.x >= z.x ? 1 : -1;
-              const dmg = Math.round(z.baseDamage * (boss.isUndead ? 1.55 : 1.0));
+              const rawDmg = Math.round(z.baseDamage * (boss.isUndead ? 1.55 : 1.0));
+              const res = applyElementalResistance(rawDmg, 'holy', boss.elementalResistances);
+              const dmg = res.damage;
               const prevHp = boss.hp;
               const died = boss.takeDamage(dmg, dir, 60, 0);
               if (boss.hp < prevHp) {
                 this.registerComboHit();
-                this.spawnHitSparks(boss.x, boss.groundY - 56, 0xffe066, 8);
-                this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}`, '#ffe485', '17px');
+                this.spawnHitSparks(boss.x, boss.groundY - 56, res.resisted ? 0x9eb4cc : 0xffe066, res.resisted ? 5 : 8);
+                this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}`, res.resisted ? '#9db8d2' : '#ffe485', res.resisted ? '14px' : '17px');
+                if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(boss, res.labelKo, res.colorHex);
               }
               if (died) this.onBossDefeated();
             }
@@ -6364,14 +6030,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
     for (const enemy of this.enemies) {
       if (!enemy.alive || Math.abs(enemy.x - px) > rx || Math.abs(enemy.groundY - py) > ry) continue;
       const dir: 1 | -1 = enemy.x >= px ? 1 : -1;
-      const dmg = oilFireDamage(enemy.enemyType);
+      const res = applyElementalResistance(oilFireDamage(enemy.enemyType), 'fire', enemy.elementalResistances);
+      const dmg = res.damage;
       const before = enemy.hp;
       const died = enemy.takeDamage(dmg, dir, 18, 0);
       if (enemy.hp < before) {
         this.igniteEnemy(enemy, caster);
         this.registerComboHit();
-        this.spawnHitSparks(enemy.x, enemy.groundY - 30, 0xff8a24, 5);
-        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${before - enemy.hp}`, '#ffad54', '14px');
+        this.spawnHitSparks(enemy.x, enemy.groundY - 30, res.resisted ? 0x9eb4cc : 0xff8a24, res.resisted ? 3 : 5);
+        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${before - enemy.hp}`, res.resisted ? '#9db8d2' : '#ffad54', res.resisted ? '12px' : '14px');
+        if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
         if (died) this.onEnemyKilled(enemy, caster);
       }
     }
@@ -6384,14 +6052,17 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const dir: 1 | -1 = hitTarget.x >= px ? 1 : -1;
       const partMult = hitTarget.damageMult ?? 1;
       if (partMult <= 0) continue;
-      const dmg = Math.max(1, Math.round(oilFireDamage('boss') * partMult));
+      const rawDmg = Math.max(1, Math.round(oilFireDamage('boss') * partMult));
+      const res = applyElementalResistance(rawDmg, 'fire', boss.elementalResistances);
+      const dmg = res.damage;
       const before = boss.hp;
       const died = boss.takePartDamage(hitTarget.partId, dmg, dir, 18, 0);
       if (boss.hp < before || hitTarget.partId === 'left_hand' || hitTarget.partId === 'right_hand') {
         if (boss.hp < before) boss.applyBurn();
         this.registerComboHit();
-        this.spawnHitSparks(hitTarget.x, hitTarget.groundY - 40, 0xff8a24, 7);
-        this.spawnFloatingText(hitTarget.x, hitTarget.groundY - 92, `${boss.hp < before ? before - boss.hp : dmg}`, '#ffad54', '15px');
+        this.spawnHitSparks(hitTarget.x, hitTarget.groundY - 40, res.resisted ? 0x9eb4cc : 0xff8a24, res.resisted ? 4 : 7);
+        this.spawnFloatingText(hitTarget.x, hitTarget.groundY - 92, `${boss.hp < before ? before - boss.hp : dmg}`, res.resisted ? '#9db8d2' : '#ffad54', res.resisted ? '13px' : '15px');
+        if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(boss, res.labelKo, res.colorHex);
         if (died) this.onBossDefeated();
       }
     }
@@ -6419,12 +6090,15 @@ export abstract class BaseStageScene extends Phaser.Scene {
     } else if (trap === 'arrow_volley') {
       soundEngine.playSwing(1.45);
       this.queueNetEvent({ t: 'sfx', name: 'swing', arg: 1.45 });
-      this.spawnHitSparks(cx, cy - 24, 0xff5a70, 12);
+      const event = { t: 'trap_volley' as const, x: cx, gy: cy };
+      showTrapVolley(this, event);
+      this.queueNetEvent(event);
       this.spawnFloatingText(cx, cy - 72, '⚠ 화살 함정!', '#ff8596', '17px');
-      const speed = spec.arrowSpeedX ?? 460;
+      const speed = spec.arrowSpeedX ?? TRAP_ARROW.speed;
       for (const dir of [-1, 1] as const) {
         this.projectiles.push(
-          new Projectile(this, 'trap_arrow', false, cx + dir * 18, cy, 28, dir * speed, 0, spec.damage, 1200, false)
+          new Projectile(this, 'trap_arrow', false, cx + dir * TRAP_ARROW.offset, cy, TRAP_ARROW.height,
+            dir * speed, 0, spec.damage, 1200, false)
         );
       }
     } else if (trap === 'fire_blast') {
@@ -6438,7 +6112,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         damage: spec.damage,
         timerMs: spec.fuseMs ?? 420,
         totalMs: spec.fuseMs ?? 420,
-        style: 'molten_drop',
+        style: 'fire_blast',
         radiusX: spec.radiusX,
         radiusY: spec.radiusY,
         gfx,
@@ -6496,8 +6170,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
               }
               this.awardHeroXp(m, reward.gold);
               const baseDrop: PickupType = prop.guaranteedDrop ?? 'gold';
-              this.pickups.push(new FieldPickup(this, baseDrop, prop.x - 16, prop.groundY));
-              this.pickups.push(new FieldPickup(this, reward.bonusDrop, prop.x + 20, prop.groundY + 6));
+              const chest = prop.openChest;
+              this.pickups.push(new FieldPickup(this, baseDrop, prop.x - 16, prop.groundY, { chest }));
+              this.pickups.push(new FieldPickup(this, reward.bonusDrop, prop.x + 20, prop.groundY + 6, { chest }));
               break;
             }
           }
@@ -6632,6 +6307,36 @@ export abstract class BaseStageScene extends Phaser.Scene {
     }
   }
 
+  private resolveCarmillaWeb(web: Projectile): void {
+    const boss = this.boss;
+    if (!(boss instanceof BossCarmilla) || !boss.alive || this.stageEnded || this.bossDefeated) {
+      web.destroy();
+      return;
+    }
+    const snare = web.skin === 'carmilla_snare';
+    for (const { player } of this.partyMembers) {
+      if (!player.alive || player.captureKind || web.hitSet.has(player) || player.isEvadeInvuln() ||
+          !web.overlapsCarmillaWeb(player.x, player.groundY, player.z, player.getDisplayHeight())) continue;
+      if (snare) {
+        if (!boss.catchWeb(web, player)) continue;
+        this.spawnHitSparks(player.x, player.groundY - 48, 0xffbf6e, 14);
+        web.destroy();
+        return;
+      }
+      // One area hit per hero. A block cannot stop the net, but a well-timed
+      // dodge or jump still avoids it during the final descent.
+      if (this.applyDamageToPlayer(web.damage, boss.x, 0, 0, player, { magic: true, unblockable: true })) {
+        web.hitSet.add(player);
+        if (player.alive && !player.awakened) player.applyCarmillaVenom(5000);
+      }
+    }
+    if (web.webLanded) {
+      if (snare) this.spawnHitSparks(web.x, web.groundY, 0xff6771, 10);
+      else this.emitProjectileImpact(web.kind, web.x, web.groundY, true);
+      web.destroy();
+    }
+  }
+
   protected updateProjectiles(dtSec: number): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const proj = this.projectiles[i];
@@ -6650,6 +6355,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.firePools.push(new HolyFirePool(this, lx, lgy, proj.ownerPlayer, 'oil'));
           this.drawRingBurstVfx(lx, lgy - 12, 76, 0xff8a24, 300);
           this.spawnHitSparks(lx, lgy - 12, 0xffaa38, 16);
+        },
+        (x, gy) => {
+          showWebLanding(this, x, gy);
+          this.queueNetEvent({ t: 'web_land', x, gy });
         }
       );
       if (!proj.active) continue;
@@ -6689,20 +6398,23 @@ export abstract class BaseStageScene extends Phaser.Scene {
             const isHammer = proj.kind === 'war_hammer';
             const wasGuarding = e.isFrontalGuarding(dir) || e.canReflectProjectiles(proj.vx);
             if (isHammer) e.applyStun(WAR_HAMMER_ENEMY_STUN_MS);
-            const dmg = Math.round(proj.damage * (e.isUndead ? proj.undeadBonus : 1.0));
+            const projEl = playerProjectileElement(proj.kind, proj.ownerPlayer?.equippedWeaponId);
+            const rawDmg = Math.round(proj.damage * (e.isUndead ? proj.undeadBonus : 1.0));
+            const res = applyElementalResistance(rawDmg, projEl, e.elementalResistances);
+            const dmg = res.damage;
             const hpBefore = e.hp;
             const guarded = !isHammer && e.isFrontalGuarding(dir);
             const died = e.takeDamage(dmg, dir, isHammer ? 200 : proj.kind === 'holy_orb' ? 185 : 120, 0, isHammer ? WAR_HAMMER_ENEMY_STUN_MS : 0);
             if (e.hp === hpBefore) continue;
             const caster = proj.ownerPlayer && this.getPartyMemberByPlayer(proj.ownerPlayer);
             if (proj.inflictsBurn && !guarded) this.igniteEnemy(e, caster, proj.weaponBurnDamage || undefined);
-            soundEngine.playImpact(guarded ? 'block' : died ? 'finish' : isHammer || proj.kind === 'holy_orb' ? 'heavy' : 'light');
+            soundEngine.playImpact(guarded || res.resisted ? 'block' : died ? 'finish' : isHammer || proj.kind === 'holy_orb' ? 'heavy' : 'light');
             this.registerComboHit();
             if (isHammer) {
               this.hitstopMs = Math.max(this.hitstopMs, 50);
               this.drawRingBurstVfx(e.x, e.groundY - 38, 62, 0xffd566, 220);
             }
-            this.spawnHitSparks(e.x, e.groundY - 40, isHammer ? 0xffd566 : proj.kind === 'holy_orb' ? 0xe0b3ff : 0xa8ecff, isHammer ? 12 : 7);
+            this.emitProjectileImpact(proj.kind, e.x, e.groundY - 40);
             this.spawnFloatingText(
               e.x,
               e.groundY - 76,
@@ -6712,10 +6424,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
                   : `기절! ${hpBefore - e.hp}`
                 : guarded
                   ? `GUARD ${hpBefore - e.hp}`
-                  : `${dmg}${e.isUndead && proj.undeadBonus > 1.2 ? '!' : ''}`,
-              isHammer ? '#ffe278' : proj.kind === 'holy_orb' ? '#e6c2ff' : '#a8ecff',
-              isHammer ? '17px' : '16px'
+                  : `${dmg}${!res.resisted && e.isUndead && proj.undeadBonus > 1.2 ? '!' : ''}`,
+              res.resisted ? '#9db8d2' : isHammer ? '#ffe278' : proj.kind === 'holy_orb' ? '#e6c2ff' : '#a8ecff',
+              res.resisted ? '14px' : isHammer ? '17px' : '16px'
             );
+            if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(e, res.labelKo, res.colorHex);
             if (died) this.onEnemyKilled(e, caster);
             if (!proj.piercing) {
               proj.destroy();
@@ -6749,24 +6462,27 @@ export abstract class BaseStageScene extends Phaser.Scene {
                 if (!proj.piercing) proj.destroy();
               } else {
                 const isFistPart = matchedTarget.partId === 'left_hand' || matchedTarget.partId === 'right_hand';
-                const dmg = Math.max(1, Math.round(proj.damage * (boss.isUndead ? proj.undeadBonus : 1.0) * partMult));
+                const projEl = playerProjectileElement(proj.kind, proj.ownerPlayer?.equippedWeaponId);
+                const rawDmg = Math.max(1, Math.round(proj.damage * (boss.isUndead ? proj.undeadBonus : 1.0) * partMult));
+                const res = applyElementalResistance(rawDmg, projEl, boss.elementalResistances);
+                const dmg = res.damage;
                 const before = boss.hp;
                 let hammerInterrupt = false;
                 if (isHammer) {
-                  const res = this.hammerTracker.resolveBossStunMs(boss, this.game.loop.time);
-                  hammerInterrupt = res.fullInterrupt;
-                  boss.applyStun(res.stunMs);
+                  const resStun = this.hammerTracker.resolveBossStunMs(boss, this.game.loop.time);
+                  hammerInterrupt = resStun.fullInterrupt;
+                  boss.applyStun(resStun.stunMs);
                 }
                 const died = boss.takePartDamage(matchedTarget.partId, dmg, dir, isHammer ? 120 : 90, 0);
                 if (proj.inflictsBurn && !isFistPart && boss.hp < before) boss.applyBurn(proj.weaponBurnDamage || undefined);
                 const shown = isFistPart ? dmg : before - boss.hp;
-                soundEngine.playHit(isHammer || proj.kind === 'holy_orb');
+                soundEngine.playHit(!res.resisted && (isHammer || proj.kind === 'holy_orb'));
                 this.registerComboHit();
                 if (isHammer) {
                   this.hitstopMs = Math.max(this.hitstopMs, hammerInterrupt ? 68 : 36);
                   this.drawRingBurstVfx(matchedTarget.x, matchedTarget.groundY - 54, hammerInterrupt ? 88 : 54, 0xffdf6a, 280);
                 }
-                this.spawnHitSparks(matchedTarget.x, matchedTarget.groundY - 56, isHammer ? 0xffdf6a : isFistPart ? 0xffbe55 : proj.kind === 'holy_orb' ? 0xe0b3ff : 0xa8ecff, isHammer ? 14 : 8);
+                this.emitProjectileImpact(proj.kind, matchedTarget.x, matchedTarget.groundY - 56);
                 this.spawnFloatingText(
                   matchedTarget.x,
                   matchedTarget.groundY - (isFistPart ? 74 : 110),
@@ -6776,12 +6492,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
                       : `강타 ${shown}`
                     : isFistPart
                       ? `주먹 ${shown}`
-                      : partMult > 1.2
+                      : partMult > 1.2 && !res.resisted
                         ? `WEAK ${shown}!`
                         : `${shown}`,
-                  isHammer ? '#ffe675' : isFistPart ? '#ffbe55' : partMult > 1.2 ? '#ffe866' : proj.kind === 'holy_orb' ? '#e6c2ff' : '#a8ecff',
-                  isHammer ? '18px' : '17px'
+                  res.resisted ? '#9db8d2' : isHammer ? '#ffe675' : isFistPart ? '#ffbe55' : partMult > 1.2 ? '#ffe866' : proj.kind === 'holy_orb' ? '#e6c2ff' : '#a8ecff',
+                  res.resisted ? '14px' : isHammer ? '18px' : '17px'
                 );
+                if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(boss, res.labelKo, res.colorHex);
                 if (died) this.onBossDefeated();
                 if (!proj.piercing) proj.destroy();
               }
@@ -6806,6 +6523,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
             }
           }
         }
+      } else if (isCarmillaWeb(proj.skin)) {
+        this.resolveCarmillaWeb(proj);
       } else {
         const isGroundWave = proj.kind === 'boss_shockwave' || proj.kind === 'lava_wave';
         const isSlashWave = proj.kind === 'blood_wave' || proj.kind === 'eclipse_slash';
@@ -6813,17 +6532,20 @@ export abstract class BaseStageScene extends Phaser.Scene {
           proj.kind === 'cultist_orb' ||
           proj.kind === 'cultist_soul' ||
           proj.kind === 'soul_orb' ||
+          proj.kind === 'cursed_coin' ||
           proj.kind === 'magma_orb' ||
           proj.kind === 'storm_bolt' ||
           proj.kind === 'magma_web' ||
           proj.kind === 'dagger' ||
           proj.kind === 'silver_bolt' ||
           proj.kind === 'trap_arrow';
-        const hitDistX = proj.reflected ? 36 : isGroundWave || isSlashWave ? 42 : 28;
+        const net = proj.webProgress !== undefined ? webSize(proj.webProgress) : undefined;
+        const hitDistX = net ? net.width / 2 + 5 : proj.reflected ? 36 : isGroundWave || isSlashWave ? 42 : 28;
+        const hitDistY = net ? net.width * 0.52 : proj.reflected ? 30 : 26;
         for (const m of this.partyMembers) {
           const tp = m.player;
           if (!tp.alive || tp.captureKind === 'mimic') continue;
-          if (Math.abs(tp.x - proj.x) <= hitDistX && Math.abs(tp.groundY - proj.groundY) <= (proj.reflected ? 30 : 26) &&
+          if (Math.abs(tp.x - proj.x) <= hitDistX && Math.abs(tp.groundY - proj.groundY) <= hitDistY &&
               proj.overlapsHeroHeight(tp.z, tp.getDisplayHeight())) {
             // Sliding ducks cleanly under mid/high projectiles (cultist orbs & soul orbs!)
             if (isHighOrb && tp.isLowProfile()) {
@@ -6851,6 +6573,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
             const hit = this.applyDamageToPlayer(proj.damage, proj.x, 180, isGroundWave || isSlashWave ? 160 : 0, tp, {
               magic: proj.isMagic && !physicalSlam, burn: proj.inflictsBurn && !physicalSlam,
             });
+            if (hit && net) {
+              this.emitProjectileImpact(proj.kind, tp.x, tp.groundY - tp.z - tp.getDisplayHeight() * 0.48);
+            } else if (hit) {
+              this.emitProjectileImpact(proj.kind, proj.x, proj.groundY - proj.z, proj.inflictsPoison);
+            }
             if (hit && proj.reflected) {
               this.spawnFloatingText(tp.x, tp.groundY - tp.z - 96, '반사 화살 피격!', '#9cf8ff', '15px');
             }
@@ -6887,10 +6614,15 @@ export abstract class BaseStageScene extends Phaser.Scene {
         task.gfx.destroy();
         this.strikeTasks.splice(i, 1);
 
-        if (task.style === 'molten_drop') {
-          soundEngine.playBossSlam();
-        } else {
+        if (palette.art === 'thunder') {
           soundEngine.playLightning();
+          this.queueNetEvent({ t: 'sfx', name: 'lightning' });
+        } else if (palette.art === 'blood') {
+          soundEngine.playMagic();
+          this.queueNetEvent({ t: 'sfx', name: 'magic' });
+        } else {
+          soundEngine.playBossSlam();
+          this.queueNetEvent({ t: 'sfx', name: 'slam' });
         }
         this.drawPillarVfx(task.x, task.groundY, 56, palette.inner, palette.outer, 350, task.style);
         this.cameras.main.shake(120, 0.007);
@@ -6901,13 +6633,27 @@ export abstract class BaseStageScene extends Phaser.Scene {
               Math.abs(m.player.x - task.x) <= task.radiusX &&
               Math.abs(m.player.groundY - task.groundY) <= task.radiusY
             ) {
-              // The minotaur reuses the molten-drop art for falling masonry.
-              const masonry = task.style === 'molten_drop' &&
-                this.boss instanceof SecretMidBoss && this.boss.archetype === 'minotaur';
-              const fiery = task.style === 'eclipse_meteor' || (task.style === 'molten_drop' && !masonry);
+              // Falling ceiling masonry deals physical, non-burning damage.
+              const masonry = task.style === 'falling_rock' ||
+                (task.style === 'molten_drop' &&
+                  this.boss instanceof SecretMidBoss && this.boss.archetype === 'minotaur');
+              const fiery = task.style === 'eclipse_meteor' || task.style === 'fire_blast' || (task.style === 'molten_drop' && !masonry);
               const hit = this.applyDamageToPlayer(task.damage, task.x, 180, 190, m.player, { magic: !masonry, burn: fiery });
               if (hit) {
                 task.onHitPlayer?.();
+                if (task.style === 'blood_drain') {
+                  const siphonHost =
+                    this.encounterBosses.find((b) => b.alive && b instanceof BossCarmilla) ??
+                    (this.boss?.alive ? this.boss : undefined);
+                  if (siphonHost) {
+                    const sx = Math.round(m.player.x);
+                    const sy = Math.round(m.player.groundY - m.player.z - 42);
+                    const tx = Math.round(siphonHost.x);
+                    const ty = Math.round(siphonHost.groundY - siphonHost.z - 64);
+                    showBloodDrainStream(this, sx, sy, tx, ty);
+                    this.queueNetEvent({ t: 'drain', x: sx, y: sy, tx, ty });
+                  }
+                }
               }
             }
           }
@@ -7005,7 +6751,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           }
           this.spawnFloatingText(pk.x, pk.groundY - 40, '전투 해머 +2', '#ffe278', '15px');
         }
-        pk.destroy();
+        pk.collect();
         this.pickups.splice(i, 1);
       }
     }
@@ -7110,6 +6856,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       facing: boss.facing,
       animKey: boss.getAnimKey(),
       animState: boss.getAnimState(),
+      animRate: boss.sprite.anims.timeScale === 1 ? undefined : boss.sprite.anims.timeScale,
       motion: boss.getMotionAction(),
       motionProg: Math.round(boss.getMotionProgress() * 100) / 100,
       hp: boss.hp,
@@ -7160,7 +6907,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
         captureKind: m.player.captureKind,
         captureMs: Math.ceil(m.player.captureMs) || undefined,
         webTimerMs: Math.ceil(m.player.webTimerMs) || undefined,
-        petrified: m.player.stunTimer > 0 || undefined,
+        webAttackSlowed: m.player.webAttackTimerMs > 0 || undefined,
+        carmillaStunned: m.player.carmillaStunned || undefined,
+        petrified: m.player.stunTimer > 0 && !m.player.carmillaStunned || undefined,
         guarding: m.player.guarding,
         crouching: m.player.crouching || undefined,
         invuln: m.player.invulnTimer > 0,
@@ -7193,6 +6942,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         heroXp: m.player.heroXp,
         cursedSwings: m.player.cursedSwings || undefined,
         sunBuffMs: Math.ceil(m.player.sunBuffTimerMs) || undefined,
+        wardMs: Math.ceil(m.player.wardTimerMs) || undefined,
         ringSlots: isLocal
           ? this.ringMenu.getItemSlots()
           : m.ringItems.map((s) => ({ id: s.id, count: s.count })),
@@ -7250,12 +7000,14 @@ export abstract class BaseStageScene extends Phaser.Scene {
         .map((pr) => ({
           id: this.getNetId(pr),
           kind: pr.kind,
+          skin: pr.skin,
           fromPlayer: pr.fromPlayer,
           inflictsPoison: pr.inflictsPoison || undefined,
+          webProgress: pr.webProgress,
           x: Math.round(pr.x),
           groundY: Math.round(pr.groundY),
           z: Math.round(pr.z),
-          vx: Math.round(pr.vx),
+          vx: pr.skin === 'ignis_wave' ? pr.vx : Math.round(pr.vx),
           angle: Math.round(pr.sprite.angle),
         })),
       firePools: this.firePools
@@ -7289,6 +7041,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       props: this.props.map((pr, idx) => ({
         idx,
         broken: pr.broken,
+        chestEmpty: pr.openChest?.empty || undefined,
         hp: pr.hp,
         trapDetected: pr.trapDetected || undefined,
         trapDisarmed: pr.trapDisarmed || undefined,
@@ -7305,7 +7058,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
         style: st.style,
         progress: Math.round(Phaser.Math.Clamp(1 - st.timerMs / Math.max(1, st.totalMs), 0, 1) * 100) / 100,
       })),
-      secretDoors: this.secretDoors.map((d) => ({ id: d.def.id, cleared: d.cleared })),
+      secretDoors: this.secretDoors.map((d) => ({
+        id: d.def.id, cleared: d.cleared, open: d.art.state === 'open' || undefined,
+      })),
       sunBellRings: this.sunBell.rings || undefined,
       sunBellAwakened: this.sunBell.awakened || undefined,
       difficulty: this.runDifficulty !== 'normal' ? this.runDifficulty : undefined,
@@ -7529,17 +7284,16 @@ export abstract class BaseStageScene extends Phaser.Scene {
     for (const ps of snap.props) {
       const prop = this.props[ps.idx];
       prop?.syncState(ps.hp, ps.broken, ps.trapDetected, ps.trapDisarmed);
+      if (ps.chestEmpty) prop?.openChest?.setEmpty();
     }
 
     // Sync secret doors
     for (const sd of snap.secretDoors) {
       const door = this.secretDoors.find((d) => d.def.id === sd.id);
-      if (door && sd.cleared && !door.cleared) {
-        door.cleared = true;
-        this.applySecretDoorVisualState(door, 'sealed');
-        door.promptContainer.setVisible(false);
-        door.clearedBadge.setVisible(true);
-      }
+      if (!door || door.cleared) continue;
+      door.cleared = sd.cleared;
+      door.art.setState(sd.cleared ? 'sealed' : sd.open ? 'open' : 'active');
+      door.promptContainer.setVisible(!sd.cleared && !!sd.open);
     }
 
     if (snap.secretRoom) {
@@ -7567,6 +7321,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.player.hammerCooldownMs = me.hammerCooldownMs ?? 0;
       this.player.setHeroProgress(me.heroLevel ?? 1, me.heroXp ?? 0, me.cursedSwings ?? 0);
       this.player.sunBuffTimerMs = me.sunBuffMs ?? 0;
+      this.player.wardTimerMs = me.wardMs ?? 0;
       this.player.dragonSlain = Boolean(snap.dragonSlain);
       if (snap.sunBellRings !== undefined) this.sunBell.rings = snap.sunBellRings;
       if (snap.sunBellAwakened) this.sunBell.awakened = true;

@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { drawLeader } from './Bolt';
 import type { TelegraphStrikeStyle } from '../../entities/BossBase';
 
 export const strikes = {
@@ -6,6 +7,8 @@ export const strikes = {
   gale_lightning: { fill: 0x6352ff, line: 0xc589ff, inner: 0xf7f4ff, outer: 0x865bff, art: 'thunder' },
   blood_drain: { fill: 0xc90e3a, line: 0xffd066, inner: 0xffb3c6, outer: 0xb80d38, art: 'blood' },
   molten_drop: { fill: 0xff4a14, line: 0xffd052, inner: 0xfff2a8, outer: 0xff5a18, art: 'magma' },
+  fire_blast: { fill: 0xff3910, line: 0xffae3b, inner: 0xfff7ae, outer: 0xff5812, art: 'whirlwind' },
+  falling_rock: { fill: 0xb68b5a, line: 0xffe4a8, inner: 0xfff3d4, outer: 0x997656, art: 'meteor' },
   eclipse_meteor: { fill: 0x8c14c8, line: 0xffd466, inner: 0xffe6f0, outer: 0xff1e56, art: 'meteor' },
   crimson_lightning: { fill: 0xff1e42, line: 0xff5e78, inner: 0xffd1d9, outer: 0xff1c42, art: 'thunder' },
 } as const satisfies Record<
@@ -15,28 +18,39 @@ export const strikes = {
 
 type Strike = { x: number; groundY: number; radiusX: number; radiusY: number; style: TelegraphStrikeStyle };
 
-// The leader forks above the hero. Only its bends flicker, so the tip
-// descends straight toward the locked target on both clients.
-function galeLightning(g: Phaser.GameObjects.Graphics, x: number, y: number, p: number) {
-  const { fill, line, inner } = strikes.gale_lightning;
-  const tip = y - 152 + 99 * p * p;
-  const bend = Math.floor(p * 10) % 2 ? 1 : -1;
-  const fork = tip - 42 - 20 * p;
-  const trace = (width: number, color: number, alpha: number) => {
-    g.lineStyle(width, color, alpha).beginPath();
-    g.moveTo(x - 13 * bend, y - 259).lineTo(x + 8 * bend, fork - 24)
-      .lineTo(x - 5 * bend, fork - 28).lineTo(x, fork)
-      .lineTo(x - 9 * bend, tip - 19).lineTo(x + 5 * bend, tip - 24).lineTo(x, tip);
-    for (const side of [-1, 1]) {
-      const dx = side * (35 - p * 12) + 5 * bend;
-      g.moveTo(x, fork).lineTo(x + dx * 0.75, fork + 12)
-        .lineTo(x + dx * 0.56, fork + 17).lineTo(x + dx, fork + 33);
+// Pairs of burning fuses meet at the centre at detonation. Keep all four
+// edges visible, even when a player stands directly over the chest.
+function drawChestFuse(g: Phaser.GameObjects.Graphics, { x, groundY: y, radiusX: rx, radiusY: ry }: Strike, p: number) {
+  const { fill, line, inner } = strikes.fire_blast;
+  const left = x - rx, top = y - ry, w = 2 * rx, h = 2 * ry;
+  g.fillStyle(0x630408, 0.28).fillRoundedRect(left, top, w, h, 8);
+  g.fillStyle(fill, 0.12 + 0.32 * p ** 3).fillRoundedRect(left, top, w, h, 8);
+  g.lineStyle(5, fill, 0.42).strokeRoundedRect(left, top, w, h, 8);
+  g.lineStyle(1.5, line, 1).strokeRoundedRect(left, top, w, h, 8);
+  for (const side of [-1, 1]) {
+    const bx = x + side * rx;
+    for (let i = -2; i <= 2; i++) {
+      const by = y + i * ry * 0.34, size = i === 0 ? 11 : 4;
+      g.fillStyle(0x731c08, 0.92).fillTriangle(bx, by - size, bx, by + size, bx - side * size * 2, by);
+      g.fillStyle(line, 0.98).fillTriangle(bx, by - size * 0.7, bx, by + size * 0.7, bx - side * size * 1.6, by);
+      g.fillStyle(inner, 1).fillTriangle(bx, by - size * 0.32, bx, by + size * 0.32, bx - side * size * 0.84, by);
     }
-    g.strokePath();
-  };
-  trace(11, fill, 0.22 + 0.17 * p);
-  trace(4, line, 0.85);
-  trace(1.6, inner, 0.95);
+    const edge = x + side * (rx - 8);
+    const tip = x + side * (rx - 8) * (1 - p);
+    for (const row of [-1, 1]) {
+      const fy = y + row * (ry - 6);
+      g.lineStyle(3, 0x380808, 0.85).lineBetween(edge, fy, x, fy);
+      g.lineStyle(1, line, 0.85).lineBetween(tip, fy, x, fy);
+      g.fillStyle(fill, 0.52).fillCircle(tip, fy, 6);
+      g.fillStyle(inner, 1).fillCircle(tip, fy, 2.8);
+      for (let i = 0; i < 6; i++) {
+        const t = (p * 3 + i * 0.618) % 1;
+        const sx = tip + side * (12 + 16 * Math.sin(i * 9)) * t;
+        const sy = fy - (17 + 9 * Math.cos(i * 7)) * t + t * t * 11;
+        g.fillStyle(i % 2 ? line : inner, 1 - t).fillTriangle(sx - 1.4, sy, sx + 1.4, sy, sx + side * 3, sy - 5);
+      }
+    }
+  }
 }
 
 // Keep the warning footprint still. Six pairs of runes close on the same
@@ -47,7 +61,22 @@ export function drawStrikeWarning(g: Phaser.GameObjects.Graphics, target: Strike
   const { fill, line, inner } = strikes[style];
   const p = Math.max(0, Math.min(1, progress));
   g.clear();
-  if (style === 'gale_lightning') return galeLightning(g, x, y, p);
+  if (style === 'fire_blast') return drawChestFuse(g, target, p);
+  // During Vesper's gale keep the floor clear, even while breathing.
+  if (style === 'gale_lightning') return drawLeader(g, x, y, p, fill, inner);
+  if (strikes[style].art === 'thunder' && p > 0.45) {
+    drawLeader(g, x, y, (p - 0.45) / 0.55, fill, inner);
+  }
+  if (style === 'falling_rock') {
+    // Cracked dust pebbles drifting down from the ceiling before the boulder drops.
+    for (let k = 0; k < 4; k++) {
+      const u = (p * 1.9 + k * 0.27) % 1;
+      const px = x + Math.sin(k * 2.9 + x) * rx * 0.6;
+      const py = y - (1 - u) * 165;
+      g.lineStyle(1.4, line, 0.45 * u).lineBetween(px, py - 14, px, py);
+      g.fillStyle(k % 2 ? 0xc8b59e : 0x7c6e72, 0.85 * u).fillCircle(px, py, 2.5 + (k % 2));
+    }
+  }
   g.fillStyle(fill, 0.16 + 0.26 * p).fillEllipse(x, y, 2 * rx, 2 * ry);
   g.lineStyle(5, fill, 0.45).strokeEllipse(x, y, 2 * rx, 2 * ry);
   g.lineStyle(1.7, line, 0.98).strokeEllipse(x, y, 2 * rx, 2 * ry);
