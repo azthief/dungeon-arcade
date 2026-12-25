@@ -234,7 +234,7 @@ export class GuestWorldRenderer {
     this.syncEnemies(snap.enemies);
     // The snapshot type in secret rooms still names the stage's final boss.
     // Only the first live snapshot counts, even when a twin takes over the HUD.
-    if (!this.boss && snap.boss?.alive) {
+    if (!this.boss && snap.boss?.alive && !(snap.boss.art?.kind === 'gargoyle' && snap.boss.art.azure)) {
       soundEngine.playBossEntrance(snap.isSecretRoom ? midBossEntrance(snap.stageId) : snap.boss.type);
     }
     this.boss = this.syncBoss(this.boss, snap.boss);

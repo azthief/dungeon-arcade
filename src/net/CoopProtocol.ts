@@ -254,6 +254,7 @@ export interface NetRockfall {
 
 export interface NetGimmickState {
   idx: number;
+  brazier?: [number, number];
   hp: number;
   active: boolean;
   activated: boolean;
@@ -349,6 +350,7 @@ export interface WorldSnapshot {
   spawnWarnings?: import('../systems/WaveDirector').SpawnWarning[];
   boss: NetBossState | null;
   secondBoss?: NetBossState;
+  gargoyleEntry?: import('../systems/GargoyleAmbush').GargoyleCue;
   projectiles: NetProjectileState[];
   firePools: NetZoneState[];
   sanctuaryZones: NetZoneState[];
@@ -452,6 +454,7 @@ export interface ReturnTitleSyncPayload {
 
 export type HostToGuestPayload =
   | import('../systems/Awakening').FateEvent
+  | import('../systems/Awakening').BossPhaseEvent
   | WorldSnapshot
   | TransitionSyncPayload
   | TransitionLaunchPayload

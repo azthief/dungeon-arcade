@@ -2,12 +2,50 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runnerImport } from 'vite';
 
-const { module: { BONE_ROCK, boneHits, cryptView, bonePath } } = await runnerImport('./src/systems/Catacombs.ts');
-const { module: { STAGE_2A_DEF: stage } } = await runnerImport('./src/data/stages.ts');
+const { module: { BONE_ROCK, boneHits, cryptView, bonePath, placeCryptBrazier } } = await runnerImport('./src/systems/Catacombs.ts');
+const { module: { STAGE_2A_DEF: stage, STAGE_1_DEF: cathedral } } = await runnerImport('./src/data/stages.ts');
+const { module: { routeOptions, routeWave } } = await runnerImport('./src/systems/StageRoute.ts');
+const { module: { routeFixtures } } = await runnerImport('./src/systems/RouteEncounter.ts');
 const { module: { inStrikeRange } } = await runnerImport('./src/systems/EnemyTactics.ts');
 const { module: { CLASS_LIST } } = await runnerImport('./src/data/classes.ts');
 
 const hero = { alive: true, x: 420, groundY: 408, z: 0, equippedWeaponId: 'iron_default' };
+
+test('the first stage reserves both bells for the two tower rooms', () => {
+  assert.ok(!cathedral.gimmicks.some(g => g.type === 'cathedral_bell'));
+  for (const [choice, route] of routeOptions(cathedral, 2).entries()) {
+    const rooms = [2, 3].map(i => routeWave(cathedral, i, { next: 2, choice }));
+    const bells = routeFixtures(route.kind, rooms[0].lockMinX).filter(g => g.type === 'cathedral_bell');
+    assert.equal(bells.length, route.kind === 'bells' ? 2 : 0);
+    if (route.kind === 'bells') for (const room of rooms) {
+      assert.equal(bells.filter(g => g.x > room.lockMinX && g.x < room.lockMaxX).length, 1);
+    }
+  }
+});
+
+test('every crypt layout puts reachable, unobstructed flames opposite the entrance, including the reversed room and boss', () => {
+  const original = structuredClone(stage.gimmicks);
+  const locations = stage.waves.map(() => new Set());
+  for (let roll = 0; roll < 160; ++roll) {
+    const lights = stage.gimmicks.map(g => ({ ...placeCryptBrazier(stage, g, () => roll / 160), activated: false }));
+    for (const [i, w] of stage.waves.entries()) {
+      const { x, groundY } = lights[i];
+      const reverse = !w.isBoss && routeOptions(stage, i).some(p => p.reverse);
+      const inset = reverse ? x - w.lockMinX : w.lockMaxX - x;
+      assert.ok(inset >= 100 && inset <= 220 && groundY >= 340 && groundY <= 470, 'wave ' + w.id);
+      for (const item of [...stage.props, ...stage.hazards]) {
+        assert.ok(Math.abs(item.x - x) >= 90 || Math.abs(item.groundY - groundY) >= 65);
+      }
+      assert.ok(stage.secretDoors.every(d => Math.abs(d.x - x) >= 95));
+      assert.equal(cryptView(lights, hero, w.lockMinX, w.lockMaxX).brazierX, x);
+      lights[i].activated = true;
+      assert.equal(cryptView(lights, hero, w.lockMinX, w.lockMaxX), undefined);
+      locations[i].add(x + ',' + groundY);
+    }
+  }
+  assert.ok(locations.every(set => set.size > 20));
+  assert.deepEqual(stage.gimmicks, original);
+});
 
 test('each local light stays on its hero at the edges and a shared flame lights the room for both', () => {
   const braziers = stage.gimmicks.filter(g => g.type === 'soul_brazier').map(g => ({ ...g, activated: false }));

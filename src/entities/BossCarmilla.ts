@@ -81,7 +81,7 @@ export class BossCarmilla extends BossBase {
   }
 
   public isInvulnerable(): boolean {
-    return !this.alive || this.state === 'phase2_roar' || this.state === 'intro' || this.state === 'dive_leap';
+    return this.phase2Pending || !this.alive || this.state === 'phase2_roar' || this.state === 'intro' || this.state === 'dive_leap';
   }
 
   public healFromSiphon(amount: number): void {
@@ -119,20 +119,22 @@ export class BossCarmilla extends BossBase {
     }
 
     if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.58) {
-      this.phase = 2;
-      this.state = 'phase2_roar';
-      this.stateTimer = 1250;
-      this.vx = 0;
-      this.vy = 0;
-      this.z = 0;
-      this.vz = 0;
-      // Hide humanoid sprite and reveal Giant 8-Legged Blood Arachne Queen!
-      this.sprite.setVisible(false);
-      this.shadow.setScale(2.2);
-      soundEngine.playBossSlam();
-      soundEngine.playBossRoar();
-      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '괴수 변신! 블러드 아라크네!', '#ff5c8a');
-      this.callbacks.onPhase2Awaken(this);
+      this.beginPhase2(this.callbacks, () => {
+        this.phase = 2;
+        this.state = 'phase2_roar';
+        this.stateTimer = 1250;
+        this.vx = 0;
+        this.vy = 0;
+        this.z = 0;
+        this.vz = 0;
+        // Hide humanoid sprite and reveal Giant 8-Legged Blood Arachne Queen!
+        this.sprite.setVisible(false);
+        this.shadow.setScale(2.2);
+        soundEngine.playBossSlam();
+        soundEngine.playBossRoar();
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '괴수 변신! 블러드 아라크네!', '#ff5c8a');
+        this.callbacks.onPhase2Awaken(this);
+      });
     }
 
     if (this.hp <= 0) {

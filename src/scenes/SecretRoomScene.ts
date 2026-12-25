@@ -139,6 +139,7 @@ export class SecretRoomScene extends BaseStageScene {
     // Spawn Secret Mid-Boss with Boss HP HUD!
     const midBoss = this.createGuardians(710, 405, {
       getAliveHeroes: () => this.getAlivePartyMembers().map(member => member.player),
+      beforePhase2: (b, enter) => this.showBossPhase(b, enter),
       onPhase2Awaken: (b) => {
         this.cameras.main.shake(280, 0.011);
         this.showBanner(b.phase2BannerKo, '#ff8aa0', 1800);
@@ -187,9 +188,8 @@ export class SecretRoomScene extends BaseStageScene {
     });
     this.boss = midBoss;
     this.applyDifficultyToBoss(midBoss);
-    if (this.secondBoss) this.applyDifficultyToBoss(this.secondBoss);
     midBoss.syncArtwork();
-    if (!this.secondBoss) this.drawRingBurstVfx(710, 385, 110, midBoss.hudBorderColor, 480);
+    if (!this.gargoyleAmbush) this.drawRingBurstVfx(710, 385, 110, midBoss.hudBorderColor, 480);
   }
 
   private getProjectileCtor() {
@@ -388,7 +388,7 @@ export class SecretRoomScene extends BaseStageScene {
     }
     const anyAlive = this.enemies.some((e) => e.alive);
     const bossAlive = Boolean(this.boss && this.boss.alive);
-    if (!anyAlive && !bossAlive && this.pendingSpawns <= 0) {
+    if (!anyAlive && !bossAlive && !this.gargoyleAmbush && this.pendingSpawns <= 0) {
       this.roomCleared = true;
       this.waveActive = false;
       this.spawnGrandTreasureChest();

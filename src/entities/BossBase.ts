@@ -24,6 +24,7 @@ export interface BossCallbacks {
   onPetrify?: (hero: Player, damage: number) => void;
   onAwakenStatues?: () => void;
   clipEyeBeam?: (beam: Extract<Beam, { kind: 'eye' }>) => Extract<Beam, { kind: 'eye' }>;
+  beforePhase2?: (boss: BossBase, enter: () => void) => void;
   onPhase2Awaken: (boss: BossBase) => void;
   onPhase3Awaken?: (boss: BossBase) => void;
   onBossMeleeHit: (damage: number, knockbackX: number, launchZ: number, magic?: boolean) => void;
@@ -97,6 +98,21 @@ export abstract class BossBase extends Fighter {
   public abstract readonly hudBorderColor: number;
 
   public phase: 1 | 2 | 3 = 1;
+  public phase2Pending = false;
+
+  // The triggering hit still counts, but the new form, attacks and sounds
+  // only start when the cut-in ends. Ignore reentrant hits from this frame.
+  protected beginPhase2(callbacks: BossCallbacks, enter: () => void): void {
+    if (this.phase !== 1 || this.phase2Pending) return;
+    if (!callbacks.beforePhase2) return enter();
+    this.phase2Pending = true;
+    callbacks.beforePhase2(this, () => {
+      if (!this.phase2Pending) return;
+      this.phase2Pending = false;
+      if (this.alive && this.phase === 1) enter();
+    });
+  }
+
   public scoreValue = 3000;
   public magicImmune = false;
   public elementalResistances: readonly AttackElement[] = [];

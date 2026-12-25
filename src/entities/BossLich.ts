@@ -40,7 +40,7 @@ export class BossLich extends BossBase {
   }
 
   public isInvulnerable(): boolean {
-    return !this.alive || this.state === 'intro' || this.state === 'phase2_roar';
+    return this.phase2Pending || !this.alive || this.state === 'intro' || this.state === 'phase2_roar';
   }
 
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number): boolean {
@@ -56,13 +56,15 @@ export class BossLich extends BossBase {
       return true;
     }
     if (this.phase === 1 && this.hp <= this.maxHp * 0.5) {
-      this.phase = 2;
-      this.raiseTimer = 0;
-      this.state = 'phase2_roar';
-      this.stateTimer = 900;
-      this.vx = this.vy = 0;
-      soundEngine.playBossRoar();
-      this.callbacks.onPhase2Awaken(this);
+      this.beginPhase2(this.callbacks, () => {
+        this.phase = 2;
+        this.raiseTimer = 0;
+        this.state = 'phase2_roar';
+        this.stateTimer = 900;
+        this.vx = this.vy = 0;
+        soundEngine.playBossRoar();
+        this.callbacks.onPhase2Awaken(this);
+      });
     } else if (this.state === 'stalk' || this.state === 'recover') {
       this.vx = dirX * knockbackX * 0.25;
       if (launchZ > 180) this.hurtTimer = 100;

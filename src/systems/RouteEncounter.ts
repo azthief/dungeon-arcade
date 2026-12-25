@@ -14,9 +14,15 @@ export type RouteCue = {
   progress: number;
   active: boolean;
   stance?: Enemy['captainStance'];
+  inGarden?: boolean;
 };
 
 export function routeFixtures(kind: RouteKind | undefined, left: number): GimmickPlacement[] {
+  // The party descends through the tower from right to left.
+  if (kind === 'bells') return [
+    { id: 'st1_bell_3', type: 'cathedral_bell', x: left + 520, groundY: 356, labelKo: '[타격] 장송의 종 (언데드 경직)' },
+    { id: 'st1_bell_2', type: 'cathedral_bell', x: left - 400, groundY: 354, labelKo: '[타격] 대성소 종 (언데드 전체 스턴)' },
+  ];
   if (kind === 'braziers') return [
     { id: 'chapel-west', type: 'soul_brazier', x: left + 285, groundY: 350, labelKo: '[타격] 성화 점화' },
     { id: 'chapel-east', type: 'soul_brazier', x: left + 710, groundY: 452, labelKo: '[타격] 성화 점화' },
@@ -31,7 +37,6 @@ export function routeFixtures(kind: RouteKind | undefined, left: number): Gimmic
 const timings = {
   gaze: { warning: 1800, duration: 350, rest: 4200 },
   storm: { warning: 1150, duration: 420, rest: 3400 },
-  spores: { warning: 860, duration: 1600, rest: 0 },
 };
 
 type Cast = {
@@ -40,7 +45,6 @@ type Cast = {
   x: number;
   y: number;
   age: number;
-  poisoned?: Set<Player>;
 };
 
 function inside(p: Player, x: number, y: number, rx: number, ry: number): boolean {
@@ -76,9 +80,6 @@ export class RouteEncounter {
       for (const ally of enemies) if (ally.alive && ally !== enemy) ally.applyStun(3000);
       cb.onRingBurst(enemy.x, enemy.groundY - 42, 220, 0xffda76, 520);
       cb.onBanner('호위대장 격파!  ◆  남은 호위대가 3초간 기절합니다', '#ffe89c', 1700);
-    }
-    if (this.kind === 'spores' && enemy.enemyType === 'spore_mite') {
-      this.casts.push({ type: 'spores', x: enemy.x, y: enemy.groundY, id: this.nextId++, age: 0, poisoned: new Set() });
     }
   }
 
@@ -138,15 +139,6 @@ export class RouteEncounter {
         this.casts.splice(i, 1);
         this.wait = rest;
         continue;
-      }
-      if (active && cast.poisoned) {
-        for (const p of party) {
-          if (!p.alive || p.z >= 36 || p.awakened || p.captureKind || p.invulnTimer > 0 ||
-              p.isEvadeInvuln() || cast.poisoned.has(p) || !inside(p, x, y, 68, 31)) continue;
-          cast.poisoned.add(p);
-          p.applyPoison(3200);
-          cb.onFloatingText(p.x, p.groundY - 94, '맹독 포자!', '#bdff68');
-        }
       }
       this.cues.push({ type, id, x, y, active, progress: active ? (cast.age - warning) / duration : cast.age / warning });
     }

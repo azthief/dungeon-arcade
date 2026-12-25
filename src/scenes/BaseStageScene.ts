@@ -1,6 +1,6 @@
 import { loadStageAssets, registerStageAssets, stageLoadingScreen, streamLaterEncounters } from '../assets/StageAssets';
 import { FateCutIn } from '../graphics/FateCutIn';
-import { awakenings, type FateEvent } from '../systems/Awakening';
+import { awakenings, type BossPhaseEvent, type FateEvent } from '../systems/Awakening';
 import { PassageArt } from '../graphics/PassageArt';
 import { RouteScenery } from '../graphics/RouteScenery';
 import { crossesWave, GateHold, junctions, placeExits, routeOptions, routeFormation, routeWave, type Exit, type Passage, type RouteState } from '../systems/StageRoute';
@@ -115,6 +115,8 @@ import { Player, PlayerCallbacks, PlayerHitboxEvent } from '../entities/Player';
 import { Enemy, EnemySlashStyle } from '../entities/Enemy';
 import { preloadBossArt } from '../graphics/boss/BossArtwork';
 import { MID_BOSS_BY_STAGE, midBossEntrance, SecretMidBoss } from '../entities/SecretMidBoss';
+import { GARGOYLE, GargoyleAmbush } from '../systems/GargoyleAmbush';
+import { GargoyleEntrance } from '../graphics/boss/GargoyleEntrance';
 import { BossBase, BossCallbacks, TelegraphStrikeStyle } from '../entities/BossBase';
 import { BossMalakor } from '../entities/BossMalakor';
 import { BossOssian } from '../entities/BossOssian';
@@ -128,6 +130,8 @@ import { HolyFirePool, Projectile, ProjectileKind, SanctuaryZone } from '../enti
 import { DestructibleProp, FieldPickup } from '../entities/PropAndPickup';
 import { StageHazard } from '../entities/StageHazard';
 import { RouteEncounter, routeFixtures, type RouteCue } from '../systems/RouteEncounter';
+import { placeCryptBrazier } from '../systems/Catacombs';
+import { SporeClouds } from '../systems/SporeClouds';
 import { RouteEffects } from '../graphics/RouteEffects';
 import { StageDynamicEventController, StageGimmickCallbacks, StageGimmickObject } from '../entities/StageGimmick';
 import { heroLines, VoiceCue } from '../audio/HeroVoices';
@@ -246,6 +250,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected dyingEnemies: Enemy[] = [];
   protected boss: BossBase | null = null;
   protected secondBoss: SecretMidBoss | null = null;
+  protected gargoyleAmbush?: { clock: GargoyleAmbush; join: (x: number, y: number) => SecretMidBoss };
+  private gargoyleEntrance?: GargoyleEntrance;
   private twinMeters?: [BossMeter, BossMeter];
 
   // A hit may remove the first body while an area or piercing attack is still resolving.
@@ -296,6 +302,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   private routeDevices: StageGimmickObject[] = [];
   private encounter?: RouteEncounter;
   private routeFx?: RouteEffects;
+  private readonly sporeClouds = new SporeClouds();
   private gateHold?: GateHold;
   private exits: Exit[] = [];
   private passageArt?: PassageArt;
@@ -443,6 +450,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.dyingEnemies = [];
     this.boss = null;
     this.secondBoss = null;
+    this.gargoyleAmbush = undefined;
+    this.gargoyleEntrance = undefined;
     this.twinMeters = undefined;
     this.bossHudShown = false;
     this.bossHudFadeOut = false;
@@ -482,6 +491,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.waveDirector = undefined;
     this.spawnWarnings = this.add.graphics().setDepth(307);
     this.route = undefined;
+    this.sporeClouds.clear();
     this.encounter = undefined;
     this.routeDevices = [];
     this.routeFx = undefined;
@@ -812,7 +822,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.spawnFloatingText(p.x, p.groundY - 110, `맹독 · 이동 둔화! (${Math.ceil(p.webTimerMs / 1000)}초)`, '#aaff70', '16px');
         } else if (status === 'poison') {
           soundEngine.playTrapTrigger();
-          this.spawnFloatingText(p.x, p.groundY - 102, '☠ 중독! (5초간 도트 피해)', '#6eff78', '16px');
+          this.spawnFloatingText(p.x, p.groundY - 102, `☠ 중독! (${p.poisonTimerMs / 1000}초)`, '#aaff70', '16px');
         }
       },
       onSlideDust: (x, gy, dir) => this.spawnSlideDust(x, gy, dir),
@@ -830,6 +840,20 @@ export abstract class BaseStageScene extends Phaser.Scene {
         this.spawnFloatingText(p.x, p.groundY - 96, '낙법! UKEMI', '#8cf4ff', '16px');
       },
     };
+  }
+
+  protected showBossPhase(boss: BossBase, enter: () => void): void {
+    const pose = boss.getArtPose();
+    const event: BossPhaseEvent = {
+      kind: 'boss_phase',
+      id: this.getNetId(boss),
+      boss: boss instanceof SecretMidBoss ? boss.archetype : this.stageDef.bossType,
+      name: boss.displayNameKo,
+      azure: pose && 'azure' in pose ? pose.azure : undefined,
+      enthralled: pose && 'enthralled' in pose ? pose.enthralled : undefined,
+    };
+    if (coopManager.isHost()) coopManager.broadcastFromHost(event);
+    this.fate.show(event, enter);
   }
 
   protected getNetId(obj: object): number {
@@ -1006,7 +1030,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected handleHostPayload(payload: HostToGuestPayload): void {
-    if (payload.kind === 'fate') {
+    if (payload.kind === 'fate' || payload.kind === 'boss_phase') {
       this.fate.show(payload);
     } else if (payload.kind === 'snapshot') {
       if (payload.isSecretRoom !== this.isSecretRoomScene) return;
@@ -1226,8 +1250,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.hazards.push(new StageHazard(this, h));
     });
 
-    (def.gimmicks ?? []).forEach((g) => {
-      this.gimmicks.push(new StageGimmickObject(this, g));
+    (def.gimmicks ?? []).forEach((g, idx) => {
+      const randomBrazier = def.stageMechanic === 'catacombs_darkness' && g.type === 'soul_brazier';
+      if (randomBrazier && coopManager.isGuest()) return; // Wait for the host's first snapshot.
+      this.gimmicks[idx] = new StageGimmickObject(this, randomBrazier ? placeCryptBrazier(def, g) : g);
     });
 
     this.dynamicEvents = new StageDynamicEventController(this, def.stageMechanic ?? 'none');
@@ -2545,11 +2571,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.time.delayedCall(delay, () => {
         if (!this.scene.isActive() || !target.alive || this.stageEnded) return;
         if (target instanceof BossBase && (target.isInvulnerable() || target.isStoneGuarding())) return;
+        const before = target.hp;
         const died = isBoss
           ? (target as BossBase).takeDamage(tickDmg, this.player.facing, 8, 0)
           : (target as Enemy).takeDamage(tickDmg, this.player.facing, 10, 0);
         this.spawnHitSparks(target.x, target.groundY - 38, 0xe6243a, 5);
-        this.spawnFloatingText(target.x + (Math.random() - 0.5) * 18, target.groundY - 70, `BLEED ${tickDmg}`, '#ff4d66', '12px');
+        this.spawnFloatingText(target.x + (Math.random() - 0.5) * 18, target.groundY - 70, `BLEED ${before - target.hp}`, '#ff4d66', '12px');
         if (died) {
           if (isBoss) this.onBossDefeated();
           else this.onEnemyKilled(target as Enemy);
@@ -2768,7 +2795,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.merit.technique();
           actorPlayer.eclipse.earn('heavy');
         }
-        const shownDmg = guarded ? hpBefore - enemy.hp : dmg;
+        const shownDmg = hpBefore - enemy.hp;
         contact(enemy.x - 12 * evt.facing, enemy.groundY - enemy.z - sparkYOffset, guarded ? 0x9ce6ff : res.resisted ? 0x9eb4cc : otgProc ? 0xffe478 : isCrit ? 0xff4da6 : baseSparkColor,
           guarded || res.resisted ? 'block' : died || isCrit || otgProc ? 'finish' : kind);
         this.registerComboHit(guarded ? undefined : actorPlayer);
@@ -2909,7 +2936,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     // 2.5 Check Interactive Stage Gimmicks (Bells, Braziers, Blood Altars, Chandelier Chains, Valves, Lightning Rods)
     const gimmickCb = this.createGimmickCallbacks();
     for (const gimmick of this.gimmicks) {
-      if (!gimmick.isAttackable()) continue;
+      if (!gimmick.isAttackable(this.arenaMinX, this.arenaMaxX)) continue;
       if (hitSet && hitSet.has(gimmick)) continue;
       const hr = gimmick.getHitRadius();
       if (Math.abs(gimmick.x - evt.x) <= evt.rangeX + hr.rx - 14 && Math.abs(gimmick.groundY - evt.groundY) <= evt.rangeY + hr.ry - 8) {
@@ -3328,7 +3355,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         }
         this.registerComboHit(enemy.hp < before ? player : undefined);
         this.spawnHitSparks(enemy.x, enemy.groundY - 40, res.resisted ? 0x9eb4cc : cls.accentColor, res.resisted ? 6 : 12);
-        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}!`, res.resisted ? '#9db8d2' : '#ffe885', res.resisted ? '16px' : '21px');
+        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${before - enemy.hp}!`, res.resisted ? '#9db8d2' : '#ffe885', res.resisted ? '16px' : '21px');
         if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
         if (died) this.onEnemyKilled(enemy, caster);
       }
@@ -3525,7 +3552,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (!contact || died) contact = enemy;
         this.registerComboHit(blocked ? undefined : attacker);
         this.spawnHitSparks(enemy.x, enemy.groundY - 40, res.resisted ? 0x9eb4cc : sparkColor, res.resisted ? 5 : 10);
-        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}`, res.resisted ? '#9db8d2' : '#ffe285', res.resisted ? '14px' : '19px');
+        this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${hpBefore - enemy.hp}`, res.resisted ? '#9db8d2' : '#ffe285', res.resisted ? '14px' : '19px');
         if (res.resisted && res.labelKo && res.colorHex) {
           this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
         } else if (!died && stunMs > 0) {
@@ -3585,7 +3612,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       if (inflictsBurn && enemy.hp < before) this.igniteEnemy(enemy, actor);
       this.registerComboHit(enemy.hp < before ? actor?.player : undefined);
       this.spawnHitSparks(enemy.x, enemy.groundY - 40, res.resisted ? 0x9eb4cc : sparkColor, res.resisted ? 5 : 10);
-      this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}!`, res.resisted ? '#9db8d2' : '#ffe88a', res.resisted ? '15px' : '20px');
+      this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${before - enemy.hp}!`, res.resisted ? '#9db8d2' : '#ffe88a', res.resisted ? '15px' : '20px');
       if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
       if (died) this.onEnemyKilled(enemy, actor);
     }
@@ -4112,7 +4139,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     for (const e of this.enemies) {
       if (!e.alive) continue;
       const dir: 1 | -1 = e.x >= this.player.x ? 1 : -1;
-      e.takeDamage(8, dir, 220, 180, 550);
+      if (e.takeDamage(8, dir, 220, 180, 550)) this.onEnemyKilled(e);
     }
 
     soundEngine.playTreasureFanfare();
@@ -4202,6 +4229,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected onEnemyKilled(enemy: Enemy, killer?: PartyMemberState): void {
+    if (enemy.enemyType === 'spore_mite') {
+      this.sporeClouds.emit(enemy.x, enemy.groundY, this.encounter?.kind === 'spores');
+    }
     this.encounter?.kill(enemy, this.enemies, this.createGimmickCallbacks());
     this.kills++;
     this.score += enemy.scoreValue;
@@ -4303,6 +4333,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected clearRemainingHostilesOnBossDefeat(): void {
+    this.sporeClouds.clear();
+    this.drawRouteEffects([], 0);
     // 1. Arcade D&D chain-vanquish all surviving minions
     const remainingEnemies = this.enemies.slice();
     this.enemies = [];
@@ -4373,33 +4405,56 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected createGuardians(x: number, groundY: number, callbacks: BossCallbacks): SecretMidBoss {
     if (this.stageDef.id !== 'stage2b') return new SecretMidBoss(this, this.stageDef.id, x, groundY, callbacks);
-    const makeTwin = (azure: boolean): SecretMidBoss => {
-      const statue = new SecretMidBoss(this, 'stage2b', azure ? 770 : 485, azure ? 370 : 438, {
+    const makeTwin = (azure: boolean, px: number, py: number): SecretMidBoss => {
+      const statue = new SecretMidBoss(this, 'stage2b', px, py, {
         ...callbacks,
         // Test each player against the attacker, even if it isn't the primary HUD target.
         onBossMeleeHit: (damage, knock, launch) => {
           const diving = statue.getCurrentPatternName() === 'sky_dive';
           for (const { player } of this.getAlivePartyMembers()) {
-            if (Math.abs(player.x - statue.x) <= (diving ? 88 : 104) &&
-                Math.abs(player.groundY - statue.groundY) <= (diving ? 44 : 48) && player.z < 48) {
+            if (Math.abs(player.x - statue.x) <= (diving ? GARGOYLE.radiusX : 104) &&
+                Math.abs(player.groundY - statue.groundY) <= (diving ? GARGOYLE.radiusY : 48) && player.z < 48) {
               this.applyDamageToPlayer(damage, statue.x, knock, launch, player);
             }
           }
         },
       }, azure);
+      if (azure && px > GARGOYLE.perchX) statue.facing = 1;
       statue.syncArtwork();
       return statue;
     };
-    this.secondBoss = makeTwin(true);
-    return makeTwin(false);
+    this.gargoyleAmbush = { clock: new GargoyleAmbush(), join: (px, py) => makeTwin(true, px, py) };
+    this.gargoyleEntrance = new GargoyleEntrance(this, this.isSecretRoomScene);
+    return makeTwin(false, 485, 438);
+  }
+
+  private updateGargoyleAmbush(dtMs: number): void {
+    if (!this.gargoyleAmbush) return;
+    const { clock, join } = this.gargoyleAmbush;
+    const target = this.getNearestAlivePlayer(GARGOYLE.perchX, GARGOYLE.perchY);
+    const landed = clock.update(dtMs, this.boss ? this.boss.hp / this.boss.maxHp : 0, target, this.boss?.x);
+    if (!clock.cue) return;
+    this.gargoyleEntrance?.sync(landed ? undefined : clock.cue);
+    if (!landed) return;
+    const sentinel = join(clock.cue.x, clock.cue.y);
+    this.applyDifficultyToBoss(sentinel);
+    this.queueNetEvent({ t: 'sfx', name: 'slam' });
+    this.gargoyleAmbush = undefined;
+    if (this.boss) this.secondBoss = sentinel;
+    else {
+      this.boss = sentinel;
+      this.bossMeter.name.setText(sentinel.displayNameKo);
+      this.bossHudShown = true;
+    }
+    this.showBanner('창공의 가고일 감시자 난입!', '#8eeaff', 1300);
   }
 
   protected onBossDefeated(): void {
     if (!this.boss || this.bossDefeated) return;
-    if (this.secondBoss) {
+    if (this.secondBoss || this.gargoyleAmbush) {
       const firstFell = !this.boss.alive || this.boss.hp <= 0;
-      if (!firstFell && this.secondBoss.alive && this.secondBoss.hp > 0) return;
-      const fallen = firstFell ? this.boss : this.secondBoss;
+      if (!firstFell && (!this.secondBoss || (this.secondBoss.alive && this.secondBoss.hp > 0))) return;
+      const fallen = firstFell ? this.boss : this.secondBoss!;
       if (firstFell) this.boss = this.secondBoss;
       this.secondBoss = null;
       this.kills++;
@@ -4407,6 +4462,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.drawRingBurstVfx(fallen.x, fallen.groundY - 55, 100, fallen.hudBarColorPhase1, 370);
       this.spawnFloatingText(fallen.x, fallen.groundY - 94, '+' + fallen.scoreValue + ' PT', '#ffde9e', '18px');
       fallen.destroy();
+      // The red guardian can be killed before the incoming dive lands.
+      if (!this.boss) return;
       this.bossMeter.name.setText(this.boss.displayNameKo);
       if (this.boss.alive && this.boss.hp > 0) {
         soundEngine.playBossSlam();
@@ -4994,6 +5051,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected spawnRegularEnemy(type: RegularEnemyType, x: number, groundY: number): Enemy {
     const enemy = new Enemy(this, type, x, groundY, {
       getAliveHeroes: () => this.getAlivePartyMembers().map(m => m.player),
+      onStoneWard: statue => this.spawnFloatingText(statue.x, statue.getLabelY() - 42, '석상 방어  1/5', '#b9caff', '13px'),
       onEnemyMeleeHit: (e, dmg, knockX, launchZ, magic) => {
         let hit = false;
         for (const m of this.getAlivePartyMembers()) {
@@ -5094,6 +5152,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const nearest = this.getPartyMemberByPlayer(this.getNearestAlivePlayer(bouncedEnemy.x, bouncedEnemy.groundY));
         const mult = nearest?.player.bonuses.heavyDamageMult ?? 1;
         const wallDmg = Math.round((bouncedEnemy.maxHp * 0.1 + 10) * mult);
+        const before = bouncedEnemy.hp;
         const died = bouncedEnemy.takeWallBounceDamage(wallDmg);
         this.hitstopMs = Math.max(this.hitstopMs, 42);
         this.registerComboHit();
@@ -5102,7 +5161,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         this.drawRingBurstVfx(bouncedEnemy.x + wallDir * 10, bouncedEnemy.groundY - 40, 56, 0xffbe55, 220);
         this.spawnHitSparks(bouncedEnemy.x + wallDir * 10, bouncedEnemy.groundY - 40, 0xffe478, 10);
         soundEngine.playImpact('heavy');
-        this.spawnFloatingText(bouncedEnemy.x, bouncedEnemy.getLabelY() - 10, `WALL BOUNCE! ${wallDmg}`, '#ffcf6b', '17px');
+        this.spawnFloatingText(bouncedEnemy.x, bouncedEnemy.getLabelY() - 10, `WALL BOUNCE! ${before - bouncedEnemy.hp}`, '#ffcf6b', '17px');
         if (died) {
           this.onEnemyKilled(bouncedEnemy, nearest);
         }
@@ -5162,6 +5221,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           }
         },
         clipEyeBeam: beam => clipEyeBeam(beam, this.enemies.filter(enemy => enemy.isStoneCover())),
+        beforePhase2: (b, enter) => this.showBossPhase(b, enter),
         onPhase2Awaken: (b) => {
           this.crimsonTarget = def.phase2EdgeIntensity;
           if (def.id === 'stage2a' || def.id === 'stage4' || def.id === 'stage4b') {
@@ -5459,6 +5519,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
     soundEngine.playGoChime();
   }
 
+  private get encounterCues(): RouteCue[] | undefined {
+    const route = this.encounter?.cues;
+    const smoke = this.sporeClouds.cues;
+    if (!smoke.length) return route?.length ? route : undefined;
+    return route?.length ? route.concat(smoke) : smoke;
+  }
+
   private drawRouteEffects(cues: readonly RouteCue[], dtSec: number): void {
     if (cues.length) this.routeFx ??= new RouteEffects(this);
     this.routeFx?.update(cues, dtSec);
@@ -5467,6 +5534,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   private setRoute(route?: RouteState): void {
+    this.sporeClouds.clear();
     if (this.routeDevices.length) {
       this.gimmicks.splice(-this.routeDevices.length);
       for (const g of this.routeDevices) g.destroy();
@@ -5541,7 +5609,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   private leaveEncounter(): void {
     if (this.encounter?.sanctified) this.dynamicEvents?.restAtJunction();
     this.encounter = undefined;
-    this.drawRouteEffects([], 0);
+    this.drawRouteEffects(this.sporeClouds.cues, 0);
     this.waveActive = false;
     this.currentWaveIdx++;
     const options = this.scene.key === 'ArenaScene' || this.isSecretRoomScene
@@ -5895,10 +5963,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
       e.updateEnemy(dtSec, target, this.arenaMinX + 20, this.arenaMaxX - 20, this.enemies);
     }
 
+    if (!this.stageEnded && this.gargoyleAmbush) this.updateGargoyleAmbush(dtMs);
+
     // Update Boss (target nearest alive party member)
     for (const boss of this.encounterBosses) {
+      if (boss.phase2Pending) continue;
       this.updateBurn(boss, dtMs);
-      if (!boss.alive) continue;
+      if (!boss.alive || boss.phase2Pending) continue;
       const aliveMinions = this.enemies.filter((e) => e.alive).length;
       const bossTarget = this.getNearestAlivePlayer(boss.x, boss.groundY);
       // Leave room for the final form's wider shoulders at either camera edge.
@@ -5934,7 +6005,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
             const died = enemy.takeDamage(dmg, dir, kx, lz);
             if (fiery && enemy.hp < before) this.igniteEnemy(enemy);
             this.spawnHitSparks(enemy.x, enemy.groundY - 36, 0xffae42, 8);
-            this.spawnFloatingText(enemy.x, enemy.getLabelY(), `함정 ${dmg}!`, '#ffbe66', '15px');
+            this.spawnFloatingText(enemy.x, enemy.getLabelY(), `함정 ${before - enemy.hp}!`, '#ffbe66', '15px');
             if (died) this.onEnemyKilled(enemy);
           }
         );
@@ -5953,7 +6024,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
         );
       }
 
-      this.drawRouteEffects(this.encounter?.cues ?? [], dtSec);
+      this.sporeClouds.update(dtMs, allPlayers);
+      this.drawRouteEffects(this.encounterCues ?? [], dtSec);
       this.dynamicEvents?.update(
         this.gateHold ? 0 : dtSec,
         allPlayers,
@@ -6005,10 +6077,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
             const rawDmg = Math.round(z.baseDamage * (enemy.isUndead ? 1.55 : 1.0));
             const res = applyElementalResistance(rawDmg, 'holy', enemy.elementalResistances);
             const dmg = res.damage;
+            const before = enemy.hp;
             const died = enemy.takeDamage(dmg, dir, enemy.isUndead ? 195 : 42, enemy.isUndead ? 120 : 0);
             this.registerComboHit();
             this.spawnHitSparks(enemy.x, enemy.groundY - 36, res.resisted ? 0x9eb4cc : enemy.isUndead ? 0xffe066 : 0xc982ff, res.resisted ? 4 : 6);
-            this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}`, res.resisted ? '#9db8d2' : enemy.isUndead ? '#ffe485' : '#e0b3ff', res.resisted ? '13px' : '15px');
+            this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${before - enemy.hp}`, res.resisted ? '#9db8d2' : enemy.isUndead ? '#ffe485' : '#e0b3ff', res.resisted ? '13px' : '15px');
             if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
             if (died) this.onEnemyKilled(enemy);
           }
@@ -6468,7 +6541,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
               e.groundY - 76,
               guarded
                 ? `GUARD ${hpBefore - e.hp}`
-                : `${dmg}${!res.resisted && e.isUndead && proj.undeadBonus > 1.2 ? '!' : ''}`,
+                : `${hpBefore - e.hp}${!res.resisted && e.isUndead && proj.undeadBonus > 1.2 ? '!' : ''}`,
               res.resisted ? '#9db8d2' : proj.kind === 'holy_orb' ? '#e6c2ff' : '#a8ecff',
               res.resisted ? '14px' : '16px'
             );
@@ -6538,7 +6611,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (proj.active) {
           const gimmickCb = this.createGimmickCallbacks();
           for (const gimmick of this.gimmicks) {
-            if (!gimmick.isAttackable() || proj.hitSet.has(gimmick)) continue;
+            if (!gimmick.isAttackable(this.arenaMinX, this.arenaMaxX) || proj.hitSet.has(gimmick)) continue;
             const hr = gimmick.getHitRadius();
             if (Math.abs(gimmick.x - proj.x) <= hr.rx && Math.abs(gimmick.groundY - proj.groundY) <= hr.ry) {
               proj.hitSet.add(gimmick);
@@ -7023,6 +7096,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       })),
       boss: this.boss?.alive ? this.snapshotBoss(this.boss, this.secondBoss ? this.boss.displayNameKo : this.bossMeter.name.text) : null,
       secondBoss: this.secondBoss?.alive ? this.snapshotBoss(this.secondBoss, this.secondBoss.displayNameKo) : undefined,
+      gargoyleEntry: this.gargoyleAmbush?.clock.cue,
       projectiles: this.projectiles
         .filter((pr) => pr.active)
         .map((pr) => ({
@@ -7077,7 +7151,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       hazards: this.hazards.map((hz, idx) => ({ idx, ...hz.getNetState() })),
       rockfall: this.dynamicEvents?.getRockfall(),
       stageOverlay: this.dynamicEvents?.overlay,
-      routeCues: this.encounter?.cues.length ? this.encounter.cues.slice() : undefined,
+      routeCues: this.encounterCues?.slice(),
       gimmicks: this.gimmicks.map((g, idx) => g.getNetState(idx)),
       strikes: this.strikeTasks.map((st) => ({
         id: this.getNetId(st),
@@ -7259,6 +7333,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (hz) hz.applyNetVisual(h.state, h.progress, realDtSec, h.suppressed);
       }
       for (const g of this.latestGuestSnapshot.gimmicks ?? []) {
+        if (g.brazier && !this.gimmicks[g.idx]) {
+          const [x, groundY] = g.brazier;
+          this.gimmicks[g.idx] = new StageGimmickObject(this, { ...this.stageDef.gimmicks[g.idx], x, groundY });
+        }
         this.gimmicks[g.idx]?.applyNetVisual(g, realDtSec, this.player.x);
       }
       this.drawRouteEffects(this.latestGuestSnapshot.routeCues ?? [], realDtSec);
@@ -7393,6 +7471,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.ringMenu.setItemCounts(me.ringSlots);
     }
 
+    if (snap.gargoyleEntry || snap.secondBoss || (snap.boss?.art?.kind === 'gargoyle' && snap.boss.art.azure)) {
+      this.gargoyleEntrance ??= new GargoyleEntrance(this, true);
+    }
+    this.gargoyleEntrance?.sync(snap.gargoyleEntry);
     this.guestRenderer?.applySnapshot(snap, coopManager.mySlot);
   }
 

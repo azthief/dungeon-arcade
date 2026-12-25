@@ -1,10 +1,20 @@
-import type { ClassId } from '../types/game';
+import type { SecretMidBossArchetype } from '../entities/SecretMidBoss';
+import type { BossType, ClassId } from '../types/game';
 
 export const AWAKENING_CHANCE = 0.30;
 
 // One roll per hero per stage. The secret room is part of the same stage.
 export type LastStand = 'ready' | 'active' | 'spent';
 export type FateEvent = { kind: 'fate'; slot: number; classId: ClassId; awakened: boolean };
+
+export type BossPhaseEvent = {
+  kind: 'boss_phase';
+  id: number;
+  boss: BossType | SecretMidBossArchetype;
+  name: string;
+  azure?: boolean;
+  enthralled?: boolean;
+};
 
 interface Awakening {
   name: string;

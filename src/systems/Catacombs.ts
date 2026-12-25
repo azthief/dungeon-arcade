@@ -1,6 +1,21 @@
 import { STAGE1_CONFIG } from '../data/stage1';
 import { WEAPON_MAP } from '../data/weapons';
-import type { WeaponId } from '../types/game';
+import type { StageDefinition } from '../data/stages';
+import type { GimmickPlacement, WeaponId } from '../types/game';
+
+// Roll once when entering the stage. Keep the flames near the far wall and
+// clear of treasure and trap plates, even with a deterministic random source.
+export function placeCryptBrazier(stage: StageDefinition, anchor: GimmickPlacement, random = Math.random): GimmickPlacement {
+  const obstacles = [...stage.props, ...stage.hazards];
+  const spots = [];
+  for (let x = anchor.x - 60; x <= anchor.x + 60; x += 12) {
+    for (let groundY = 344; groundY <= 464; groundY += 12) {
+      if (obstacles.some(o => Math.abs(o.x - x) < 90 && Math.abs(o.groundY - groundY) < 65)) continue;
+      spots.push({ x, groundY });
+    }
+  }
+  return { ...anchor, ...spots[Math.floor(random() * spots.length)] };
+}
 
 export interface BonePath {
   y: number;

@@ -27,6 +27,7 @@ const { module: { chooseBossMove, ASHVAEL_COUNTER } } = await runnerImport('./sr
 const { module: { BossVesper } } = await runnerImport('./src/entities/BossVesper.ts', config);
 const { module: { BossCrimsonDragon } } = await runnerImport('./src/entities/BossCrimsonDragon.ts', config);
 const { module: { SecretMidBoss } } = await runnerImport('./src/entities/SecretMidBoss.ts', config);
+const { module: { GargoyleAmbush, GARGOYLE } } = await runnerImport('./src/systems/GargoyleAmbush.ts', config);
 globalThis.window = {};
 
 const draw = new Proxy({ active: false, visible: false, anims: { timeScale: 1 } }, { get: (obj, key) => obj[key] ?? (() => draw) });
@@ -35,6 +36,50 @@ const hero = (x, groundY = 400, facing = 1) => ({ alive: true, x, groundY, facin
 function advance(boss, target, seconds, minions = 0) {
   for (let i = 0; i < seconds * 60; i++) boss.updateBoss(1 / 60, target, 30, 930, minions);
 }
+
+test('a phase-two cut-in holds the original form and rejects extra hits until it finishes exactly once', () => {
+  for (const Type of [BossMalakor, BossLich, BossCarmilla, BossIgnis, BossVesper, BossOssian,
+    BossAshvael, BossCrimsonDragon, SecretMidBoss]) {
+    const events = [];
+    let finish;
+    const callbacks = {
+      beforePhase2(target, resume) {
+        events.push(['cut', target.phase]);
+        finish = resume;
+      },
+      onPhase2Awaken(target) { events.push(['changed', target.phase]); },
+      onCameraShake() {},
+      onAwakenStatues() {},
+    };
+    const boss = Type === SecretMidBoss
+      ? new Type(scene, 'stage2b', 680, 400, callbacks, true)
+      : new Type(scene, 680, 400, callbacks);
+    boss.state = 'recover';
+    if (Type === BossIgnis) {
+      boss.introTimerMs = 0;
+      boss.leftHand.state = boss.rightHand.state = 'broken';
+      boss.coreExposedMs = 2500;
+    }
+    boss.takeDamage(Math.ceil(boss.maxHp * 0.53), 1, 0, 0);
+    const held = boss.hp;
+    boss.takeDamage(boss.maxHp, 1, 0, 0);
+    assert.deepEqual(events, [['cut', 1]], Type.name);
+    assert.deepEqual([boss.hp, boss.phase, boss.isInvulnerable()], [held, 1, true], Type.name);
+    if (Type === BossIgnis) assert.equal(boss.coreOpen, true);
+    finish();
+    finish();
+    assert.deepEqual(events, [['cut', 1], ['changed', 2]], Type.name);
+    assert.equal(boss.phase2Pending, false);
+    if (Type === BossIgnis) assert.equal(boss.coreOpen, false);
+  }
+});
+
+test('killing a boss outright skips its second phase', () => {
+  const boss = new BossMalakor(scene, 680, 400, { beforePhase2: () => assert.fail('posthumous cut-in') });
+  boss.state = 'recover';
+  assert.equal(boss.takeDamage(boss.maxHp, 1, 0, 0), true);
+  assert.equal(boss.phase2Pending, false);
+});
 
 test('Ossian checks each facing across both sides and the full depth of the room', t => {
   t.mock.method(Math, 'random', () => 0.54);
@@ -550,17 +595,54 @@ test('Ignis, Vesper and Ashvael ship with transparent WebP spell effects', async
   }
 });
 
+test('the sentinel waits for injury or timeout, then locks the advertised landing point even after a kill', () => {
+  for (const [hp, delay] of [[0.7, 1], [0, 1], [1, 7800]]) {
+    const clock = new GargoyleAmbush();
+    assert.equal(clock.update(delay - 1, 0.71, hero(480)), false);
+    assert.equal(clock.cue, undefined);
+    assert.equal(clock.update(1, hp, hero(250, 365)), false);
+    assert.deepEqual(clock.cue, { elapsedMs: 0, x: 250, y: 365 });
+    assert.equal(clock.update(GARGOYLE.impactMs - 1, 0, hero(510)), false);
+    assert.equal(clock.update(0, 0, hero(500)), false);
+    assert.equal(clock.update(1, 0, hero(630)), true);
+    assert.deepEqual(clock.cue, { elapsedMs: GARGOYLE.impactMs, x: 250, y: 365 });
+    assert.equal(clock.update(1000, 0, hero(630)), false);
+  }
+});
+
+test('the blue gargoyle arrives with a single dive impact and a vulnerable recovery', () => {
+  for (const [x, crimsonX, flank] of [[240, 420, -1], [670, 442, 1], [46, 182, 1], [914, 703, -1]]) {
+    const clock = new GargoyleAmbush();
+    clock.update(7800, 1, hero(x), crimsonX);
+    assert.equal(Math.sign(clock.cue.x - x), flank);
+    assert.ok(Math.abs(clock.cue.x - x) < GARGOYLE.radiusX);
+  }
+  const hits = [];
+  const sentinel = new SecretMidBoss(scene, 'stage2b', 240, 391, {
+    onBossMeleeHit: (...args) => hits.push(args), onCameraShake() {},
+  }, true);
+  advance(sentinel, hero(600), 0.3);
+  assert.deepEqual(hits, [[19, 260, 200]]);
+  assert.equal(sentinel.getCurrentPatternName(), 'recover');
+  assert.equal(sentinel.magicImmune, false);
+  assert.deepEqual([sentinel.x, sentinel.groundY], [240, 391]);
+  sentinel.takeDamage(35, 1, 0, 0);
+  assert.equal(sentinel.hp, sentinel.maxHp - 35);
+});
+
 test('both gargoyles block spells and cap physical hits until their own stone breaks', t => {
   t.mock.method(Math, 'random', () => 0.3);
   for (const azure of [false, true]) {
     const stone = new SecretMidBoss(scene, 'stage2b', 400, 400, {}, azure);
+    // Only the crimson guardian starts petrified. Both can return to stone during combat.
+    if (azure) stone.enterStoneGuard(3000);
     assert.equal(stone.magicImmune, true);
     assert.equal(stone.isStoneGuarding(), true);
     stone.applyBurn(25);
     assert.equal(stone.isBurning(), false);
     stone.takeDamage(100, 1, 0, 0);
     assert.equal(stone.hp, stone.maxHp - 1);
-    advance(stone, hero(50), azure ? 6.3 : 3);
+    advance(stone, hero(50), 3.1);
     assert.equal(stone.magicImmune, false);
     assert.equal(stone.isStoneGuarding(), false);
     stone.takeDamage(100, 1, 0, 0);

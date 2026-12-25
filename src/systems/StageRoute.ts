@@ -212,14 +212,14 @@ export const junctions: Record<StageId, Record<number, Passage[]>> = {
         direction: 'down',
         offset: 718,
         name: '포자 정원',
-        hint: '맹독 포자 · +50G',
+        hint: '넓은 독안개 · +50G',
         challenge: { gold: 50, enemies: ['spore_mite', 'spore_mite'] },
         kind: 'spores',
         rooms: [
           {
             formation: 'ambush',
             enemies: ['spore_mite', 'spore_mite', 'intellect_devourer', 'spore_mite', 'intellect_devourer'],
-            banner: '포자 정원 · 마이트가 죽으면 독이 퍼진다!',
+            banner: '포자 정원 · 마이트의 독안개가 더 넓게 퍼진다!',
           },
           {
             formation: 'crossfire',

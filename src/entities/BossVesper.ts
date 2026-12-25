@@ -84,7 +84,7 @@ export class BossVesper extends BossBase {
   }
 
   public isInvulnerable(): boolean {
-    return !this.alive || this.state === 'intro' || this.state === 'phase2_roar' || this.state === 'swoop_rise';
+    return this.phase2Pending || !this.alive || this.state === 'intro' || this.state === 'phase2_roar' || this.state === 'swoop_rise';
   }
 
   public get performingGale(): boolean {
@@ -119,16 +119,18 @@ export class BossVesper extends BossBase {
     }
 
     if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
-      this.phase = 2;
-      this.state = 'phase2_roar';
-      this.stateTimer = 1200;
-      this.contactHits.clear();
-      this.vx = 0;
-      this.vy = 0;
-      soundEngine.playLightning();
-      soundEngine.playBossRoar();
-      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '폭풍 각성! 뇌전 해골룡!', '#9cf4ff');
-      this.callbacks.onPhase2Awaken(this);
+      this.beginPhase2(this.callbacks, () => {
+        this.phase = 2;
+        this.state = 'phase2_roar';
+        this.stateTimer = 1200;
+        this.contactHits.clear();
+        this.vx = 0;
+        this.vy = 0;
+        soundEngine.playLightning();
+        soundEngine.playBossRoar();
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '폭풍 각성! 뇌전 해골룡!', '#9cf4ff');
+        this.callbacks.onPhase2Awaken(this);
+      });
     }
 
     if (this.hp <= 0) {

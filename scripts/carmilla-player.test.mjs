@@ -58,8 +58,8 @@ test('Carmilla’s web bypasses a perfect magic guard but respects invulnerabili
 test('only Carmilla controls the pull, drain and release while the trapped player stays pinned', () => {
   const { player, boss, step, damage } = victim();
   step(16, { guardPressed: true });
-  assert.equal(player.tryCapture(boss, 'mimic'), false);
   assert.ok(player.tryCapture(boss, 'carmilla'));
+  assert.equal(player.tryCapture({ ...boss }, 'mimic'), false, 'another grab cannot steal a captured hero');
   assert.equal(player.guarding, false);
   assert.equal(player.captureMs, 3500);
   assert.equal(player.takeDamage(25, 80), 'ignored');

@@ -62,7 +62,7 @@ export const MID_BOSS_BY_STAGE: Record<StageId, MidBossProfile> = {
     archetype: 'gargoyle',
     nameKo: '진홍의 가고일 처형자',
     nameEn: 'CRIMSON GARGOYLE EXECUTIONER',
-    bannerKo: '쌍둥이 가고일  ◆  석상에 금이 가면 물러나세요!',
+    bannerKo: '진홍의 가고일 처형자  ◆  석상에 금이 가면 물러나세요!',
     maxHp: 225,
     score: 1800,
     undead: false,
@@ -240,11 +240,20 @@ export class SecretMidBoss extends BossBase {
 
     this.sprite.setVisible(false);
     if (this.archetype === 'gargoyle') {
-      // Let the first statue finish its opening attack before the second breaks free.
-      this.enterStoneGuard(azure ? 6150 : 2850);
-      this.lastMove = 'stone';
+      if (azure) {
+        // The background flight ends here. Resolve the impact through the
+        // usual dive hitbox, then let the player punish its recovery.
+        this.state = 'sky_dive';
+        this.stateTimer = 120;
+        this.lastMove = 'dive';
+        this.targetX = x;
+        this.targetY = groundY;
+      } else {
+        this.enterStoneGuard(2850);
+        this.lastMove = 'stone';
+      }
     }
-    // The paired stone guardians share one entrance and awaken independently.
+    // The second guardian makes its own wing and impact sounds.
     if (!azure) soundEngine.playBossEntrance(midBossEntrance(stageId));
   }
 
@@ -257,7 +266,7 @@ export class SecretMidBoss extends BossBase {
   }
 
   public isInvulnerable(): boolean {
-    return !this.alive || this.state === 'intro' || this.state === 'abyss_blink_fade' || this.state === 'sky_dive_rise' || this.state === 'storm_swoop_rise';
+    return this.phase2Pending || !this.alive || this.state === 'intro' || this.state === 'abyss_blink_fade' || this.state === 'sky_dive_rise' || this.state === 'storm_swoop_rise';
   }
 
   public override applyStun(durationMs: number): boolean {
@@ -312,10 +321,12 @@ export class SecretMidBoss extends BossBase {
     }
 
     if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
-      this.phase = 2;
-      soundEngine.playBossRoar();
-      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '광폭화!', '#ff6e80');
-      this.callbacks.onPhase2Awaken(this);
+      this.beginPhase2(this.callbacks, () => {
+        this.phase = 2;
+        soundEngine.playBossRoar();
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '광폭화!', '#ff6e80');
+        this.callbacks.onPhase2Awaken(this);
+      });
     }
 
     if (this.hp <= 0) {
@@ -956,6 +967,7 @@ export class SecretMidBoss extends BossBase {
       if (this.lastMove === 'tongue') {
         this.state = 'tongue_windup';
         this.stateTimer = 540;
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '혀 잡기 · 방어 불가!', '#ff9872');
         soundEngine.playTrapTelegraph();
       } else if (this.lastMove === 'coins') {
         this.state = 'coin_spit';

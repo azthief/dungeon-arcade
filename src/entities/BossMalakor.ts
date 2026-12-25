@@ -54,7 +54,7 @@ export class BossMalakor extends BossBase {
   }
 
   public isInvulnerable(): boolean {
-    return !this.alive || this.state === 'phase2_roar' || this.state === 'intro';
+    return this.phase2Pending || !this.alive || this.state === 'phase2_roar' || this.state === 'intro';
   }
 
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number): boolean {
@@ -75,14 +75,16 @@ export class BossMalakor extends BossBase {
 
     // Trigger Phase 2 at 50% HP
     if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
-      this.phase = 2;
-      this.state = 'phase2_roar';
-      this.stateTimer = 1150;
-      this.vx = 0;
-      this.vy = 0;
-      this.playAnim('magic', false);
-      soundEngine.playBossRoar();
-      this.callbacks.onPhase2Awaken(this);
+      this.beginPhase2(this.callbacks, () => {
+        this.phase = 2;
+        this.state = 'phase2_roar';
+        this.stateTimer = 1150;
+        this.vx = 0;
+        this.vy = 0;
+        this.playAnim('magic', false);
+        soundEngine.playBossRoar();
+        this.callbacks.onPhase2Awaken(this);
+      });
     }
 
     if (this.hp <= 0) {

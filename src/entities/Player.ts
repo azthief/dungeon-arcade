@@ -422,8 +422,7 @@ export class Player extends Fighter {
 
   public tryCapture(source: Fighter, kind: CaptureKind): boolean {
     if (!source.alive || !this.alive || this.capture || this.isKnockedDown() || this.knockdownTimer > 0 ||
-        this.invulnTimer > 0 || this.isEvadeInvuln() || this.z > 40 ||
-        (kind === 'mimic' && this.canGuard(source.x))) return false;
+        this.invulnTimer > 0 || this.isEvadeInvuln() || this.z > 40) return false;
     this.capture = {
       source, kind,
       remainingMs: kind === 'carmilla' ? CARMILLA_SNARE.pullMs + CARMILLA_SNARE.biteMs : kind === 'mimic' ? 3000 : 1000,

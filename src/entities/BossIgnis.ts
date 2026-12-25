@@ -115,7 +115,7 @@ export class BossIgnis extends BossBase {
   }
 
   public isInvulnerable(): boolean {
-    return !this.alive || this.introTimerMs > 0;
+    return this.phase2Pending || !this.alive || this.introTimerMs > 0;
   }
 
   public override onMagicBlocked(): void {
@@ -248,10 +248,12 @@ export class BossIgnis extends BossBase {
     this.coreFlashMs = 95;
 
     if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.5) {
-      this.phase = 2;
-      this.reforgeHands();
-      soundEngine.playBossRoar();
-      this.callbacks.onPhase2Awaken(this);
+      this.beginPhase2(this.callbacks, () => {
+        this.phase = 2;
+        this.reforgeHands();
+        soundEngine.playBossRoar();
+        this.callbacks.onPhase2Awaken(this);
+      });
     }
 
     if (this.hp <= 0) {

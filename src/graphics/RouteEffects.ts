@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { soundEngine } from '../audio/SoundEngine';
 import { UI_FONT } from '../systems/BattleHud';
 import type { RouteCue } from '../systems/RouteEncounter';
+import { sporeArea } from '../systems/SporeClouds';
 import { gold, Ink, obsidian } from './boss/Ink';
 import { createSkyStrike } from './fx/Discharge';
 import { spellImage } from './fx/SpellArt';
@@ -141,29 +142,66 @@ function paintSpores(pen: Ink) {
   }
 }
 
+function paintFume(pen: Ink): void {
+  const c = pen.c;
+  // Soft edges and a bright upper rim on each lobe. The cloud is made of
+  // independently drifting puffs, so this texture only needs painting once.
+  for (let i = 0; i < 13; i++) {
+    const a = i * 2.4;
+    const x = Math.cos(a) * (i < 9 ? 20 : 7), y = Math.sin(a) * (i < 9 ? 12 : 5);
+    const r = 15 + 8 * Math.cos(2.2 * i) ** 2;
+    const shade = c.createRadialGradient(x - r * 0.15, y - r * 0.34, 0, x, y, r);
+    shade.addColorStop(0, '#cbfb78a6');
+    shade.addColorStop(0.46, '#78c1459c');
+    shade.addColorStop(0.79, '#32743376');
+    shade.addColorStop(1, '#19372500');
+    pen.oval(x, y, r, r, shade, null);
+  }
+  pen.stroke('M-34 -1Q-27 -16 -16 -12C-10 -29 16 -27 19 -9Q15 -15 5 -10',
+    '#d0ff9385', 1.5);
+  pen.stroke('M10 -2C24 -7 25 10 15 10Q8 8 14 5', '#e0ff957a', 1.2);
+}
+
 // Both hazards contract onto the exact hit ellipse. Keep the pool visible
 // through its last damage tick, while the lightning leaves only a short flash.
 function hazard(scene: Phaser.Scene, storm: boolean): Layer {
-  const rx = storm ? 62 : 68, ry = storm ? 32 : 31;
   const color = storm ? 0x54caff : 0xaeef45;
   const seal = (storm ? spellImage(scene, 'storm', 0, 0, 142, 73)
     : artwork(scene, 'route_spores', 144, 72, paintSpores)).setDepth(308);
   const rim = spellImage(scene, 'wave', 0, 0, 1, 1).setTint(color).setBlendMode(add).setDepth(309);
   const floor = scene.add.graphics().setDepth(310);
   const motes = scene.add.graphics().setBlendMode(add);
-  const objects: Phaser.GameObjects.GameObject[] = [seal, rim, floor, motes];
+  const smoke = storm ? [] : Array.from({ length: 11 }, () =>
+    artwork(scene, 'mite_fume', 92, 76, paintFume));
+  const objects: Phaser.GameObjects.GameObject[] = [seal, rim, floor, motes, ...smoke];
   let bolt: ReturnType<typeof createSkyStrike> | undefined;
   return {
     objects,
-    draw({ x, y, progress: p, active }, t) {
+    draw({ x, y, id, progress: p, active, inGarden }, t) {
+      const { rx, ry } = storm ? { rx: 62, ry: 32 } : sporeArea(inGarden);
       const closing = active ? 1 : 1 + 0.45 * (1 - p);
-      const fade = active && storm ? 1 - p : 1;
-      seal.setPosition(x, y).setAlpha(active ? fade : 0.3 + 0.35 * p);
+      const fade = !active ? 1 : storm ? 1 - p : Math.min(1, (1 - p) * 7);
+      seal.setPosition(x, y).setAlpha((active ? fade : 0.3 + 0.35 * p) * (storm || inGarden ? 1 : 0.38));
+      if (!storm) {
+        seal.setDisplaySize(rx * 2.12, ry * 2.32);
+        const pressure = active ? 1 : 0.22 + 0.78 * p;
+        smoke.forEach((puff, i) => {
+          const angle = i * 2.4 + id * 1.2;
+          const f = (i * 0.618 + (active ? 0.5 + p * 1.55 : p * 0.5)) % 1;
+          const r = pressure * (0.25 + f * 0.4);
+          const w = rx * (0.75 + f * 0.55) * Math.sqrt(pressure);
+          puff.setPosition(x + rx * r * Math.cos(angle + f), y + ry * r * Math.sin(angle) - 6 - f * pressure * 68)
+            .setDepth(y + (i % 3 === 0 ? 1 : -1))
+            .setRotation(Math.sin(angle + f * 3) * 0.42)
+            .setDisplaySize(w, w * 0.72)
+            .setAlpha(Math.sin(f * Math.PI) * fade * pressure * (active ? 0.76 : 0.5));
+        });
+      }
       rim.setPosition(x, y).setDisplaySize(2.22 * rx * closing, 2.22 * ry * closing).setAlpha(fade);
       floor.clear().setPosition(x, y).setAlpha(fade);
       floor.fillStyle(color, active ? 0.08 : 0.12 + p * 0.12).fillEllipse(0, 0, rx * 2, ry * 2);
       floor.lineStyle(2, color, 0.96).strokeEllipse(0, 0, rx * 2, ry * 2);
-      motes.clear().setPosition(x, y).setDepth(y + 1);
+      motes.clear().setPosition(x, y).setDepth(y + 2).setAlpha(fade);
       if (active && storm) {
         if (!bolt) {
           bolt = createSkyStrike(scene, x, y, rx, 0xe2fbff, 0x38c8ff);

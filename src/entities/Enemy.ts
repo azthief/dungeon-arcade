@@ -27,6 +27,7 @@ export interface EnemyCallbacks {
   onThiefSteal?: (thief: Enemy, targetPlayer: Player) => void;
   onThiefEscaped?: (thief: Enemy) => void;
   onWallBounce?: (enemy: Enemy, wallDir: 1 | -1) => void;
+  onStoneWard?: (statue: Enemy) => void;
 }
 
 export class Enemy extends Fighter {
@@ -70,6 +71,7 @@ export class Enemy extends Fighter {
   private readonly magic: EnemyMagic;
   private telegraphGfx: Phaser.GameObjects.Graphics;
   private aiTime = 0;
+  private stoneWardNoticeAt = 0;
   private zigzagPhase: number;
   private diveTargetY = 0;
   private hpBarBg: Phaser.GameObjects.Rectangle;
@@ -362,6 +364,18 @@ export class Enemy extends Fighter {
     this.playAnim('hurt', false);
   }
 
+  // Test before applying the hit's knockback. Friction can leave a tiny
+  // residual velocity even after the statue has visibly stopped.
+  private stoneWard(amount: number): number {
+    if (this.enemyType !== 'weeping_statue' || amount <= 0 || this.z > 0 || this.vz !== 0 ||
+        Math.abs(this.vx) >= 1 || Math.abs(this.vy) >= 1) return amount;
+    if (this.aiTime >= this.stoneWardNoticeAt) {
+      this.stoneWardNoticeAt = this.aiTime + 1.2;
+      this.callbacks.onStoneWard?.(this);
+    }
+    return Math.max(1, Math.round(amount / 5));
+  }
+
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number, stunMs = 0): boolean {
     if (!this.alive) return false;
     this.detachGhoul();
@@ -400,7 +414,7 @@ export class Enemy extends Fighter {
       this.sprite.setAlpha(this.enemyType === 'wraith' ? 0.92 : 1);
     }
 
-    this.hp = Math.max(0, this.hp - amount);
+    this.hp = Math.max(0, this.hp - this.stoneWard(amount));
     this.recordDamageTrailHit(prevHp);
     this.triggerHitFlash(95);
     this.interruptBreath();
@@ -442,6 +456,7 @@ export class Enemy extends Fighter {
   // Fire already on a monster ignores facing and never interrupts its attacks.
   public takeBurnDamage(amount: number): void {
     if (!this.alive || amount <= 0) return;
+    amount = this.stoneWard(amount);
     if (this.hp <= amount) {
       this.forceVanquish();
       this.stunGfx.clear();
@@ -489,7 +504,7 @@ export class Enemy extends Fighter {
   public takeWallBounceDamage(amount: number): boolean {
     if (!this.alive || amount <= 0) return false;
     const prevHp = this.hp;
-    this.hp = Math.max(0, prevHp - amount);
+    this.hp = Math.max(0, prevHp - this.stoneWard(amount));
     this.recordDamageTrailHit(prevHp);
     this.triggerHitFlash(85);
     if (this.hp <= 0) {

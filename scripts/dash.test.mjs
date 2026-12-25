@@ -356,20 +356,28 @@ test('only Leonis can block and parry frontal magic, and everyone can still parr
   }
 });
 
-test('a ghoul can latch through guard, but cannot latch during an evade', () => {
-  for (const hero of CLASS_LIST) {
-    const { p, step } = actor(hero);
-    const source = { x: p.x + 25, alive: true };
-    step({ guardPressed: true, guardHeld: true });
-    assert.ok(p.guarding);
-    assert.equal(p.tryCapture(source, 'mimic'), false);
-    p.evadeInvulnTimer = 100;
-    assert.equal(p.tryCapture(source, 'ghoul'), false);
-    p.evadeInvulnTimer = 0;
-    assert.ok(p.tryCapture(source, 'ghoul'));
-    assert.equal(p.guarding, false);
-  }
-});
+for (const kind of ['ghoul', 'mimic']) {
+  test(kind + ' grabs bypass guard and parry but miss jumping or dodging heroes', () => {
+    for (const hero of CLASS_LIST) {
+      for (const delay of [60, 500]) {
+        const { p, step } = actor(hero);
+        const source = { x: p.x + 25, alive: true };
+        step({ guardPressed: true, guardHeld: true });
+        p.scene.time.now += delay;
+        assert.ok(p.guarding);
+        p.evadeInvulnTimer = 100;
+        assert.equal(p.tryCapture(source, kind), false);
+        p.evadeInvulnTimer = 0;
+        p.z = 45;
+        assert.equal(p.tryCapture(source, kind), false);
+        p.z = 0;
+        assert.ok(p.tryCapture(source, kind));
+        assert.equal(p.guarding, false);
+        assert.equal(p.captureKind, kind);
+      }
+    }
+  });
+}
 
 test('Mega Crash quarters the previous damage after applying the undead bonus', () => {
   for (const hero of CLASS_LIST) {
@@ -628,6 +636,35 @@ test('a ghoul pounces, hangs from the original hero, bites four times and spring
   assert.equal(p.hp, p.maxHp - 12);
   assert.equal(ghoul.getAnimState(), 'release');
   assert.ok(ghoul.vx > 0);
+});
+
+test('a still guardian takes one fifth after resistances, moving and airborne targets take full damage', () => {
+  const { p } = actor();
+  let notices = 0;
+  const statue = new Enemy(p.scene, 'weeping_statue', 210, p.groundY, {
+    onStoneWard: () => notices++,
+  });
+  const hp = statue.hp;
+  statue.takeDamage(25, 1, 0, 0);
+  statue.takeBurnDamage(10);
+  statue.takeWallBounceDamage(15);
+  statue.takeDamage(1, 1, 0, 0);
+  assert.equal(statue.hp, hp - 11);
+  assert.equal(notices, 1);
+  statue.takeDamage(25, 1, 180, 0);
+  assert.equal(statue.hp, hp - 16, 'knockback only removes protection on subsequent hits');
+  statue.takeDamage(25, 1, 0, 0);
+  assert.equal(statue.hp, hp - 41);
+  statue.vy = -35;
+  statue.takeBurnDamage(10);
+  statue.vy = 0;
+  statue.z = 18;
+  statue.takeWallBounceDamage(15);
+  assert.equal(statue.hp, hp - 66);
+  const ordinary = new Enemy(p.scene, 'ghoul', 200, 400, {});
+  const base = ordinary.hp;
+  ordinary.takeDamage(25, 1, 0, 0);
+  assert.equal(ordinary.hp, base - 25);
 });
 
 test('any watching teammate blocks Ossian and interrupts a statue before impact', () => {

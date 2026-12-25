@@ -140,6 +140,7 @@ export class StageGimmickObject {
   public getNetState(idx: number): NetGimmickState {
     return {
       idx, hp: this.hp, active: this.active, activated: this.activated,
+      brazier: this.type === 'soul_brazier' ? [this.x, this.groundY] : undefined,
       cooldownMs: Math.round(this.cooldownMs), hitFlashMs: Math.round(this.hitFlashMs),
     };
   }
@@ -168,9 +169,11 @@ export class StageGimmickObject {
     this.labelTxt.setText(text).setColor(color);
   }
 
-  public isAttackable(): boolean {
+  public isAttackable(left = -Infinity, right = Infinity): boolean {
     if (!this.active || this.destroyed) return false;
-    if (this.type === 'soul_brazier' && this.activated) return false;
+    // Rooms three and four meet at their far ends. Don't let a swing or
+    // projectile light the neighbouring crypt through a locked boundary.
+    if (this.type === 'soul_brazier' && (this.activated || this.x < left || this.x > right)) return false;
     if (this.type === 'chandelier_drop' && this.activated) return false;
     if (this.cooldownMs > 0) return false;
     return true;

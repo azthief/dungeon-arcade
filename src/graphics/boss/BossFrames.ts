@@ -65,6 +65,7 @@ export function bossFrame(p: BossPose): number {
       if (state === 'chest_hop') return 2 + step(7);
       break;
     case 'gargoyle':
+      if (state === 'takeoff') return 2 + step(7);
       if (state === 'sky_dive_rise') return 4;
       if (state === 'sky_dive') return 5;
       if (state === 'blood_cross') return 6;

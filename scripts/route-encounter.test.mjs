@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { runnerImport } from 'vite';
 
 const { module: { RouteEncounter, routeFixtures } } = await runnerImport('./src/systems/RouteEncounter.ts');
+const { module: { SporeClouds } } = await runnerImport('./src/systems/SporeClouds.ts');
 const { module: { EclipseGauge, SEGMENT, MAX_ECLIPSE } } = await runnerImport('./src/systems/EclipseGauge.ts');
 const { module: { STAGE_DEFS } } = await runnerImport('./src/data/stages.ts');
 const { module: { routeWave } } = await runnerImport('./src/systems/StageRoute.ts');
@@ -97,24 +98,44 @@ test('gaze samples facing on impact, ignoring heroes looking away, dead, dodging
   assert.deepEqual(tick(1), []);
 });
 
-test('each dead mite leaves an independent pool and only poisons once per hero after warning', () => {
-  const party = [hero(200), hero(201, { z: 40 }), hero(250, { groundY: 450 })];
-  const { tick, kill } = room('spores', party);
-  kill({ enemyType: 'cultist', x: 200, groundY: 420 });
-  assert.deepEqual(tick(1), []);
-  kill({ enemyType: 'spore_mite', x: 200, groundY: 420 });
-  kill({ enemyType: 'spore_mite', x: 700, groundY: 420 });
-  const cues = tick(859);
-  assert.equal(new Set(cues.map(c => c.id)).size, 2);
-  assert.ok(cues.every(c => !c.active));
+test('death smoke affects each living hero once per cloud, even outside the garden', () => {
+  const party = [hero(200), hero(201, { z: 40 }), hero(250, { groundY: 450 }),
+    hero(200, { alive: false }), hero(200, { isEvadeInvuln: () => true })];
+  const smoke = new SporeClouds();
+  const tick = ms => smoke.update(ms, party);
+  smoke.emit(200, 420, false);
+  smoke.emit(700, 420, false);
+  tick(479);
+  assert.equal(new Set(smoke.cues.map(c => c.id)).size, 2);
+  assert.ok(smoke.cues.every(c => !c.active));
   tick(1);
-  assert.deepEqual(party.map(p => p.poisons), [[3200], [], []]);
+  assert.deepEqual(party.map(p => p.poisons), [[2000], [], [], [], []]);
   party[1].z = 0;
   tick(500);
   party[0].x = 700;
-  tick(200);
-  assert.deepEqual(party.map(p => p.poisons), [[3200, 3200], [3200], []]);
-  assert.deepEqual(tick(900), []);
+  tick(1499);
+  assert.deepEqual(party.map(p => p.poisons), [[2000, 2000], [2000], [], [], []]);
+  assert.equal(smoke.cues.length, 2);
+  tick(1);
+  assert.deepEqual(smoke.cues, []);
+});
+
+test('the garden gives its wider spore cloud a longer tell and never also spawns the old pool', () => {
+  const party = [hero(285)];
+  const { tick, kill } = room('spores', party);
+  kill({ enemyType: 'spore_mite', x: 200, groundY: 420 });
+  assert.deepEqual(tick(1000), []);
+  const smoke = new SporeClouds();
+  smoke.emit(200, 420, false);
+  smoke.emit(200, 420, true);
+  smoke.update(859, party);
+  assert.deepEqual(party[0].poisons, []);
+  smoke.update(1, party);
+  assert.deepEqual(party[0].poisons, [2000]);
+  assert.ok(smoke.cues.some(c => c.active && c.inGarden));
+  smoke.clear();
+  smoke.update(1500, party);
+  assert.deepEqual(smoke.cues, []);
 });
 
 test('sanctuary shares cumulative ground time without multiplying it by party size', () => {

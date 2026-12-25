@@ -86,11 +86,8 @@ export const STAGE_1_DEF: StageDefinition = {
   stageMechanic: 'none',
   props: STAGE1_PROPS,
   hazards: [],
-  gimmicks: [
-    { id: 'st1_bell_1', type: 'cathedral_bell', x: 740, groundY: 354, labelKo: '[타격] 성당 종 (언데드 전체 스턴)' },
-    { id: 'st1_bell_2', type: 'cathedral_bell', x: 2100, groundY: 354, labelKo: '[타격] 대성소 종 (언데드 전체 스턴)' },
-    { id: 'st1_bell_3', type: 'cathedral_bell', x: 3020, groundY: 356, labelKo: '[타격] 장송의 종 (언데드 경직)' },
-  ],
+  // Only the bell tower route has playable bells.
+  gimmicks: [],
   secretDoors: [
     {
       id: 'stage1_vault',
@@ -178,12 +175,13 @@ export const STAGE_2A_DEF: StageDefinition = {
     { type: 'spike_trap', x: 3410, groundY: 438, intervalMs: 2800, initialDelayMs: 680, damage: 16 },
     { type: 'spike_trap', x: 4290, groundY: 432, intervalMs: 3600, initialDelayMs: 2200, damage: 16 },
   ],
+  // Anchors for the host's layout roll. The fourth room is entered from the right.
   gimmicks: [
-    { id: 'st2a_brazier_1', type: 'soul_brazier', x: 424, groundY: 356, labelKo: '[타격] 성화 화로' },
-    { id: 'st2a_brazier_2', type: 'soul_brazier', x: 1110, groundY: 356, labelKo: '[타격] 성화 화로' },
-    { id: 'st2a_brazier_3', type: 'soul_brazier', x: 2320, groundY: 356, labelKo: '[타격] 성화 화로' },
-    { id: 'st2a_brazier_4', type: 'soul_brazier', x: 3240, groundY: 356, labelKo: '[타격] 성화 화로' },
-    { id: 'st2a_brazier_5', type: 'soul_brazier', x: 4000, groundY: 356, labelKo: '[타격] 성화 화로' },
+    { id: 'st2a_brazier_1', type: 'soul_brazier', x: 910, groundY: 356, labelKo: '[타격] 성화 화로' },
+    { id: 'st2a_brazier_2', type: 'soul_brazier', x: 1800, groundY: 356, labelKo: '[타격] 성화 화로' },
+    { id: 'st2a_brazier_3', type: 'soul_brazier', x: 2690, groundY: 452, labelKo: '[타격] 성화 화로' },
+    { id: 'st2a_brazier_4', type: 'soul_brazier', x: 2940, groundY: 452, labelKo: '[타격] 성화 화로' },
+    { id: 'st2a_brazier_5', type: 'soul_brazier', x: 4480, groundY: 452, labelKo: '[타격] 성화 화로' },
   ],
   secretDoors: [
     {

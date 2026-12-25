@@ -78,7 +78,7 @@ export class BossCrimsonDragon extends BossBase {
   }
 
   public isInvulnerable(): boolean {
-    return !this.alive || this.state === 'intro' || this.state === 'phase2_roar' || this.state === 'swoop_rise';
+    return this.phase2Pending || !this.alive || this.state === 'intro' || this.state === 'phase2_roar' || this.state === 'swoop_rise';
   }
 
   public takeDamage(amount: number, dirX: number, knockbackX: number, launchZ: number): boolean {
@@ -95,17 +95,19 @@ export class BossCrimsonDragon extends BossBase {
     }
 
     if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.55) {
-      this.phase = 2;
-      this.state = 'phase2_roar';
-      this.stateTimer = 1150;
-      this.ray = undefined;
-      this.flapTargets.clear();
-      this.vx = 0;
-      this.vy = 0;
-      soundEngine.playBossRoar();
-      soundEngine.playBossSlam();
-      this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '역린 개방! 태고의 용염!', '#ffae42');
-      this.callbacks.onPhase2Awaken(this);
+      this.beginPhase2(this.callbacks, () => {
+        this.phase = 2;
+        this.state = 'phase2_roar';
+        this.stateTimer = 1150;
+        this.ray = undefined;
+        this.flapTargets.clear();
+        this.vx = 0;
+        this.vy = 0;
+        soundEngine.playBossRoar();
+        soundEngine.playBossSlam();
+        this.callbacks.onFloatingText?.(this.x, this.getLabelY(), '역린 개방! 태고의 용염!', '#ffae42');
+        this.callbacks.onPhase2Awaken(this);
+      });
     }
 
     if (this.hp <= 0) {

@@ -85,6 +85,9 @@ test('guests play one cue when the pair appears, with no replay on promotion of 
   renderer.applySnapshot(snap, 1);
   renderer.applySnapshot({ ...snap, boss: snap.secondBoss, secondBoss: null }, 1);
   renderer.applySnapshot({ ...snap, boss: null, secondBoss: null }, 1);
+  // An early red kill leaves a gap before the blue guardian lands.
+  renderer.applySnapshot({ ...snap, boss: snap.secondBoss, secondBoss: null }, 1);
+  renderer.applySnapshot({ ...snap, boss: null, secondBoss: null }, 1);
   const next = { ...snap, isSecretRoom: false, boss: { type: 'carmilla', alive: true }, secondBoss: null };
   renderer.applySnapshot(next, 1);
   renderer.applySnapshot(next, 1);

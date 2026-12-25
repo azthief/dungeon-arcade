@@ -53,7 +53,7 @@ type Anchor = { x: number; groundY: number; z: number; facing: number };
 
 // Only the current boss owns a texture. Movement is interpolated at game speed,
 // while the hand-drawn animation updates at 30 fps or on a pose change.
-class Layer {
+export class Layer {
   readonly image: Phaser.GameObjects.Image;
   private readonly texture: Phaser.Textures.CanvasTexture;
   private readonly d: Ink;
@@ -146,7 +146,7 @@ export class BossArtwork {
 
   constructor(private readonly scene: Phaser.Scene) {}
 
-  sync(actor: Anchor, p?: BossPose, opacity = 1): void {
+  sync(actor: Anchor, p?: BossPose, opacity = 1, perspective = 1): void {
     if (p?.kind !== this.kind) {
       this.destroy();
       if (!p) return;
@@ -167,6 +167,7 @@ export class BossArtwork {
       }
     }
     if (!p || !this.body || !this.ground) return;
+    if (p.kind === 'gargoyle') this.body.image.setScale(0.5 * perspective);
     // A streamed atlas can finish after the encounter's first frame.
     this.sheet ??= sheetFor(this.scene, p.kind);
     const x = Math.round(actor.x);

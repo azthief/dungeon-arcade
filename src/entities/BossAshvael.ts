@@ -122,7 +122,7 @@ export class BossAshvael extends BossBase {
 
   public isInvulnerable(): boolean {
     return (
-      !this.alive ||
+      this.phase2Pending || !this.alive ||
       this.transformingToRound2 ||
       this.state === 'intro' ||
       this.state === 'phase_roar' ||
@@ -168,7 +168,7 @@ export class BossAshvael extends BossBase {
     if (this.round === 1) {
       // Phase 2 Transition at 65% HP
       if (this.phase === 1 && this.hp > 0 && this.hp <= this.maxHp * 0.65) {
-        this.enterPhaseTransition(2);
+        this.beginPhase2(this.callbacks, () => this.enterPhaseTransition(2));
       }
       // Phase 3 Transition at 30% HP (붉은 일식 개방!)
       else if (this.phase < 3 && this.hp > 0 && this.hp <= this.maxHp * 0.3) {
