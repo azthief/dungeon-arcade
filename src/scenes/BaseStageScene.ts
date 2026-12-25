@@ -3,7 +3,7 @@ import { FateCutIn } from '../graphics/FateCutIn';
 import { awakenings, type FateEvent } from '../systems/Awakening';
 import { PassageArt } from '../graphics/PassageArt';
 import { RouteScenery } from '../graphics/RouteScenery';
-import { crossesWave, GateHold, junctions, placeExits, routeOptions, routeWave, type Exit, type Passage, type RouteState } from '../systems/StageRoute';
+import { crossesWave, GateHold, junctions, placeExits, routeOptions, routeFormation, routeWave, type Exit, type Passage, type RouteState } from '../systems/StageRoute';
 import { MAX_ECLIPSE, SEGMENT } from '../systems/EclipseGauge';
 import {
   applyContinueScorePenalty,
@@ -129,6 +129,8 @@ import { BossAshvael } from '../entities/BossAshvael';
 import { HolyFirePool, Projectile, ProjectileKind, SanctuaryZone } from '../entities/Projectile';
 import { DestructibleProp, FieldPickup } from '../entities/PropAndPickup';
 import { StageHazard } from '../entities/StageHazard';
+import { RouteEncounter, routeFixtures, type RouteCue } from '../systems/RouteEncounter';
+import { RouteEffects } from '../graphics/RouteEffects';
 import { StageDynamicEventController, StageGimmickCallbacks, StageGimmickObject } from '../entities/StageGimmick';
 import { heroLines, VoiceCue } from '../audio/HeroVoices';
 import { soundEngine } from '../audio/SoundEngine';
@@ -294,6 +296,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   // Wave & Camera progression
   private route?: RouteState;
+  private routeDevices: StageGimmickObject[] = [];
+  private encounter?: RouteEncounter;
+  private routeFx?: RouteEffects;
   private gateHold?: GateHold;
   private exits: Exit[] = [];
   private passageArt?: PassageArt;
@@ -480,6 +485,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.waveDirector = undefined;
     this.spawnWarnings = this.add.graphics().setDepth(307);
     this.route = undefined;
+    this.encounter = undefined;
+    this.routeDevices = [];
+    this.routeFx = undefined;
     this.exits = [];
     this.passageArt = undefined;
     this.scenery = undefined;
@@ -4182,6 +4190,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected onEnemyKilled(enemy: Enemy, killer?: PartyMemberState): void {
+    this.encounter?.kill(enemy, this.enemies, this.createGimmickCallbacks());
     this.kills++;
     this.score += enemy.scoreValue;
     if (killer && killer.player !== this.player) {
@@ -4902,6 +4911,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       onAddScore: (pts) => {
         this.score += pts;
       },
+      onBellRing: g => this.encounter?.ring(g.x, this.partyMembers.map(m => m.player)) ?? false,
       onSunBellRing: (gimmick) => this.handleSunBellRing(gimmick),
       isSunBellAwakened: () => this.sunBell.awakened,
       onSunSafeZoneBuff: (p) => p.grantSunBuff(SUN_BELL_ECLIPSE_BUFF_MS),
@@ -5109,7 +5119,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.showBanner(wave.bannerText, wave.isBoss ? '#ff6978' : def.bannerColor, 2200);
     }
 
-    this.dynamicEvents?.setWaveEvent(wave.gimmickEvent ?? null, wave.lockMinX, wave.lockMaxX, this.createGimmickCallbacks());
+    const kind = !wave.isBoss && this.passage?.kind;
+    this.encounter = kind ? new RouteEncounter(kind, wave.lockMinX, wave.lockMaxX) : undefined;
+    this.dynamicEvents?.setWaveEvent(wave.gimmickEvent ?? null, wave.lockMinX, wave.lockMaxX, this.createGimmickCallbacks(), !kind);
 
     if (wave.isBoss) {
       if (this.route) this.setRoute();
@@ -5259,7 +5271,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected createWaveDirector(wave: WaveDefinition, previous?: WaveDirector['formation']): WaveDirector {
     const thief = !this.isSecretRoomScene && !this.shadowThiefSpawnedThisStage && Math.random() < 0.38;
     this.shadowThiefSpawnedThisStage ||= thief;
-    const planned = this.route?.next === this.currentWaveIdx ? this.passage?.formation : undefined;
+    const planned = routeFormation(this.stageDef, this.currentWaveIdx, this.route);
     const formation = planned ?? chooseFormation(this.stageDef.id, wave, previous);
     return new WaveDirector(wave, formation, Math.random() < 0.5, thief, this.backwards);
   }
@@ -5432,8 +5444,28 @@ export abstract class BaseStageScene extends Phaser.Scene {
     soundEngine.playGoChime();
   }
 
+  private drawRouteEffects(cues: readonly RouteCue[], dtSec: number): void {
+    if (cues.length) this.routeFx ??= new RouteEffects(this);
+    this.routeFx?.update(cues, dtSec);
+    const leader = cues.find(c => c.type === 'captain');
+    if (leader) for (const g of this.gimmicks) g.avoidCrest(leader.x, leader.y - 28);
+  }
+
   private setRoute(route?: RouteState): void {
+    if (this.routeDevices.length) {
+      this.gimmicks.splice(-this.routeDevices.length);
+      for (const g of this.routeDevices) g.destroy();
+      this.routeDevices = [];
+    }
     this.route = route;
+    // Append in the same order on both clients to preserve all net indices.
+    if (route) {
+      const room = routeWave(this.stageDef, route.next, route);
+      this.routeDevices = routeFixtures(this.passage?.kind, room.lockMinX).map(def => new StageGimmickObject(this, def));
+      this.gimmicks.push(...this.routeDevices);
+    }
+    this.routeFx?.destroy();
+    this.routeFx = undefined;
     this.scenery?.destroy();
     const vista = this.passage?.vista;
     this.scenery = vista ? new RouteScenery(this, vista, this.floorTile) : undefined;
@@ -5492,6 +5524,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   private leaveEncounter(): void {
+    if (this.encounter?.sanctified) this.dynamicEvents?.restAtJunction();
+    this.encounter = undefined;
+    this.drawRouteEffects([], 0);
     this.waveActive = false;
     this.currentWaveIdx++;
     const options = this.scene.key === 'ArenaScene' || this.isSecretRoomScene
@@ -5542,6 +5577,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (this.pendingSpawns > 0) this.advanceSpawns(dtMs);
         const anyAlive = this.enemies.some((e) => e.alive);
         const anyObjectiveAlive =
+          this.routeDevices.some(g => g.type === 'soul_brazier' ? !g.activated : g.isObjectiveAlive()) ||
           wave.gimmickEvent === 'destroy_altars' &&
           this.gimmicks.some(
             (g) => g.isObjectiveAlive() && g.x >= this.arenaMinX - 40 && g.x <= this.arenaMaxX + 40
@@ -5860,13 +5896,17 @@ export abstract class BaseStageScene extends Phaser.Scene {
     if (!this.stageEnded && !this.bossDefeated) {
       const allPlayers = this.partyMembers.map((m) => m.player);
       const gimmickCb = this.createGimmickCallbacks();
+      this.encounter?.update(dtMs, allPlayers, this.enemies, gimmickCb);
+      const corridor = this.passage?.kind === 'shelter';
       const shelter = this.boss instanceof BossVesper && this.boss.performingEye;
       for (const hazard of this.hazards) {
         const fiery = hazard.type === 'lava_geyser' || hazard.type === 'molten_slag' ||
           hazard.type === 'flame_vent' || hazard.type === 'falling_chandelier';
         // The bridge's own lightning must never land in the promised safe area.
-        if ((this.gateHold || (shelter && hazard.type === 'lightning_strike')) &&
-            hazard.x >= this.arenaMinX && hazard.x <= this.arenaMaxX) hazard.suppress(500);
+        const sealed = this.routeDevices.some(g => g.type === 'soul_brazier' && g.activated && Math.abs(g.x - hazard.x) <= 180);
+        if (sealed || (corridor && hazard.type === 'lightning_strike') ||
+            ((this.gateHold || (shelter && hazard.type === 'lightning_strike')) &&
+             hazard.x >= this.arenaMinX && hazard.x <= this.arenaMaxX)) hazard.suppress(500);
         hazard.updateParty(
           dtSec,
           allPlayers,
@@ -5899,6 +5939,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         );
       }
 
+      this.drawRouteEffects(this.encounter?.cues ?? [], dtSec);
       this.dynamicEvents?.update(
         this.gateHold ? 0 : dtSec,
         allPlayers,
@@ -5909,7 +5950,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
         Boolean(this.boss && this.boss.alive),
         this.player,
         gimmickCb,
-        shelter || (this.boss instanceof BossVesper && this.boss.performingGale)
+        corridor || shelter || (this.boss instanceof BossVesper && this.boss.performingGale),
+        this.encounter?.sanctified
       );
     }
 
@@ -7048,6 +7090,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       })),
       hazards: this.hazards.map((hz, idx) => ({ idx, ...hz.getNetState() })),
       rockfall: this.dynamicEvents?.getRockfall(),
+      stageOverlay: this.dynamicEvents?.overlay,
+      routeCues: this.encounter?.cues.length ? this.encounter.cues.slice() : undefined,
       gimmicks: this.gimmicks.map((g, idx) => g.getNetState(idx)),
       strikes: this.strikeTasks.map((st) => ({
         id: this.getNetId(st),
@@ -7232,6 +7276,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       for (const g of this.latestGuestSnapshot.gimmicks ?? []) {
         this.gimmicks[g.idx]?.applyNetVisual(g, realDtSec, this.player.x);
       }
+      this.drawRouteEffects(this.latestGuestSnapshot.routeCues ?? [], realDtSec);
+      this.dynamicEvents?.drawNetOverlay(this.latestGuestSnapshot.stageOverlay, realDtSec);
       this.dynamicEvents?.drawCatacombs(
         this.latestGuestSnapshot.players,
         this.latestGuestSnapshot.gimmicks?.length ? this.gimmicks : [],

@@ -25,8 +25,8 @@ export class EclipseGauge {
     this.cooldown = Math.max(0, this.cooldown - dtMs);
   }
 
-  earn(source: 'light' | 'heavy' | 'parry'): void {
-    const gain = source === 'parry' ? SEGMENT : source === 'heavy' ? 2 : 1;
+  earn(source: 'light' | 'heavy' | 'parry' | 'bell'): void {
+    const gain = source === 'parry' || source === 'bell' ? SEGMENT : source === 'heavy' ? 2 : 1;
     this.energy = Math.min(MAX_ECLIPSE, this.energy + gain);
   }
 

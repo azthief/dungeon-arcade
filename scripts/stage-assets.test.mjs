@@ -15,11 +15,16 @@ test('stage entry needs only regular enemies and never waits for a boss', () => 
     for (const door of stage.secretDoors) for (const enemy of door.enemies) assert.ok(ready.has(enemy.type));
     for (const key of ready) assert.ok(!later.has(key));
     for (const path of Object.values(junctions[stage.id]).flat()) {
-      for (const enemy of path.challenge?.enemies ?? []) {
+      const roster = path.rooms?.flatMap(room => room.enemies) ?? [];
+      for (const enemy of [...roster, ...(path.challenge?.enemies ?? [])]) {
         assert.ok(ready.has(enemy) || later.has(enemy), stage.id + ': ' + enemy);
+        if (['cultist', 'hellhound', 'magma_spider'].includes(enemy)) {
+          assert.ok(ready.has(enemy), stage.id + ' missing projectile art for ' + enemy);
+        }
       }
     }
   }
   const crypt = laterEnemies(STAGE_DEFS.stage1);
-  assert.ok(crypt.has('ghoul') && crypt.has('blood_bat'));
+  assert.ok(crypt.has('ghoul') && crypt.has('blood_bat') && crypt.has('giant_skeleton'));
+  assert.ok(laterEnemies(STAGE_DEFS.stage5).has('blood_bat'), 'summoned by route altars');
 });

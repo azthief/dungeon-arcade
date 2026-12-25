@@ -8,7 +8,7 @@ import {
 } from '../types/game';
 import { bonePath, cryptView, type BonePath, type CryptHero } from '../systems/Catacombs';
 import { ROCK_ENTRY_OFFSET, Rockfall } from '../graphics/Rockfall';
-import type { NetGimmickState, NetRockfall } from '../net/CoopProtocol';
+import type { NetGimmickState, NetRockfall, NetStageOverlay } from '../net/CoopProtocol';
 import { Player } from './Player';
 import { Enemy } from './Enemy';
 import { StageHazard } from './StageHazard';
@@ -43,6 +43,7 @@ export interface StageGimmickCallbacks {
   onCameraShake: (durationMs: number, intensity: number) => void;
   onRingBurst: (x: number, y: number, radius: number, color: number, durationMs?: number) => void;
   onAddScore: (pts: number) => void;
+  onBellRing: (gimmick: StageGimmickObject) => boolean;
   onSunBellRing?: (gimmick: StageGimmickObject) => void;
   isSunBellAwakened?: () => boolean;
   onSunSafeZoneBuff?: (player: Player) => void;
@@ -198,7 +199,8 @@ export class StageGimmickObject {
       soundEngine.playBossSlam();
       cb.onCameraShake(260, 0.011);
       cb.onRingBurst(this.x, this.groundY - 46, 360, 0xffe27a, 520);
-      cb.onFloatingText(this.x, this.groundY - 105, '성당 종 울림! 언데드 전원 경직!', '#ffe680', '16px');
+      const charged = cb.onBellRing(this);
+      cb.onFloatingText(this.x, this.groundY - 105, charged ? '종소리! 아군 전원 일식 +1칸' : '성당 종 울림! 언데드 전원 경직!', '#ffe680', '16px');
       cb.onHitEnemiesInRadius(this.x, this.groundY, 440, 180, 26, 130, 120, 0xffe27a, 1.8, 2200);
       cb.onAddScore(200);
       return true;
@@ -208,7 +210,8 @@ export class StageGimmickObject {
       this.activated = true;
       soundEngine.playHolyWater();
       cb.onRingBurst(this.x, this.groundY - 32, 180, 0x5cf2ff, 420);
-      cb.onFloatingText(this.x, this.groundY - 95, '성화 점화! 시야 회복!', '#7ef4ff', '16px');
+      const effect = this.id.startsWith('chapel-') ? '주변 함정 봉쇄!' : '시야 회복!';
+      cb.onFloatingText(this.x, this.groundY - 95, '성화 점화! ' + effect, '#7ef4ff', '16px');
       cb.onHitEnemiesInRadius(this.x, this.groundY, 210, 110, 22, 160, 140, 0x5cf2ff, 1.5, 1100, true);
       cb.onAddScore(250);
       this.labelTxt.setText('성화 점화됨').setColor('#7ef4ff');
@@ -323,7 +326,14 @@ export class StageGimmickObject {
     this.draw();
   }
 
+  public avoidCrest(x: number, y: number): void {
+    if (this.type !== 'chandelier_drop') return;
+    const overlap = Math.abs(x - this.x) < 135 && Math.abs(y - (this.groundY - 121)) < 30;
+    if (overlap) this.labelTxt.setY(this.groundY - 175);
+  }
+
   private updateLabel(nearestDist: number): void {
+    if (this.type === 'chandelier_drop') this.labelTxt.setY(this.groundY - 121);
     const showLabel = this.type === 'blood_altar' || nearestDist < 360;
     this.labelTxt.setVisible(showLabel);
     if (showLabel && this.type !== 'soul_brazier' && this.type !== 'blood_altar') {
@@ -449,6 +459,7 @@ export class StageDynamicEventController {
   private worldOverlayGfx: Phaser.GameObjects.Graphics;
   private screenOverlayGfx: Phaser.GameObjects.Graphics;
   private statusText: Phaser.GameObjects.Text;
+  public overlay?: NetStageOverlay;
 
   // Rolling bones (Stage 2A)
   private bonePiles: RollingBones[] = [];
@@ -508,13 +519,16 @@ export class StageDynamicEventController {
     this.eclipseTimerMs = 11500;
   }
 
-  public setWaveEvent(evt: WaveGimmickEvent | null, arenaMinX: number, arenaMaxX: number, cb: StageGimmickCallbacks): void {
+  public setWaveEvent(evt: WaveGimmickEvent | null, arenaMinX: number, arenaMaxX: number, cb: StageGimmickCallbacks, announce = true): void {
     this.activeWaveEvent = evt;
     this.rockfall?.draw(undefined, arenaMaxX, 1);
     this.bonePiles = [];
     this.boneWarning = null;
     this.boneSpawnTimerMs = 1400;
 
+    this.safeZoneX = (arenaMinX + arenaMaxX) * 0.5;
+    if (evt === 'storm_gauntlet') this.windTimerMs = Math.min(this.windTimerMs, 1800);
+    if (!announce) return;
     if (evt === 'rolling_bones') {
       cb.onBanner('뼈 무더기 접근!  ◆  화살표를 보고 점프하거나 위아래로 피하세요', '#8cf2ff', 2400);
     } else if (evt === 'destroy_altars') {
@@ -522,12 +536,8 @@ export class StageDynamicEventController {
     } else if (evt === 'foundry_conveyor') {
       cb.onBanner('기믹 구간 — 용암 이송 컨베이어 벨트 가동!', '#ffae42', 2400);
     } else if (evt === 'storm_gauntlet') {
-      this.windTimerMs = Math.min(this.windTimerMs, 1800);
       cb.onBanner('기믹 구간 — 폭풍 강풍 & 낙뢰 돌파전!', '#9cf4ff', 2400);
     }
-
-    // Center eclipse safe zone if needed
-    this.safeZoneX = (arenaMinX + arenaMaxX) * 0.5;
   }
 
   public update(
@@ -540,13 +550,17 @@ export class StageDynamicEventController {
     bossActive: boolean,
     localHero: Player,
     cb: StageGimmickCallbacks,
-    bossGale = false
+    suppressWind = false,
+    suppressEclipse = false
   ): void {
     const dtMs = dtSec * 1000;
     this.worldOverlayGfx.clear();
     this.screenOverlayGfx.clear();
     this.windAnimTime += dtSec;
 
+    this.overlay = undefined;
+    let gust: true | undefined;
+    let eclipse: NetStageOverlay['eclipse'];
     let hudMsg = '';
     let hudColor = '#ffe89c';
 
@@ -599,7 +613,7 @@ export class StageDynamicEventController {
         }
       }
     }
-    if (this.mechanic === 'catacombs_darkness') {
+    if (this.mechanic === 'catacombs_darkness' || this.activeWaveEvent === 'rolling_bones') {
       this.drawCatacombs(players, gimmicks, localHero, this.getRockfall(), arenaMinX, arenaMaxX);
       return;
     }
@@ -646,13 +660,12 @@ export class StageDynamicEventController {
     }
 
     // 5. Stage 4: Tempest Wind Gusts across the Spire Bridge!
-    if (this.mechanic === 'tempest_wind' && bossGale) {
+    if (this.mechanic === 'tempest_wind' && suppressWind) {
       // Don't counter the dragon with a second, leftward gust or resume
       // one without its warning when the dragon lands.
       this.windPhase = 'calm';
       this.windTimerMs = 4600;
     } else if (this.mechanic === 'tempest_wind') {
-      const { width, height } = this.scene.scale;
       this.windTimerMs -= dtMs;
       if (this.windPhase === 'calm') {
         if (this.windTimerMs <= 0) {
@@ -681,13 +694,7 @@ export class StageDynamicEventController {
           e.x = Math.max(arenaMinX + 24, e.x - pushSpeed * 0.8 * dtSec);
         }
 
-        // Screen-space diagonal wind streaks
-        this.screenOverlayGfx.lineStyle(2, 0xa8f2ff, 0.34);
-        for (let i = 0; i < 18; i++) {
-          const sx = ((width - ((this.windAnimTime * 950 + i * 97) % (width + 160))) + 80);
-          const sy = ((i * 53 + this.windAnimTime * 180) % height);
-          this.screenOverlayGfx.lineBetween(sx, sy, sx - 85, sy + 24);
-        }
+        gust = true;
         hudMsg = '🌪 폭풍 강풍 몰아치는 중! ◀◀ (가드로 버티기 가능)';
         hudColor = '#7ef2ff';
 
@@ -699,8 +706,7 @@ export class StageDynamicEventController {
     }
 
     // 6. Stage 5: Blood Eclipse Pulse & Solar Safe-Zone Sigil!
-    if (this.mechanic === 'blood_eclipse_pulse') {
-      const { width, height } = this.scene.scale;
+    if (this.mechanic === 'blood_eclipse_pulse' && !suppressEclipse) {
       const sunBlessed = cb.isSunBellAwakened?.() ?? false;
       const zoneRx = this.safeZoneRadiusX * (sunBlessed ? 1.4 : 1);
       const zoneRy = this.safeZoneRadiusY * (sunBlessed ? 1.4 : 1);
@@ -730,18 +736,7 @@ export class StageDynamicEventController {
           );
         }
       } else if (this.eclipsePhase === 'warning') {
-        const pulse = 0.55 + 0.45 * Math.sin(this.windAnimTime * 18);
-        // Crimson dimming across screen (softened to golden dawn when Sun Bell awakened)
-        this.screenOverlayGfx.fillStyle(sunBlessed ? 0x3b2a0c : 0x4a041a, (sunBlessed ? 0.14 : 0.22) * pulse);
-        this.screenOverlayGfx.fillRect(0, 0, width, height);
-
-        this.worldOverlayGfx.fillStyle(0xffe066, (sunBlessed ? 0.3 : 0.24) + 0.16 * pulse);
-        this.worldOverlayGfx.fillEllipse(this.safeZoneX, this.safeZoneY, zoneRx * 2, zoneRy * 2);
-        this.worldOverlayGfx.lineStyle(3, 0xfff099, 0.95);
-        this.worldOverlayGfx.strokeEllipse(this.safeZoneX, this.safeZoneY, zoneRx * 2, zoneRy * 2);
-        this.worldOverlayGfx.lineStyle(1.8, 0xffae42, 0.85);
-        this.worldOverlayGfx.strokeEllipse(this.safeZoneX, this.safeZoneY, zoneRx * 1.25, zoneRy * 1.25);
-
+        eclipse = { x: this.safeZoneX, y: this.safeZoneY, rx: zoneRx, ry: zoneRy, blessed: sunBlessed };
         hudMsg = sunBlessed
           ? `☀ 태양 파동 ${(this.eclipseTimerMs / 1000).toFixed(1)}초 전 — 문양 안 공격력 +20% · 일식 무효`
           : `☀ 붉은 일식 폭발 ${(this.eclipseTimerMs / 1000).toFixed(1)}초 전 — 태양 문양 안으로 대피!`;
@@ -756,11 +751,7 @@ export class StageDynamicEventController {
       } else {
         // Blast! Purified Sun Bell pulse harms enemies/boss and empowers allies instead of hurting heroes!
         const fade = Phaser.Math.Clamp(this.eclipseTimerMs / 650, 0, 1);
-        this.screenOverlayGfx.fillStyle(sunBlessed ? 0xffd866 : 0xff1e56, (sunBlessed ? 0.26 : 0.36) * fade);
-        this.screenOverlayGfx.fillRect(0, 0, width, height);
-        this.worldOverlayGfx.fillStyle(0xfff2a8, 0.38 * fade);
-        this.worldOverlayGfx.fillEllipse(this.safeZoneX, this.safeZoneY, zoneRx * 2, zoneRy * 2);
-
+        eclipse = { x: this.safeZoneX, y: this.safeZoneY, rx: zoneRx, ry: zoneRy, blessed: sunBlessed, blastFade: fade };
         if (!this.eclipseBlastHitDone) {
           this.eclipseBlastHitDone = true;
           if (sunBlessed) {
@@ -800,10 +791,58 @@ export class StageDynamicEventController {
       }
     }
 
-    if (hudMsg) {
-      this.statusText.setText(hudMsg).setColor(hudColor).setVisible(true);
+    const unlit = gimmicks.filter(g => g.id.startsWith('chapel-') && !g.activated).length;
+    if (unlit) {
+      hudMsg = '화로를 공격해 성화를 밝히세요  ◆  ' + (2 - unlit) + '/2';
+      hudColor = '#92faff';
+    }
+    if (hudMsg) this.overlay = { text: hudMsg, color: hudColor, gust, eclipse };
+    this.drawOverlay(this.overlay);
+  }
+
+  // Guests render the same warnings and safe area, without running wind
+  // physics, choosing a random fallback position or applying a second hit.
+  public drawNetOverlay(overlay: NetStageOverlay | undefined, dtSec: number): void {
+    if (this.mechanic === 'catacombs_darkness') return;
+    this.windAnimTime += dtSec;
+    this.screenOverlayGfx.clear();
+    this.worldOverlayGfx.clear();
+    this.drawOverlay(overlay);
+  }
+
+  private drawOverlay(overlay?: NetStageOverlay): void {
+    this.statusText.setVisible(!!overlay);
+    if (!overlay) return;
+    this.statusText.setText(overlay.text).setColor(overlay.color);
+    const { width, height } = this.scene.scale;
+    if (overlay.gust) {
+      // Screen-space diagonal wind streaks
+      this.screenOverlayGfx.lineStyle(2, 0xa8f2ff, 0.34);
+      for (let i = 0; i < 18; i++) {
+        const sx = ((width - ((this.windAnimTime * 950 + i * 97) % (width + 160))) + 80);
+        const sy = ((i * 53 + this.windAnimTime * 180) % height);
+        this.screenOverlayGfx.lineBetween(sx, sy, sx - 85, sy + 24);
+      }
+    }
+    if (!overlay.eclipse) return;
+    const { x, y, rx, ry, blessed, blastFade: fade } = overlay.eclipse;
+    if (fade === undefined) {
+      const pulse = 0.55 + 0.45 * Math.sin(this.windAnimTime * 18);
+      // Crimson dimming across screen (softened to golden dawn when Sun Bell awakened)
+      this.screenOverlayGfx.fillStyle(blessed ? 0x3b2a0c : 0x4a041a, (blessed ? 0.14 : 0.22) * pulse);
+      this.screenOverlayGfx.fillRect(0, 0, width, height);
+
+      this.worldOverlayGfx.fillStyle(0xffe066, (blessed ? 0.3 : 0.24) + 0.16 * pulse);
+      this.worldOverlayGfx.fillEllipse(x, y, rx * 2, ry * 2);
+      this.worldOverlayGfx.lineStyle(3, 0xfff099, 0.95);
+      this.worldOverlayGfx.strokeEllipse(x, y, rx * 2, ry * 2);
+      this.worldOverlayGfx.lineStyle(1.8, 0xffae42, 0.85);
+      this.worldOverlayGfx.strokeEllipse(x, y, rx * 1.25, ry * 1.25);
     } else {
-      this.statusText.setVisible(false);
+      this.screenOverlayGfx.fillStyle(blessed ? 0xffd866 : 0xff1e56, (blessed ? 0.26 : 0.36) * fade);
+      this.screenOverlayGfx.fillRect(0, 0, width, height);
+      this.worldOverlayGfx.fillStyle(0xfff2a8, 0.38 * fade);
+      this.worldOverlayGfx.fillEllipse(x, y, rx * 2, ry * 2);
     }
   }
 
@@ -828,7 +867,7 @@ export class StageDynamicEventController {
     right: number,
     guestDt?: number
   ): void {
-    if (this.mechanic !== 'catacombs_darkness') return;
+    if (this.mechanic !== 'catacombs_darkness' && !state && !this.rockfall) return;
     if (guestDt !== undefined) {
       if (state?.warning && !this.warningActive) soundEngine.playTrapTelegraph();
       this.warningActive = !!state?.warning;
@@ -836,6 +875,10 @@ export class StageDynamicEventController {
     if (state && !this.rockfall) this.rockfall = new Rockfall(this.scene);
     this.rockfall?.draw(state, right, guestDt === undefined ? 1 : Math.min(1, guestDt * 36));
 
+    if (this.mechanic !== 'catacombs_darkness') {
+      if (state) this.statusText.setText('뼈 무더기는 점프 또는 상하 회피').setColor('#ffcf70').setVisible(true);
+      return;
+    }
     const braziers = gimmicks.filter(g => g.type === 'soul_brazier');
     const lit = braziers.filter(g => g.activated);
     const hero = localHero.alive ? localHero : players.find(p => p.alive) ?? localHero;

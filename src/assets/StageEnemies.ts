@@ -19,7 +19,12 @@ export function stageEnemies(stage: StageDefinition): Set<EnemyType> {
 export function laterEnemies(stage: StageDefinition): Set<EnemyType> {
   const kinds = new Set<EnemyType>([stage.bossType]);
   for (const route of Object.values(junctions[stage.id]).flat()) {
+    for (const room of route.rooms ?? []) for (const enemy of room.enemies) kinds.add(enemy);
     for (const enemy of route.challenge?.enemies ?? []) kinds.add(enemy);
+    if (route.gimmickEvent === 'destroy_altars') {
+      kinds.add('blood_bat');
+      kinds.add('cultist');
+    }
   }
   if (stage.bossType === 'lich') {
     kinds.add('skeleton');

@@ -97,10 +97,13 @@ export class PassageArt {
         }
         base.add(pointer);
       }
-      const title = (y: number, copy: string, size: number, color: string) =>
-        add
+      const title = (y: number, copy: string, size: number, color: string) => {
+        const text = add
           .text(16, y, copy, { fontFamily: UI_FONT, fontSize: size + 'px', fontStyle: 'bold', color, resolution: 2 })
           .setOrigin(0.5);
+        if (text.width > 154) text.setScale(154 / text.width);
+        return text;
+      };
       const bar = add
         .rectangle(-89, 23, 178, 3, up ? 0x80edff : 0xffac4d)
         .setOrigin(0, 0.5)

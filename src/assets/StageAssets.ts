@@ -53,7 +53,7 @@ export function loadStageAssets(scene: Phaser.Scene, stage: StageDefinition, her
   if (!scene.textures.exists('armory')) {
     scene.load.spritesheet('armory', resolvePublicAssetUrl(ARMORY_URL), { frameWidth: 256, frameHeight: 256 });
   }
-  if (stage.stageMechanic === 'catacombs_darkness' && !scene.textures.exists('rolling_bones')) {
+  if ((stage.stageMechanic === 'catacombs_darkness' || stage.id === 'stage1') && !scene.textures.exists('rolling_bones')) {
     scene.load.image('rolling_bones', resolvePublicAssetUrl('assets/monsters/rolling_bones.webp'));
   }
   if (stage.bossType === 'crimson_dragon') {

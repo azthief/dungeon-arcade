@@ -320,6 +320,13 @@ export type NetVfxEvent =
   | { t: 'bgm'; track: string }
   | { t: 'gold_fly'; x: number; y: number; amount: number; slot: number };
 
+export interface NetStageOverlay {
+  text: string;
+  color: string;
+  gust?: boolean;
+  eclipse?: { x: number; y: number; rx: number; ry: number; blessed: boolean; blastFade?: number };
+}
+
 export interface WorldSnapshot {
   kind: 'snapshot';
   tick: number;
@@ -351,6 +358,8 @@ export interface WorldSnapshot {
   hazards: NetHazardState[];
   gimmicks?: NetGimmickState[];
   rockfall?: NetRockfall;
+  stageOverlay?: NetStageOverlay;
+  routeCues?: import('../systems/RouteEncounter').RouteCue[];
   strikes: NetStrikeState[];
   secretDoors: Array<{ id: string; cleared: boolean; open?: boolean }>;
   sunBellRings?: number;
