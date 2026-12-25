@@ -1,6 +1,6 @@
 import { loadStageAssets, registerStageAssets, stageLoadingScreen, streamLaterEncounters } from '../assets/StageAssets';
 import { FateCutIn } from '../graphics/FateCutIn';
-import { showLevelUp } from '../graphics/LevelUp';
+import { preloadLevelArt, showLevelUp } from '../graphics/LevelUp';
 import { awakenings, type BossPhaseEvent, type FateEvent } from '../systems/Awakening';
 import { PassageArt } from '../graphics/PassageArt';
 import { RouteScenery } from '../graphics/RouteScenery';
@@ -742,6 +742,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.onStageIntro();
     if (!this.isSecretRoomScene && this.scene.key !== 'ArenaScene') {
       streamLaterEncounters(this, def);
+      preloadLevelArt(heroes);
     }
   }
 

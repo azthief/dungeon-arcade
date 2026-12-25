@@ -17,11 +17,14 @@
 ```text
 public/assets/
 ├── manifest.json                 # 전체 외부 에셋 활성화/경로/메타데이터 설정 파일
-├── portraits/                    # 플레이어 4직업 초상화 (기본 활성화)
+├── procession/                   # 영웅 선택 전신 원화와 성채 배경
+├── level-up/                     # 스테이지 정산용 5인 액션 원화 (투명 WebP)
+├── portraits/                    # 플레이어 5직업 초상화 (기본 활성화)
 │   ├── paladin.png
 │   ├── mercenary.png
 │   ├── witchhunter.png
-│   └── cleric.png
+│   ├── cleric.png
+│   └── mage.png
 ├── backgrounds/                  # 스테이지 1~4 및 진엔딩 여명 배경 (기본 활성화)
 │   ├── bg_stage1.png             # Stage 1: 폐허가 된 대성당
 │   ├── bg_stage2a.png            # Stage 2A: 지하 납골당
@@ -54,6 +57,10 @@ public/assets/
 ```
 
 ---
+
+### 스테이지 정산 원화
+
+`level-up/`의 `paladin.webp`, `mercenary.webp`, `witchhunter.webp`, `cleric.webp`, `mage.webp`는 파일명으로 직접 불러옵니다. 4∶5 세로 구도의 투명 WebP를 사용하세요. 솔로 화면에서는 왼쪽을 채우고 협동 화면에서는 상단 위주로 보이므로, 얼굴과 대표 장비를 위쪽에 배치하세요. 파일을 불러오지 못하면 `procession/`의 같은 이름 원화를 사용합니다.
 
 ## 3. `manifest.json` 작성법
 

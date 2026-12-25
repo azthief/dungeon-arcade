@@ -3,7 +3,22 @@ import { resolvePublicAssetUrl } from '../assets/AssetManifest';
 import { soundEngine } from '../audio/SoundEngine';
 import { CLASS_MAP } from '../data/classes';
 import { levelBonuses, MAX_HERO_LEVEL, xpProgress, type HeroGrowth } from '../systems/HeroProgression';
+import type { ClassId } from '../types/game';
 import './level-up.css';
+
+function levelArt(classId: ClassId) {
+  return resolvePublicAssetUrl('assets/level-up/' + classId + '.webp');
+}
+
+// The reveal lasts less than two seconds. Warm only the active party's art
+// during play, without holding up the stage loader or creating GPU textures.
+export function preloadLevelArt(heroes: { classId: ClassId }[]) {
+  for (const id of new Set(heroes.map(hero => hero.classId))) {
+    const img = new Image();
+    img.fetchPriority = 'low';
+    img.src = levelArt(id);
+  }
+}
 
 function element(parent: HTMLElement, style: string, text = '') {
   const el = document.createElement('div');
@@ -20,8 +35,12 @@ function heroPanel(parent: HTMLElement, growth: HeroGrowth, i: number, solo: boo
   panel.style.setProperty('--ink', hero.accentHex);
   panel.style.setProperty('--delay', i * 40 + 'ms');
   const art = element(panel, 'rush-art');
+  art.dataset.hero = classId;
   const img = document.createElement('img');
-  img.src = resolvePublicAssetUrl('assets/procession/' + hero.id + '.webp');
+  img.addEventListener('error', () => {
+    img.src = resolvePublicAssetUrl('assets/procession/' + classId + '.webp');
+  }, { once: true });
+  img.src = levelArt(classId);
   img.alt = '';
   art.append(img);
   const info = element(panel, 'rush-info');

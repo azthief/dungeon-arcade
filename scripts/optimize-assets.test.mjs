@@ -40,7 +40,7 @@ test('production embeds WebP metadata, preserves combat poses and keeps fixed bo
     backgrounds: { stage1: manifest.backgrounds.stage1 },
     icons: {},
   };
-  for (const name of ['portraits', 'sprites', 'backgrounds', 'spells', 'monsters', 'procession', 'fixtures']) {
+  for (const name of ['portraits', 'sprites', 'backgrounds', 'spells', 'monsters', 'procession', 'level-up', 'fixtures']) {
     await mkdir(out('assets/' + name), { recursive: true });
   }
   for (const entry of [fixture.portraits.mage, ...Object.values(fixture.sprites), fixture.backgrounds.stage1]) {
@@ -48,12 +48,15 @@ test('production embeds WebP metadata, preserves combat poses and keeps fixed bo
   }
   await writeFile(out('assets/manifest.json'), JSON.stringify(fixture));
   await writeFile(out('index.html'), '<html><head></head><body></body></html>');
-  for (const image of ['procession/mage.webp', 'monsters/ignis.webp', 'spells/crests.webp']) {
+  for (const image of ['procession/mage.webp', 'level-up/mage.webp', 'monsters/ignis.webp', 'spells/crests.webp']) {
     await copyFile('public/assets/' + image, out('assets/' + image));
   }
   await optimizeAssets('0123456789ab').writeBundle({ dir });
   const html = await readFile(out('index.html'), 'utf8');
   assert.ok(html.includes('<link rel="preload" as="image" href="./assets/procession/mage.webp?v=0123456789ab">'));
+  assert.ok(!html.includes('rel="preload" as="image" href="./assets/level-up/'));
+  const pose = await sharp(out('assets/level-up/mage.webp')).metadata();
+  assert.deepEqual([pose.height, pose.hasAlpha], [1080, true]);
   assert.ok(!html.includes('rel="preload" as="image" href="./assets/sprites/'));
   const packed = JSON.parse(await readFile(out('assets/manifest.json'), 'utf8'));
   const embedded = html.match(/<script id="game-manifest" type="application\/json">([^<]*)<\/script>\s*<\/head>/);

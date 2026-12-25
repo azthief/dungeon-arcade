@@ -68,7 +68,7 @@ export function optimizeAssets(release = '', commit) {
       // These WebPs are also referenced directly by the game and art galleries.
       // Keep their URLs and any fixed sprite grids intact. SpellArt reads
       // actual texture dimensions to support both sizes of the effects sheets.
-      for (const group of ['procession', 'spells', 'monsters', 'fixtures']) {
+      for (const group of ['procession', 'level-up', 'spells', 'monsters', 'fixtures']) {
         const folder = join(dir, 'assets', group);
         for (const name of await readdir(folder)) {
           if (!name.endsWith('.webp')) continue;
@@ -86,6 +86,10 @@ export function optimizeAssets(release = '', commit) {
             } else {
               image.resize({ height: 780, withoutEnlargement: true });
             }
+          } else if (group === 'level-up') {
+            // The solo painting fills the height of the 540px stage at 2×.
+            image.resize({ height: 1080, withoutEnlargement: true });
+            options.quality = 87;
           } else if (group === 'spells') {
             const { width } = await image.metadata();
             image.resize({ width: Math.round(width / 2) });

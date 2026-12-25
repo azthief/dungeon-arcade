@@ -1,20 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
+import sharp from 'sharp';
 
 const root = new URL('../', import.meta.url);
 const read = (name) => readFile(new URL(name, root));
 const heroes = ['paladin', 'mercenary', 'witchhunter', 'cleric', 'mage'];
 const { sprites } = JSON.parse(await read('public/assets/manifest.json'));
 
-test('The selection scene ships the citadel and five transparent hero images', async () => {
-  for (const id of ['bastion', ...heroes]) {
-    const image = await read(`public/assets/procession/${id}.webp`);
-    assert.equal(image.toString('ascii', 8, 12), 'WEBP', id);
-    if (id === 'bastion') continue;
-    const chunk = image.toString('ascii', 12, 16);
-    const alpha = chunk === 'VP8X' ? image[20] & 16 : chunk === 'VP8L' && image[24] & 16;
-    assert.ok(alpha, `${id} needs a transparent background`);
+test('Selection and level-up share the citadel but have distinct transparent hero art', async () => {
+  const castle = await read('public/assets/procession/bastion.webp');
+  assert.equal((await sharp(castle).metadata()).format, 'webp');
+  const paintings = [];
+  for (const id of heroes) {
+    for (const folder of ['procession', 'level-up']) {
+      const path = `public/assets/${folder}/${id}.webp`;
+      const image = await read(path);
+      const { format, hasAlpha, width, height } = await sharp(image).metadata();
+      assert.equal(format, 'webp', path);
+      assert.ok(hasAlpha, `${path} needs a transparent background`);
+      assert.ok(width >= 480 && height >= 540, `${path} is too small for the solo reveal`);
+      assert.ok(!paintings.some(other => image.equals(other)), `${path} reuses another pose`);
+      paintings.push(image);
+    }
   }
 });
 
