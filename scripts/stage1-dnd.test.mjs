@@ -5,10 +5,7 @@ import { runnerImport } from 'vite';
 const {
   module: {
     CHEST_TRAPS,
-    HammerStunTracker,
     PickpocketTracker,
-    WAR_HAMMER_BOSS_DIMINISHED_STUN_MS,
-    WAR_HAMMER_BOSS_STUN_MS,
     canDetectChestTrap,
     canDisarmChestTrap,
     disarmChestReward,
@@ -21,7 +18,7 @@ const {
 } = await runnerImport('./src/systems/CoopRevive.ts');
 
 const {
-  module: { createInitialRingSlots },
+  module: { createInitialRingSlots, ATTACK_ITEM_COOLDOWN_MS },
 } = await runnerImport('./src/data/items.ts');
 
 const {
@@ -46,13 +43,19 @@ const headless = {
   plugins: [
     {
       name: 'headless-stage1',
+      enforce: 'pre',
       resolveId(id) {
+        if (id.endsWith('.css')) return '\0styles';
         if (id === 'virtual:renderer') return '\0renderer';
         if (id === 'virtual:sound') return '\0sound';
       },
       load(id) {
-        if (id === '\0renderer') return 'export default { Math: { Clamp: (n, lo, hi) => Math.min(hi, Math.max(lo, n)) } }';
-        if (id === '\0sound') return 'export const soundEngine = { playHolyWater() {} };';
+        if (id === '\0styles') return '';
+        if (id === '\0renderer') return `export default {
+          Scene: class {}, Renderer: { WebGL: { Pipelines: { PostFXPipeline: class {} } } },
+          BlendModes: { ADD: 1 }, Math: { Clamp: (n, lo, hi) => Math.min(hi, Math.max(lo, n)) },
+        }`;
+        if (id === '\0sound') return 'export const soundEngine = { playHolyWater() {}, playSwing() {}, playHeal() {} };';
       },
     },
   ],
@@ -65,6 +68,8 @@ const {
 const {
   module: { DestructibleProp, FieldPickup, OpenChest },
 } = await runnerImport('./src/entities/PropAndPickup.ts', headless);
+
+const { module: { BaseStageScene } } = await runnerImport('./src/scenes/BaseStageScene.ts', headless);
 
 function projectileFixture() {
   const live = new Set();
@@ -137,46 +142,97 @@ test('burning oil flask arcs to ground, triggers oil pool, and stays non-magic f
   assert.equal(live.size, 0);
 });
 
-test('oil fire boosts damage against large enemies and bosses; war hammer stun diminishes on rapid spam', () => {
+test('oil fire boosts damage against large enemies and bosses', () => {
   assert.equal(oilFireDamage('skeleton'), 12);
   assert.equal(oilFireDamage('giant_skeleton'), 16);
   assert.equal(oilFireDamage('magma_spider'), 16);
   assert.equal(oilFireDamage('boss'), 16);
-
-  const { scene, live } = projectileFixture();
-  const hammer = new Projectile(scene, 'war_hammer', true, 200, 400, 38, 460, 0, 34);
-  assert.equal(hammer.isMagic, false);
-  hammer.update(0.1);
-  assert.ok(hammer.sprite.angle > 50);
-  hammer.destroy();
-  assert.equal(live.size, 0);
-
-  const tracker = new HammerStunTracker();
-  const boss = {};
-  assert.deepEqual(tracker.resolveBossStunMs(boss, 1000), {
-    stunMs: WAR_HAMMER_BOSS_STUN_MS,
-    fullInterrupt: true,
-  });
-  assert.deepEqual(tracker.resolveBossStunMs(boss, 2100), {
-    stunMs: WAR_HAMMER_BOSS_DIMINISHED_STUN_MS,
-    fullInterrupt: false,
-  });
-  assert.deepEqual(tracker.resolveBossStunMs(boss, 5000), {
-    stunMs: WAR_HAMMER_BOSS_STUN_MS,
-    fullInterrupt: true,
-  });
 });
 
-test('non-mage heroes start with oil and hammers, and merchants stock both across routes', () => {
+test('attack items share recovery across keyboard, ring and guest packets without blocking healing', () => {
+  const scene = new BaseStageScene('test', 'stage1');
+  const hero = (classId = 'paladin') => ({
+    ringItems: createInitialRingSlots(CLASS_MAP[classId]),
+    player: {
+      alive: true, attackItemCooldownMs: 0, stunTimer: 0, z: 0, knockdownTimer: 0, invulnTimer: 0,
+      facing: 1, x: 220, groundY: 400, maxHp: 100, hp: 30, bonuses: { potionRatio: 0.45 },
+      isSleeping: () => false, isKnockedDown: () => false, scaleAwakenedAttack: n => n,
+      heal(amount) { this.hp += amount; return amount; },
+    },
+  });
+  const local = hero();
+  const remote = hero();
+  const count = (member, id) => member.ringItems.find(slot => slot.id === id).count;
+  const attacks = [];
+  scene.refreshHud = scene.queueNetEvent = scene.spawnFloatingText = scene.drawRingBurstVfx = () => {};
+  scene.spawnPlayerProjectile = kind => attacks.push(kind);
+  scene.executeUltimateMagicScroll = () => attacks.push('scroll');
+  scene.getLocalPartyMember = () => local;
+  scene.player = local.player;
+  scene.ringMenu = {
+    consumeItem(id) {
+      const slot = local.ringItems.find(slot => slot.id === id);
+      if (!slot?.count) return false;
+      slot.count--;
+      return true;
+    },
+  };
+  scene.useQuickSlot(4);
+  assert.equal(attacks.length, 0);
+  scene.useQuickSlot(2);
+  assert.equal(scene.player.attackItemCooldownMs, 1200);
+  scene.triggerQuickItem('burning_oil');
+  scene.useQuickSlot(2);
+  scene.useQuickSlot(1);
+  scene.useQuickSlot(6);
+  assert.deepEqual(attacks, ['holy_flask']);
+  assert.deepEqual(local.ringItems.map(s => s.count), [7, 2, 2, 2, 2]);
+  scene.useQuickSlot(5);
+  assert.equal(scene.player.hp, 75);
+  assert.equal(scene.player.attackItemCooldownMs, ATTACK_ITEM_COOLDOWN_MS);
+  scene.player.attackItemCooldownMs = 0;
+  scene.useQuickSlot(6);
+  assert.deepEqual(attacks, ['holy_flask', 'scroll']);
+  assert.equal(scene.player.attackItemCooldownMs, ATTACK_ITEM_COOLDOWN_MS);
+  const useRemote = itemId => scene.applyRemoteActionPacket(remote, { action: 'use_item', itemId });
+  useRemote('burning_oil');
+  useRemote('burning_oil');
+  useRemote('war_hammer');
+  useRemote('holy_water');
+  assert.equal(count(remote, 'burning_oil'), 1);
+  assert.equal(count(remote, 'holy_water'), 3);
+  assert.deepEqual(attacks, ['holy_flask', 'scroll', 'oil_flask']);
+  remote.player.attackItemCooldownMs = 0;
+  useRemote('dagger');
+  assert.equal(remote.player.attackItemCooldownMs, 1200);
+  assert.equal(count(remote, 'dagger'), 6);
+
+  const mage = hero('mage');
+  scene.player = mage.player;
+  scene.classId = 'mage';
+  scene.getLocalPartyMember = () => mage;
+  scene.ringMenu = { consumeItem(id) {
+    assert.equal(id, 'potion');
+    mage.ringItems[0].count--;
+    return true;
+  } };
+  const spells = [];
+  scene.triggerSpell = slot => spells.push(slot);
+  for (let key = 1; key <= 6; key++) scene.useQuickSlot(key);
+  assert.deepEqual(spells, [1, 2, 3, 4, 5]);
+  assert.equal(mage.player.hp, 75);
+  assert.equal(count(mage, 'potion'), 1);
+});
+
+test('non-mage heroes and merchants retain oil but no longer carry hammers', () => {
   const paladinSlots = createInitialRingSlots(CLASS_MAP.paladin);
   assert.deepEqual(
     paladinSlots.map((s) => s.id),
-    ['dagger', 'holy_water', 'burning_oil', 'war_hammer', 'potion', 'magic_scroll']
+    ['dagger', 'holy_water', 'burning_oil', 'potion', 'magic_scroll']
   );
-  assert.deepEqual(createInitialRingSlots(CLASS_MAP.mage), []);
+  assert.deepEqual(createInitialRingSlots(CLASS_MAP.mage).map(s => s.id), ['potion']);
 
   let oilStocked = 0;
-  let hammerStocked = 0;
   for (const stage of MERCHANT_STAGES) {
     const { supply } = shopCatalog(stage, 'paladin');
     for (const offer of supply) {
@@ -198,13 +254,13 @@ test('non-mage heroes start with oil and hammers, and merchants stock both acros
         );
         assert.equal(bought.ok, true);
       }
-      if (offer.kind === 'goods' && offer.id === 'war_hammer') {
-        hammerStocked++;
-      }
+      if (offer.kind === 'goods') assert.ok(offer.contents.every(([id]) => id !== 'war_hammer'));
     }
   }
   assert.ok(oilStocked >= 3);
-  assert.ok(hammerStocked >= 3);
+  for (const stage of Object.values(STAGE_DEFS)) {
+    assert.ok(stage.props.every(p => p.guaranteedDrop !== 'hammer_pack'));
+  }
 });
 
 test('only collecting the last drop from a chest empties it, even with overlapping loot', () => {
@@ -259,7 +315,7 @@ test('every campaign stage places valid trapped chests and only alive Sylvia can
   assert.equal(canDisarmChestTrap('mercenary', true, 10, 10), false);
 
   assert.equal(disarmChestReward('poison_gas').bonusDrop, 'holy_water_pack');
-  assert.equal(disarmChestReward('arrow_volley').bonusDrop, 'hammer_pack');
+  assert.equal(disarmChestReward('arrow_volley').bonusDrop, 'potion_pack');
   assert.equal(disarmChestReward('fire_blast').bonusDrop, 'oil_pack');
 });
 

@@ -62,7 +62,7 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
     provisions: [
       ['holy_water', 3],
       ['potion', 2],
-      ['war_hammer', 2],
+      ['dagger', 4],
       ['magic_scroll', 1],
     ],
     meal: ['약초 닭구이', 65, 110],
@@ -84,7 +84,7 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
     provisions: [
       ['magic_scroll', 2],
       ['burning_oil', 2],
-      ['war_hammer', 2],
+      ['holy_water', 2],
       ['potion', 1],
     ],
     meal: ['수도원 만찬', 85, 155],
@@ -104,7 +104,7 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
     },
     special: 'crimson_flame',
     provisions: [
-      ['war_hammer', 3],
+      ['holy_water', 3],
       ['burning_oil', 3],
       ['potion', 2],
       ['dagger', 6],
@@ -129,7 +129,7 @@ export const MERCHANTS: Record<MerchantStage, Merchant> = {
       ['magic_scroll', 3],
       ['potion', 3],
       ['burning_oil', 2],
-      ['war_hammer', 2],
+      ['dagger', 6],
     ],
     meal: ['별빛 연회', 200, 210],
   },
@@ -161,7 +161,7 @@ export function prepareShopState(incoming?: CarryoverState, fallback: ClassId = 
     return {
       ...incoming,
       charms: [...new Set(incoming.charms ?? [])],
-      ringSlots: incoming.ringSlots.map((s) => ({ ...s })),
+      ringSlots: incoming.ringSlots.filter(s => POUCHES.get(incoming.classId)?.has(s.id)).map(s => ({ ...s })),
       hpUpgradesPurchased: incoming.hpUpgradesPurchased ?? 0,
       unlockedSkills: [...new Set(incoming.unlockedSkills ?? [])],
       ownedWeapons: owned,
@@ -228,7 +228,6 @@ const UNIT_PRICE: Record<RingItemId, number> = {
   dagger: 30,
   holy_water: 80,
   burning_oil: 90,
-  war_hammer: 110,
   potion: 150,
   magic_scroll: 300,
 };
@@ -236,7 +235,6 @@ const ITEM_NAMES: Record<RingItemId, string> = {
   dagger: '단검',
   holy_water: '성수병',
   burning_oil: '기름병',
-  war_hammer: '전투 해머',
   potion: '치유 물약',
   magic_scroll: '마법 두루마리',
 };
@@ -309,15 +307,17 @@ export function shopCatalog(stage: MerchantStage, classId: ClassId): Record<Shop
       ...deal(id, weapon.price),
     });
   }
-  const supply: ShopOffer[] = classId === 'mage' ? [] : merchant.provisions.map(([id, count]) => ({
-    kind: 'goods',
-    id,
-    titleKo: stockText([[id, count]]),
-    contents: [[id, count]],
-    descKo: slots.find((slot) => slot.id === id)!.shortDescKo,
-    iconKey: icon(id),
-    price: UNIT_PRICE[id] * count,
-  }));
+  const supply: ShopOffer[] = merchant.provisions
+    .filter(([id]) => POUCHES.get(classId)!.has(id))
+    .map(([id, count]) => ({
+      kind: 'goods',
+      id,
+      titleKo: stockText([[id, count]]),
+      contents: [[id, count]],
+      descKo: slots.find((slot) => slot.id === id)!.shortDescKo,
+      iconKey: icon(id),
+      price: UNIT_PRICE[id] * count,
+    }));
   supply.push(
     {
       id: 'heal_50',
@@ -374,7 +374,9 @@ export function quoteOffer(state: CarryoverState, offer: ShopOffer): Quote {
         return { price: 0, label: '강화 완료', blocked: '체력 보강을 두 번 모두 받았습니다.' };
       break;
     case 'goods': {
-      if (state.classId === 'mage') return { price: 0, blocked: '마법사는 소모품 대신 주문을 사용합니다.' };
+      if (offer.contents.some(([id]) => !POUCHES.get(state.classId)!.has(id))) {
+        return { price: 0, blocked: '이 영웅은 해당 물품을 사용할 수 없습니다.' };
+      }
       const received: Stock = [];
       for (const [id, n] of offer.contents) {
         const owned = state.ringSlots.find((slot) => slot.id === id)?.count ?? 0;

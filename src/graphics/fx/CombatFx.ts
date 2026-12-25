@@ -442,10 +442,10 @@ export function showProjectileImpact(
     return;
   }
 
-  // Physical thrown projectiles (dagger, war_hammer, trap_arrow)
-  const color = kind === 'war_hammer' ? 0xffd566 : kind === 'trap_arrow' ? 0xff5a6e : 0xa8ecff;
-  flare(scene, x, y, color, kind === 'war_hammer' ? 92 : 58, 190, 5106);
-  showHitSparks(scene, x, y, color, kind === 'war_hammer' ? 12 : 7);
+  // Physical thrown projectiles (dagger, trap_arrow)
+  const color = kind === 'trap_arrow' ? 0xff5a6e : 0xa8ecff;
+  flare(scene, x, y, color, 58, 190, 5106);
+  showHitSparks(scene, x, y, color, 7);
 }
 
 function drawTaperedCrescentLocal(

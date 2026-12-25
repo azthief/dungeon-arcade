@@ -174,24 +174,29 @@ test('all classes see their own skills and equipment, and unlocks survive subseq
   }
 });
 
-test('a mage carries spells between shops and cannot spend gold on consumables', () => {
+test('Leonis keeps all spells and can only buy potions among consumables', () => {
   const mage = CLASS_LIST.find(hero => hero.id === 'mage');
-  assert.deepEqual(createInitialRingSlots(mage), []);
+  assert.deepEqual(createInitialRingSlots(mage).map(({ id, count, maxCount }) => [id, count, maxCount]), [['potion', 2, 5]]);
   const cooldowns = [1250, 1500, 0, 0, 3200];
-  const state = hero({ classId: 'mage', spellCooldownsMs: cooldowns });
+  const state = hero({ classId: 'mage', spellCooldownsMs: cooldowns, ringSlots: [{ id: 'potion', count: 2 }] });
   for (const stage of MERCHANT_STAGES) {
     const { combat, supply } = shopCatalog(stage, 'mage');
-    assert.ok([...combat, ...supply].every(offer => offer.kind !== 'goods'));
-    assert.deepEqual(supply.map(offer => offer.kind), ['meal', 'boost']);
-    const item = shopCatalog(stage, 'paladin').supply.find(offer => offer.kind === 'goods');
+    assert.ok(combat.every(offer => offer.kind !== 'goods'));
+    assert.deepEqual(supply.map(offer => offer.kind), ['goods', 'meal', 'boost']);
+    const potion = supply[0];
+    assert.equal(potion.id, 'potion');
+    const item = shopCatalog(stage, 'paladin').supply.find(offer => offer.kind === 'goods' && offer.id !== 'potion');
     assert.equal(purchaseOffer(state, item).ok, false);
     const charm = combat.find(offer => offer.kind === 'charm');
     if (stage === 'stage2a') assert.match(charm.descKo, /주문/);
-    const purchased = purchaseOffer(state, charm);
+    const purchased = purchaseOffer(state, potion);
     assert.equal(purchased.ok, true);
     assert.deepEqual(purchased.state.spellCooldownsMs, cooldowns);
-    assert.deepEqual(purchased.state.ringSlots, []);
+    assert.deepEqual(purchased.state.ringSlots, [{ id: 'potion', count: 2 + potion.contents[0][1] }]);
+    assert.equal(quoteOffer({ ...state, ringSlots: [{ id: 'potion', count: 5 }] }, potion).price, 0);
   }
+  assert.deepEqual(prepareShopState({ ...state, ringSlots: [...state.ringSlots, { id: 'war_hammer', count: 2 }] }).ringSlots,
+    state.ringSlots);
 });
 
 test('charms stack once each, leaving previous party snapshots unchanged', () => {

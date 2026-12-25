@@ -39,6 +39,7 @@ export class Enemy extends Fighter {
   private attackDamage: number;
   private role?: StageEnemy;
   private roleStep = 0;
+  private balconyCaptain = false;
   private preferredRangeX: number;
   private attackCooldown = 0;
   private state: 'chase' | 'windup' | 'attack' | 'recover' | 'guard' | 'special_move' | 'feeding' = 'chase';
@@ -241,6 +242,36 @@ export class Enemy extends Fighter {
 
   public get formationColor(): number | undefined {
     return this.role?.color;
+  }
+
+  // Promote only the mirror knight spawned in the balcony formation, after
+  // difficulty scaling. Other routes still use the standard sentinel.
+  public promoteCaptain(): void {
+    if (this.enemyType !== 'mirror_knight' || this.balconyCaptain) return;
+    this.balconyCaptain = true;
+    this.maxHp *= 2;
+    this.hp = this.trailHp = this.maxHp;
+    this.specialCooldown = 0;
+  }
+
+  public get captainStance(): 'guard' | 'counter' | undefined {
+    if (!this.balconyCaptain || !this.alive) return;
+    if (this.state === 'guard') return 'guard';
+    if (this.attackVariant === 'heavy_slam' && (this.state === 'windup' || this.state === 'attack')) return 'counter';
+  }
+
+  // Only direct melee can trigger the riposte. Keep his facing and the
+  // original contact time locked even if both players hit the shield.
+  public tryCaptainGuard(dirX: number, launchZ: number, stunMs = 0): boolean {
+    if (!this.balconyCaptain || !this.alive || dirX === this.facing || launchZ > 120 || stunMs > 0) return false;
+    if (this.state === 'windup' && this.attackVariant === 'heavy_slam') return true;
+    if (this.state !== 'guard') return false;
+    this.state = 'windup';
+    this.attackVariant = 'heavy_slam';
+    this.stateTimer = 360;
+    this.setMotionAction('windup', this.stateTimer);
+    soundEngine.playGuard(true);
+    return true;
   }
 
   private nextStageMove(distance: number) {
@@ -700,15 +731,23 @@ export class Enemy extends Fighter {
       this.stateTimer -= dtMs;
       this.playAnim('guard');
       if (this.stateTimer <= 0) {
-        this.state = 'windup';
-        this.stateTimer = 340;
-        this.setMotionAction('windup', 340);
+        if (this.balconyCaptain) {
+          // Baiting out the guard leaves a short opening instead of a free swing.
+          this.state = 'recover';
+          this.stateTimer = 370;
+          this.playAnim('idle');
+        } else {
+          this.state = 'windup';
+          this.stateTimer = 340;
+          this.setMotionAction('windup', 340);
+        }
       }
     } else if (this.state === 'windup') {
       this.vx = 0;
       this.vy = 0;
       // Lock the final tell. A well-timed dash past a swing should dodge it.
-      if (this.stateTimer > 200 && this.attackVariant !== 'jump_slam' && this.specialKind !== 'serpent_leap') {
+      const riposte = this.captainStance === 'counter';
+      if (!riposte && this.stateTimer > 200 && this.attackVariant !== 'jump_slam' && this.specialKind !== 'serpent_leap') {
         this.facing = dx >= 0 ? 1 : -1;
         this.diveTargetY = player.groundY;
       }
@@ -756,13 +795,13 @@ export class Enemy extends Fighter {
           this.attackVariant === 'spores' || (this.attackVariant === 'ranged' &&
           (this.enemyType === 'magma_spider' || this.enemyType === 'fire_serpent' || this.enemyType === 'hellhound'));
         const heavyAxe = this.enemyType === 'giant_skeleton' && this.attackVariant === 'heavy_slam';
-        const attackAnim = casting || this.attackVariant === 'jump_slam' ? 'magic' : heavyAxe ? 'attack3' :
+        const attackAnim = casting || this.attackVariant === 'jump_slam' ? 'magic' : heavyAxe || riposte ? 'attack3' :
           this.enemyType === 'magma_spider' || this.enemyType === 'crimson_knight' ? 'attack3' : 'attack1';
         this.playAnim(this.attackVariant === 'bite' && this.isExternalSprite ? 'pounce' : attackAnim, false);
 
         if (casting) {
           this.setMotionAction('magic', this.stateTimer);
-        } else if (this.enemyType === 'crimson_knight' || heavyAxe) {
+        } else if (this.enemyType === 'crimson_knight' || heavyAxe || riposte) {
           this.setMotionAction('attack_heavy', this.stateTimer);
         } else if (
           this.enemyType === 'wraith' ||
@@ -804,6 +843,8 @@ export class Enemy extends Fighter {
           // Feral leaping claw lunge
           this.vx = this.facing * 320;
           this.vz = 155;
+        } else if (riposte) {
+          this.vx = this.facing * 350;
         } else if (this.enemyType === 'crimson_knight') {
           // Heavy shield-charge thrust
           this.vx = this.facing * 290;
@@ -832,14 +873,14 @@ export class Enemy extends Fighter {
         // Emit distinct enemy melee slash / beast claw VFX right as the lunge swings!
         if (!casting && this.attackVariant !== 'bite' && this.enemyType !== 'giant_skeleton') {
           const slashStyle: EnemySlashStyle =
-            this.enemyType === 'crimson_knight'
+            this.enemyType === 'crimson_knight' || riposte
               ? 'heavy'
               : this.enemyType === 'magma_spider' || this.enemyType === 'fire_serpent'
                 ? 'bite'
                 : this.enemyType === 'ghoul' || this.enemyType === 'hellhound' || this.enemyType === 'blood_bat'
                   ? 'claw'
                   : 'blade';
-          this.callbacks.onEnemyAttackSlash?.(this, slashStyle, this.motionTrailTint);
+          this.callbacks.onEnemyAttackSlash?.(this, slashStyle, riposte ? 0xffce62 : this.motionTrailTint);
         }
 
         soundEngine.playSwing(
@@ -1019,6 +1060,8 @@ export class Enemy extends Fighter {
             if (slam) soundEngine.playBossSlam();
             this.callbacks.onEnemyAttackSlash?.(this, slam ? 'heavy' : 'blade', 0x87ebff);
             this.callbacks.onEnemyMeleeHit(this, this.attackDamage + (slam ? 6 : 0), slam ? 260 : 210, slam ? 200 : 90);
+          } else if (this.captainStance === 'counter') {
+            this.callbacks.onEnemyMeleeHit(this, Math.round(this.attackDamage * 1.25), 245, 145);
           } else if (this.enemyType === 'crimson_knight' && this.attackVariant === 'heavy_slam') {
             soundEngine.playBossSlam();
             this.callbacks.onEnemyShockwave?.(this.x + this.facing * 30, this.groundY, this.facing, this.attackDamage);
@@ -1103,7 +1146,14 @@ export class Enemy extends Fighter {
       const canShoot = ready && plan.ranged;
       this.facing = dx >= 0 ? 1 : -1;
 
-      if (this.enemyType === 'giant_skeleton' && canMelee && this.specialCooldown <= 0 &&
+      if (this.balconyCaptain && this.specialCooldown <= 0 && absX <= 142 && absY <= 40) {
+        this.state = 'guard';
+        this.stateTimer = 900;
+        this.specialCooldown = 4800;
+        this.attackVariant = 'melee';
+        this.vx = this.vy = 0;
+        this.playAnim('guard');
+      } else if (this.enemyType === 'giant_skeleton' && canMelee && this.specialCooldown <= 0 &&
           absX <= 320 && (absX > 110 || absY > 45 || this.roleStep >= 2)) {
         this.attackVariant = 'jump_slam';
         this.specialTargetX = Phaser.Math.Clamp(player.x, minX, maxX);
@@ -1322,7 +1372,7 @@ export class Enemy extends Fighter {
             const move = this.nextStageMove(absX);
             const knight = this.enemyType === 'crimson_knight' || this.enemyType === 'mirror_knight';
             const guard = move ? move === 'guard' :
-              (knight || this.enemyType === 'skeleton') && Math.random() < (knight ? 0.45 : 0.25);
+              !this.balconyCaptain && (knight || this.enemyType === 'skeleton') && Math.random() < (knight ? 0.45 : 0.25);
             if (guard) {
               this.state = 'guard';
               this.stateTimer = knight ? 540 : 420;

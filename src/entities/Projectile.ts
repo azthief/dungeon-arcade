@@ -11,7 +11,6 @@ export type ProjectileKind =
   | 'holy_orb'
   | 'holy_flask'
   | 'oil_flask'
-  | 'war_hammer'
   | 'trap_arrow'
   | 'cultist_orb'
   | 'cultist_soul'
@@ -99,7 +98,6 @@ export class Projectile {
     return (
       this.kind !== 'dagger' &&
       this.kind !== 'silver_bolt' &&
-      this.kind !== 'war_hammer' &&
       this.kind !== 'oil_flask' &&
       this.kind !== 'trap_arrow'
     );
@@ -260,8 +258,6 @@ export class Projectile {
         this.destroy();
         return;
       }
-    } else if (this.kind === 'war_hammer') {
-      this.sprite.angle += (this.vx >= 0 ? 780 : -780) * dtSec;
     } else if (this.kind === 'silver_bolt' && this.vz !== 0) {
       this.z += this.vz * dtSec;
       if (this.z <= 2) {

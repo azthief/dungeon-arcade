@@ -232,17 +232,6 @@ function oilFlask(d: Ink) {
   d.path('M0 -11Q-4 -15 0 -19Q5 -15 2 -10Z', '#fff7ba', null);
 }
 
-function warHammer(d: Ink) {
-  d.at(0, 1, Math.PI / 4, () => {
-    d.path('M-2.2 -12H2.2V16H-2.2Z', d.metal(-12, 28, wood), ink, 1.3);
-    d.path('M-13 -14H13L11 -4H-11Z', d.grad(-13, 0, 26, 0, ['#333b56', '#c5d7ec', '#ffffff', '#687b9e', '#262b42']), ink, 1.6);
-    d.path('M-13 -14L-16 -10L-13 -4H-9V-14ZM13 -14L16 -10L13 -4H9V-14Z', d.metal(-14, 10, gold), ink, 1.3);
-    d.path('M-4 -15H4V-3H-4Z', d.metal(-15, 12, gold), ink, 1.2);
-    d.jewel(0, -9, 2.8, '#ff7d2c');
-    d.oval(0, 16, 3.2, 3.2, d.metal(13, 6, gold), ink, 1.3);
-  });
-}
-
 function cursedBladeIcon(d: Ink) {
   d.glow(0, -4, 15, '#9d38ff', 0.68);
   d.at(0, 0, Math.PI / 4, () => {
@@ -276,8 +265,7 @@ export function lootTextures(): Array<[string, HTMLCanvasElement]> {
     pickup_dagger_pack: (d) => blade(d, '#c2def2', true),
     pickup_holy_water_pack: (d) => flask(d, false),
     pickup_oil_pack: oilFlask,
-    pickup_hammer_pack: warHammer,
-    icon_potion: (d) => flask(d, true),
+    pickup_potion_pack: (d) => flask(d, true),
     icon_weapon_iron: (d) => blade(d, '#b5e3f4'),
     icon_weapon_flame: (d) => blade(d, '#ff732a'),
     icon_weapon_storm: (d) => blade(d, '#39ddff'),
@@ -293,7 +281,7 @@ export function lootTextures(): Array<[string, HTMLCanvasElement]> {
     pickup_dagger_pack: 'icon_dagger',
     pickup_holy_water_pack: 'icon_holy_water',
     pickup_oil_pack: 'icon_burning_oil',
-    pickup_hammer_pack: 'icon_war_hammer',
+    pickup_potion_pack: 'icon_potion',
   };
   for (const [key, paint] of Object.entries(icons)) {
     const width = key === 'pickup_meat' ? 44 : 40;

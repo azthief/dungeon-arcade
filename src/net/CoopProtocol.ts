@@ -128,8 +128,7 @@ export interface NetPlayerState {
   eclipsePoints: number;
   eclipseMs: number;
   canFinish: boolean;
-  daggerCooldownMs: number;
-  hammerCooldownMs?: number;
+  attackItemCooldownMs: number;
   reviveProgress?: number;
   spellCooldownsMs?: number[];
   holyEmpowered: boolean;

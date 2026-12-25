@@ -1,9 +1,5 @@
 import type { ChestTrapType, ClassId, PickupType, RegularEnemyType } from '../types/game';
 
-export const WAR_HAMMER_ENEMY_STUN_MS = 1400;
-export const WAR_HAMMER_BOSS_STUN_MS = 950;
-export const WAR_HAMMER_BOSS_DIMINISHED_STUN_MS = 320;
-export const WAR_HAMMER_BOSS_COOLDOWN_MS = 2500;
 export const OIL_POOL_BASE_DAMAGE = 12;
 export const OIL_POOL_LARGE_MULT = 1.35;
 export const TRAP_ARROW = { offset: 18, height: 28, speed: 690 } as const;
@@ -20,20 +16,6 @@ const LARGE_OIL_FOES = new Set<RegularEnemyType>([
 export function oilFireDamage(target: RegularEnemyType | 'boss', baseDamage = OIL_POOL_BASE_DAMAGE): number {
   const large = target === 'boss' || LARGE_OIL_FOES.has(target);
   return Math.round(baseDamage * (large ? OIL_POOL_LARGE_MULT : 1));
-}
-
-export class HammerStunTracker {
-  private lastHammerMs = new WeakMap<object, number>();
-
-  /** Full interrupt stun on fresh hit; brief micro-stun if spammed within 2.5s. */
-  public resolveBossStunMs(boss: object, nowMs: number): { stunMs: number; fullInterrupt: boolean } {
-    const prev = this.lastHammerMs.get(boss) ?? -Infinity;
-    this.lastHammerMs.set(boss, nowMs);
-    if (nowMs - prev >= WAR_HAMMER_BOSS_COOLDOWN_MS) {
-      return { stunMs: WAR_HAMMER_BOSS_STUN_MS, fullInterrupt: true };
-    }
-    return { stunMs: WAR_HAMMER_BOSS_DIMINISHED_STUN_MS, fullInterrupt: false };
-  }
 }
 
 export const CHEST_TRAPS: Record<
@@ -82,7 +64,7 @@ export function disarmChestReward(trap: ChestTrapType): {
   bonusDrop: Exclude<PickupType, 'weapon'>;
 } {
   const bonusDrop: Exclude<PickupType, 'weapon'> =
-    trap === 'poison_gas' ? 'holy_water_pack' : trap === 'arrow_volley' ? 'hammer_pack' : 'oil_pack';
+    trap === 'poison_gas' ? 'holy_water_pack' : trap === 'arrow_volley' ? 'potion_pack' : 'oil_pack';
   return { gold: 80, score: 250, bonusDrop };
 }
 
@@ -103,7 +85,7 @@ export interface PickpocketOutcome {
 
 const SUPPLY_POOL: ReadonlyArray<Exclude<PickupType, 'weapon'>> = [
   'oil_pack',
-  'hammer_pack',
+  'potion_pack',
   'dagger_pack',
   'holy_water_pack',
 ];
@@ -144,7 +126,7 @@ export class PickpocketTracker {
         : nextCount === 1
           ? roll < 0.5
             ? 'oil_pack'
-            : 'hammer_pack'
+            : 'potion_pack'
           : 'scroll';
       return {
         stolen: true,

@@ -26,7 +26,7 @@ export type BossType = 'malakor' | 'lich' | 'ossian' | 'carmilla' | 'ignis' | 'v
 
 export type EnemyType = RegularEnemyType | BossType;
 
-export type RingItemId = 'dagger' | 'holy_water' | 'burning_oil' | 'war_hammer' | 'potion' | 'magic_scroll';
+export type RingItemId = 'dagger' | 'holy_water' | 'burning_oil' | 'potion' | 'magic_scroll';
 
 export type WeaponId =
   | 'iron_default'
@@ -47,7 +47,7 @@ export type PickupType =
   | 'dagger_pack'
   | 'holy_water_pack'
   | 'oil_pack'
-  | 'hammer_pack'
+  | 'potion_pack'
   | 'weapon';
 
 export type ChestTrapType = 'poison_gas' | 'arrow_volley' | 'fire_blast';
@@ -158,6 +158,7 @@ export interface CarryoverState {
   spellCooldownsMs?: number[];
   charms?: import('../data/charms').CharmId[];
   eclipsePoints?: number;
+  specialRatio?: number;
   classId: ClassId;
   hp: number;
   maxHp: number;

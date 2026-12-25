@@ -268,7 +268,7 @@ const pickupColors: Record<PickupType, number> = {
   meat: 0xff7440,
   holy_water_pack: 0x56dfff,
   oil_pack: 0xff8524,
-  hammer_pack: 0xf4c85d,
+  potion_pack: 0xff5a6e,
   scroll: 0xca79ff,
   dagger_pack: 0x9ccaff,
   weapon: 0xffce63,
@@ -317,7 +317,7 @@ export class FieldPickup {
         dagger_pack: 'pickup_dagger_pack',
         holy_water_pack: 'pickup_holy_water_pack',
         oil_pack: 'pickup_oil_pack',
-        hammer_pack: 'pickup_hammer_pack',
+        potion_pack: 'pickup_potion_pack',
       };
       fallbackKey = keyMap[type];
     }

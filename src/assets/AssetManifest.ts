@@ -14,7 +14,6 @@ export type IconSlotId =
   | 'dagger'
   | 'holy_water'
   | 'burning_oil'
-  | 'war_hammer'
   | 'potion'
   | 'magic_scroll';
 
@@ -174,7 +173,6 @@ export const PROCEDURAL_ICON_TO_SLOT: Record<string, IconSlotId> = {
   icon_dagger: 'dagger',
   icon_holy_water: 'holy_water',
   icon_burning_oil: 'burning_oil',
-  icon_war_hammer: 'war_hammer',
   icon_potion: 'potion',
   icon_scroll: 'magic_scroll',
   // Also allow direct IconSlotId lookup
@@ -185,7 +183,6 @@ export const PROCEDURAL_ICON_TO_SLOT: Record<string, IconSlotId> = {
   dagger: 'dagger',
   holy_water: 'holy_water',
   burning_oil: 'burning_oil',
-  war_hammer: 'war_hammer',
   potion: 'potion',
   magic_scroll: 'magic_scroll',
 };
@@ -582,7 +579,7 @@ export function resolvePickupVisual(
     dagger_pack: { slot: 'dagger', targetH: 34 },
     holy_water_pack: { slot: 'holy_water', targetH: 34 },
     oil_pack: { slot: 'burning_oil', targetH: 38 },
-    hammer_pack: { slot: 'war_hammer', targetH: 38 },
+    potion_pack: { slot: 'potion', targetH: 34 },
   };
   const mappedIcon = iconFallbackMap[pickupType];
   if (mappedIcon && hasExternalIcon(scene, mappedIcon.slot)) {

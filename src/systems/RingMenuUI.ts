@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { ClassId, RingItemId, RingSlotState, WeaponId } from '../types/game';
+import { isAttackItem } from '../data/items';
 import { getWeapon } from '../data/weapons';
 import { soundEngine } from '../audio/SoundEngine';
 import { getIconRenderScale } from '../assets/AssetManifest';
@@ -28,8 +29,7 @@ export class RingMenuUI {
   private open = false;
   private openedBy: 'tab' | 'q' | 'e' | null = null;
   private openGuardFrames = 0;
-  private daggerTenths = 0;
-  private hammerTenths = 0;
+  private attackItemTenths = 0;
   private classId: ClassId = 'paladin';
   private spellCooldowns: readonly number[] = [];
   private spellTenths: number[] = [];
@@ -118,7 +118,7 @@ export class RingMenuUI {
       tint: spell.tint,
     })) : [];
     this.hintText.setText(classId === 'mage'
-      ? '[←/→] 회전 · [Tab/Q/E] 닫기 · [J/Enter] 시전/장착'
+      ? '[←/→] 회전 · [Tab/Q/E] 닫기 · [J/Enter] 시전/사용/장착'
       : '[←/→] 회전 · [Tab/Q/E] 닫기 · [J/Enter] 사용/장착');
     this.slots = [...spells, ...this.itemSlots, ...this.weaponSlots];
     const keptIdx = prevSelectedId ? this.slots.findIndex((s) => s.id === prevSelectedId) : 0;
@@ -278,9 +278,10 @@ export class RingMenuUI {
         node.countText.setColor(slot.equipped ? '#7effa8' : wDef.rarityHex);
         node.icon.setAlpha(1);
       } else {
-        node.countText.setText(`${slot.count}`);
-        node.countText.setColor(slot.count > 0 ? '#ffe8a8' : '#7a5c66');
-        node.icon.setAlpha(slot.count > 0 ? 1 : 0.35);
+        const waiting = isAttackItem(slot.id) && this.attackItemTenths > 0;
+        node.countText.setText(waiting ? (this.attackItemTenths / 10).toFixed(1) : String(slot.count));
+        node.countText.setColor(waiting ? '#ffc78c' : slot.count > 0 ? '#ffe8a8' : '#7a5c66');
+        node.icon.setAlpha(!waiting && slot.count > 0 ? 1 : 0.35);
       }
     });
     const cur = this.slots[this.selectedIndex];
@@ -298,12 +299,9 @@ export class RingMenuUI {
           .setText(`[무기] ${cur.nameKo}${cur.equipped ? ' (장착 중)' : ''}`)
           .setColor(cur.rarityHex ?? '#ffe39e');
         this.descText.setText(cur.shortDescKo);
-      } else if (cur.id === 'dagger' && this.daggerTenths > 0) {
+      } else if (isAttackItem(cur.id) && this.attackItemTenths > 0) {
         this.titleText.setText(`${cur.nameKo} (${cur.count}/${cur.maxCount})`).setColor('#ffc78c');
-        this.descText.setText(`재사용까지 ${(this.daggerTenths / 10).toFixed(1)}초`);
-      } else if (cur.id === 'war_hammer' && this.hammerTenths > 0) {
-        this.titleText.setText(`${cur.nameKo} (${cur.count}/${cur.maxCount})`).setColor('#ffc78c');
-        this.descText.setText(`재사용까지 ${(this.hammerTenths / 10).toFixed(1)}초`);
+        this.descText.setText(`공격 아이템 재사용까지 ${(this.attackItemTenths / 10).toFixed(1)}초`);
       } else {
         this.titleText.setText(`${cur.nameKo} (${cur.count}/${cur.maxCount})`).setColor('#ffe39e');
         this.descText.setText(cur.count > 0 ? `${cur.shortDescKo} [J/Enter 사용]` : '잔여 수량 없음');
@@ -315,22 +313,18 @@ export class RingMenuUI {
     anchorX: number,
     anchorY: number,
     realDeltaSec: number,
-    daggerCooldownMs = 0,
-    spellCooldowns: readonly number[] = [],
-    hammerCooldownMs = 0
+    attackItemCooldownMs = 0,
+    spellCooldowns: readonly number[] = []
   ): void {
     if (!this.open) return;
     this.spellCooldowns = spellCooldowns;
-    const tenths = Math.ceil(daggerCooldownMs / 100);
-    const hTenths = Math.ceil(hammerCooldownMs / 100);
+    const tenths = Math.ceil(attackItemCooldownMs / 100);
     if (
-      tenths !== this.daggerTenths ||
-      hTenths !== this.hammerTenths ||
+      tenths !== this.attackItemTenths ||
       spellCooldowns.some((ms, i) => Math.ceil(ms / 100) !== this.spellTenths[i])
     ) {
       this.spellTenths = spellCooldowns.map(ms => Math.ceil(ms / 100));
-      this.daggerTenths = tenths;
-      this.hammerTenths = hTenths;
+      this.attackItemTenths = tenths;
       this.refreshTexts();
     }
 

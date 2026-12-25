@@ -7,6 +7,27 @@ export interface BonePath {
   dir: 1 | -1;
 }
 
+export const BONE_ROCK = {
+  diameter: 132,
+  rollRadius: 60,
+  halfLane: 48,
+  speed: 390,
+  entryOffset: 52,
+} as const;
+
+// Depth is foreshortened. The curved edge lets the shortest normal jump
+// clear the wider stone without having to stay above its peak for 132 px.
+export function boneHits(
+  rock: { x: number; y: number },
+  target: { x: number; groundY: number; z: number },
+  enemy = false
+): boolean {
+  const dx = (target.x - rock.x) / (BONE_ROCK.diameter / 2 + (enemy ? 4 : 0));
+  const dy = (target.groundY - rock.y) / (BONE_ROCK.halfLane + (enemy ? 2 : 0));
+  const dz = Math.max(0, target.z) / (enemy ? 52 : 46);
+  return dx * dx + dy * dy + dz * dz < 1;
+}
+
 // The host samples once, before the warning. The cue, simulation and guest
 // rendering all follow this exact path.
 export function bonePath(random = Math.random): BonePath {

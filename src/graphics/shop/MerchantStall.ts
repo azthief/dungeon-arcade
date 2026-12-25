@@ -38,7 +38,6 @@ const provisions = {
   dagger: '단검',
   holy_water: '성수',
   burning_oil: '기름병',
-  war_hammer: '전투 해머',
   potion: '물약',
   magic_scroll: '마법 두루마리',
 } as const;
@@ -60,21 +59,6 @@ const customWares = [
     <path d="M20 39Q27 35 33 38T44 38L40 51H24Z" fill="#ff8a1f" opacity=".88"/>
     <rect x="24" y="19" width="16" height="6" rx="2" fill="#e6ba63" stroke="#2c160c" stroke-width="2"/>
     <path d="M22 36Q19 42 23 48" fill="none" stroke="#fff2cc" stroke-width="2.2" stroke-linecap="round" opacity=".75"/>
-  </svg>`,
-  // 1: Throwing War Hammer (flanged steel & gold hammer)
-  `<svg class="ware custom-ware" aria-hidden="true" width="40" height="40" viewBox="0 0 64 64">
-    <defs>
-      <linearGradient id="hamSteel" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#404b68"/><stop offset="48%" stop-color="#eef6ff"/><stop offset="100%" stop-color="#353d56"/></linearGradient>
-      <linearGradient id="hamGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fff0a6"/><stop offset="55%" stop-color="#d4963c"/><stop offset="100%" stop-color="#693b14"/></linearGradient>
-    </defs>
-    <g transform="translate(32 32) rotate(42)">
-      <rect x="-4" y="-12" width="8" height="36" rx="2" fill="#8b4d24" stroke="#1b0c0e" stroke-width="2.4"/>
-      <path d="M-21 -22H21L18 -6H-18Z" fill="url(#hamSteel)" stroke="#161424" stroke-width="2.6"/>
-      <path d="M-21 -22L-25 -14L-21 -6H-14V-22ZM21 -22L25 -14L21 -6H14V-22Z" fill="url(#hamGold)" stroke="#1b0e12" stroke-width="2.2"/>
-      <rect x="-6" y="-23" width="12" height="18" rx="1.5" fill="url(#hamGold)" stroke="#1b0e12" stroke-width="2"/>
-      <circle cx="0" cy="-14" r="3.8" fill="#ff6a1f" stroke="#fff2b3" stroke-width="1.2"/>
-      <circle cx="0" cy="24" r="5" fill="url(#hamGold)" stroke="#1b0e12" stroke-width="2.2"/>
-    </g>
   </svg>`,
 ];
 
@@ -167,7 +151,8 @@ export class MerchantStall {
         <div class="gear"><div>무기 <strong></strong></div><div>비급 <span></span></div></div>
         <div class="pack">${cls === 'mage' ? MAGE_SPELLS.map(spell =>
           `<span class="incantation" title="${spell.nameKo}" style="color:#${spell.tint.toString(16)}">${spell.shortKo}</span>`
-        ).join('') : Object.entries(provisions)
+        ).join('') : ''}${Object.entries(provisions)
+          .filter(([id]) => cls !== 'mage' || id === 'potion')
           .map(
             ([id, name]) =>
               `<span title="${name}" aria-label="${name}">${ware(...supplyFrame[id as keyof typeof provisions])}<b data-slot="${id}"></b></span>`
@@ -179,7 +164,7 @@ export class MerchantStall {
         ${booth(stage, browsing)}
         <section class="ledger" aria-label="판매 물품">
           <nav><button data-tab="combat"><kbd>1 / Q</kbd><strong>${cls === 'mage' ? '부적' : '특산품'} · 비급 · 무기</strong></button>
-          <button data-tab="supply"><kbd>2 / E</kbd><strong>${cls === 'mage' ? '식사' : '보급품'} · 체력 강화</strong></button></nav>
+          <button data-tab="supply"><kbd>2 / E</kbd><strong>보급품 · 체력 강화</strong></button></nav>
           <div class="stock"></div>
           <div class="actions"><div class="balance"></div>
             <button class="depart seal"><span>${destinationTitle(destination, coop)}</span><b>›</b></button>${ready}

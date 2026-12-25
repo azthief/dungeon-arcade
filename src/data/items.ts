@@ -1,17 +1,29 @@
 import { ClassDefinition, RingSlotState } from '../types/game';
 
-export const DAGGER_COOLDOWN_MS = 1200;
-export const HAMMER_COOLDOWN_MS = 900;
+export const ATTACK_ITEM_COOLDOWN_MS = 1200;
+
+export function isAttackItem(id: string): boolean {
+  return id === 'dagger' || id === 'holy_water' || id === 'burning_oil' || id === 'magic_scroll';
+}
 
 export function createInitialRingSlots(classDef: ClassDefinition, potionRatio = 0.45): RingSlotState[] {
-  // Spells live in the spellbook and never enter the consumable inventory.
-  if (classDef.id === 'mage') return [];
+  const potion: RingSlotState = {
+    id: 'potion',
+    nameKo: '치유 물약',
+    nameEn: 'Healing Potion',
+    shortDescKo: `즉시 HP ${Math.round(potionRatio * 100)}% 회복`,
+    count: 2,
+    maxCount: 5,
+    iconKey: 'icon_potion',
+    tint: 0xff5a6e,
+  };
+  if (classDef.id === 'mage') return [potion];
   return [
     {
       id: 'dagger',
       nameKo: '투척 단검',
       nameEn: 'Throwing Dagger',
-      shortDescKo: `고속 투척 · 재사용 ${DAGGER_COOLDOWN_MS / 1000}초`,
+      shortDescKo: `고속 투척 · 재사용 ${ATTACK_ITEM_COOLDOWN_MS / 1000}초`,
       count: 7,
       maxCount: 12,
       iconKey: 'icon_dagger',
@@ -37,26 +49,7 @@ export function createInitialRingSlots(classDef: ClassDefinition, potionRatio = 
       iconKey: 'icon_burning_oil',
       tint: 0xff8b2e,
     },
-    {
-      id: 'war_hammer',
-      nameKo: '전투 해머',
-      nameEn: 'Throwing War Hammer',
-      shortDescKo: '가드 파괴 · 보스 영창 강제 기절',
-      count: 2,
-      maxCount: 5,
-      iconKey: 'icon_war_hammer',
-      tint: 0xf6c65b,
-    },
-    {
-      id: 'potion',
-      nameKo: '치유 물약',
-      nameEn: 'Healing Potion',
-      shortDescKo: `즉시 HP ${Math.round(potionRatio * 100)}% 회복`,
-      count: 2,
-      maxCount: 5,
-      iconKey: 'icon_potion',
-      tint: 0xff5a6e,
-    },
+    potion,
     {
       id: 'magic_scroll',
       nameKo: classDef.magicNameKo,

@@ -6,8 +6,8 @@ import {
   StageMechanicType,
   WaveGimmickEvent,
 } from '../types/game';
-import { bonePath, cryptView, type BonePath, type CryptHero } from '../systems/Catacombs';
-import { ROCK_ENTRY_OFFSET, Rockfall } from '../graphics/Rockfall';
+import { BONE_ROCK, boneHits, bonePath, cryptView, type BonePath, type CryptHero } from '../systems/Catacombs';
+import { Rockfall } from '../graphics/Rockfall';
 import type { NetGimmickState, NetRockfall, NetStageOverlay } from '../net/CoopProtocol';
 import { Player } from './Player';
 import { Enemy } from './Enemy';
@@ -35,7 +35,15 @@ export interface StageGimmickCallbacks {
     stunMs?: number,
     inflictsBurn?: boolean
   ) => void;
-  onHitPlayer: (player: Player, damage: number, sourceX: number, knockX: number, launchZ: number, magic?: boolean) => void;
+  onHitPlayer: (
+    player: Player,
+    damage: number,
+    sourceX: number,
+    knockX: number,
+    launchZ: number,
+    magic?: boolean,
+    unblockable?: boolean
+  ) => void;
   onSpawnReinforcement: (type: RegularEnemyType, x: number, groundY: number) => void;
   onSuppressHazardsNear: (x: number, radius: number, durationMs: number) => void;
   onFloatingText: (x: number, y: number, text: string, color: string, size?: string) => void;
@@ -435,6 +443,7 @@ export class StageGimmickObject {
 }
 
 const BONE_WARNING_MS = 820;
+const BONE_HINT = '뼈바위 방어 불가 · 점프 또는 상하 회피';
 const LIGHT_RADIUS_PX = 128;
 
 interface RollingBones extends BonePath {
@@ -529,9 +538,7 @@ export class StageDynamicEventController {
     this.safeZoneX = (arenaMinX + arenaMaxX) * 0.5;
     if (evt === 'storm_gauntlet') this.windTimerMs = Math.min(this.windTimerMs, 1800);
     if (!announce) return;
-    if (evt === 'rolling_bones') {
-      cb.onBanner('뼈 무더기 접근!  ◆  화살표를 보고 점프하거나 위아래로 피하세요', '#8cf2ff', 2400);
-    } else if (evt === 'destroy_altars') {
+    if (evt === 'destroy_altars') {
       cb.onBanner('목표 — 적월의 피 제단을 모두 파괴하라!', '#ff7ea0', 2500);
     } else if (evt === 'foundry_conveyor') {
       cb.onBanner('기믹 구간 — 용암 이송 컨베이어 벨트 가동!', '#ffae42', 2400);
@@ -564,14 +571,14 @@ export class StageDynamicEventController {
     let hudMsg = '';
     let hudColor = '#ffe89c';
 
-    // Stage 2A Wave 2: Rolling Bones
+    // Both the ossuary route and the catacombs use this crossing.
     if (this.activeWaveEvent === 'rolling_bones') {
       if (this.boneWarning !== null) {
         this.boneWarningTimerMs -= dtMs;
         if (this.boneWarningTimerMs <= 0) {
           this.bonePiles.push({
             ...this.boneWarning,
-            x: this.boneWarning.dir === 1 ? arenaMinX - ROCK_ENTRY_OFFSET : arenaMaxX + ROCK_ENTRY_OFFSET,
+            x: this.boneWarning.dir === 1 ? arenaMinX - BONE_ROCK.entryOffset : arenaMaxX + BONE_ROCK.entryOffset,
             hitPlayers: new Set(),
             hitEnemies: new Set(),
           });
@@ -590,19 +597,18 @@ export class StageDynamicEventController {
 
       for (let i = this.bonePiles.length - 1; i >= 0; i--) {
         const b = this.bonePiles[i];
-        b.x += b.dir * 390 * dtSec;
-        // Hit players (can jump over!)
+        b.x += b.dir * BONE_ROCK.speed * dtSec;
         for (const p of players) {
           if (!p.alive || b.hitPlayers.has(p)) continue;
-          if (Math.abs(p.x - b.x) <= 36 && Math.abs(p.groundY - b.y) <= 24 && p.z < 46) {
+          if (boneHits(b, p)) {
             b.hitPlayers.add(p);
-            cb.onHitPlayer(p, 16, b.x - b.dir * 20, 220, 200);
+            cb.onHitPlayer(p, 16, b.x - b.dir * 20, 220, 200, false, true);
           }
         }
         // Also bowls over enemies!
         for (const e of enemies) {
           if (!e.alive || b.hitEnemies.has(e)) continue;
-          if (Math.abs(e.x - b.x) <= 40 && Math.abs(e.groundY - b.y) <= 26 && e.z < 52) {
+          if (boneHits(b, e, true)) {
             b.hitEnemies.add(e);
             cb.onHitEnemiesInRadius(e.x, e.groundY, 34, 24, 34, 260, 220, 0xd8e8ff, 1.0, 500);
           }
@@ -876,7 +882,7 @@ export class StageDynamicEventController {
     this.rockfall?.draw(state, right, guestDt === undefined ? 1 : Math.min(1, guestDt * 36));
 
     if (this.mechanic !== 'catacombs_darkness') {
-      if (state) this.statusText.setText('뼈 무더기는 점프 또는 상하 회피').setColor('#ffcf70').setVisible(true);
+      if (state) this.statusText.setText(BONE_HINT).setColor('#ffcf70').setVisible(true);
       return;
     }
     const braziers = gimmicks.filter(g => g.type === 'soul_brazier');
@@ -904,7 +910,7 @@ export class StageDynamicEventController {
       const direction = view.brazierX < hero.x - 65 ? '◀ ' : view.brazierX > hero.x + 65 ? '▶ ' : '';
       tips.push(direction + '성화 화로를 쳐서 시야 회복');
     }
-    if (state) tips.push('뼈 무더기는 점프 또는 상하 회피');
+    if (state) tips.push(BONE_HINT);
     this.statusText.setText(tips.join('  ◆  ')).setColor(state ? '#ffcf70' : '#8cf2ff').setVisible(tips.length > 0);
   }
 

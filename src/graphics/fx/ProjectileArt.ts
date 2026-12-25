@@ -23,7 +23,6 @@ const palette: Record<Design, [string, string, string]> = {
   silver_bolt: ['#2746cf', '#26caff', '#f2ffff'],
   holy_flask: ['#1b5ce0', '#48eeff', '#fff7c4'],
   oil_flask: ['#b8240a', '#ff7b14', '#fff5a6'],
-  war_hammer: ['#8c4c18', '#ffcf54', '#fff9d6'],
   trap_arrow: ['#7d1b2e', '#ff4c5e', '#ffe0a8'],
   holy_orb: ['#7425ce', '#d080ff', '#ffec87'],
   cultist_orb: ['#870127', '#ff1435', '#ffb638'],
@@ -153,20 +152,6 @@ function oilJug(d: Ink, scene: Phaser.Scene) {
   d.path('M-4 -13Q-6 -20 1 -24Q7 -19 4 -12Q0 -10 -4 -13Z', d.grad(0, -24, 0, 14, ['#fff9ba', '#ff921a', '#d9220a']), '#8f1708', 1);
   d.path('M-2 -14Q-2 -19 1 -21Q3.5 -18 2 -14Z', '#fffde0', null);
   star(d, 0, -17, 5, '#ffbe38');
-}
-
-function hammerHead(d: Ink, scene: Phaser.Scene) {
-  if (drawExternalIconHead(scene, d, 'ext_icon_war_hammer', 38, '#ffb938')) {
-    star(d, 9, -9, 4.2, '#fff4b8');
-    return;
-  }
-  d.glow(0, 0, 21, '#ffb938', 0.78);
-  d.path('M-3 -9H3V16H-3Z', d.metal(-9, 25, ['#c78446', '#7b4120', '#381915']), ink, 1.4);
-  d.path('M-16 -15H16L14 -2H-14Z', d.grad(-16, 0, 32, 0, ['#343a54', '#c9daee', '#ffffff', '#6d7e9e', '#262b42']), ink, 1.6);
-  d.path('M-16 -15L-19 -8.5L-16 -2H-10V-15ZM16 -15L19 -8.5L16 -2H10V-15Z', d.metal(-15, 13, gold), ink, 1.3);
-  d.path('M-4.2 -16H4.2V-1H-4.2Z', d.metal(-16, 15, gold), ink, 1.2);
-  d.jewel(0, -8.5, 3.2, '#ff6d1f');
-  star(d, 10, -11, 4, '#fff4b8');
 }
 
 function trapDart(d: Ink) {
@@ -480,8 +465,6 @@ function head(d: Ink, kind: Design, scene: Phaser.Scene) {
       return flask(d, scene);
     case 'oil_flask':
       return oilJug(d, scene);
-    case 'war_hammer':
-      return hammerHead(d, scene);
     case 'trap_arrow':
       if (scene.textures.exists(trapArt.bolt)) {
         return paintTrapBolt(d, scene.textures.get(trapArt.bolt).getSourceImage() as HTMLImageElement);

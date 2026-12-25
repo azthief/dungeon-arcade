@@ -1,9 +1,8 @@
 import Phaser from 'phaser';
 import type { NetRockfall } from '../net/CoopProtocol';
+import { STAGE1_CONFIG } from '../data/stage1';
+import { BONE_ROCK } from '../systems/Catacombs';
 import { bone, Ink, ink } from './boss/Ink';
-
-const radius = 30;
-export const ROCK_ENTRY_OFFSET = 26;
 
 // Keep a visible hazard even if the illustrated texture failed to load.
 function fallbackBonePile() {
@@ -44,12 +43,13 @@ function fallbackBonePile() {
 function rock(scene: Phaser.Scene) {
   const key = 'rolling_bones';
   if (!scene.textures.exists(key)) scene.textures.addCanvas(key, fallbackBonePile());
-  const body = scene.add.image(0, -radius + 2, key).setDisplaySize(66, 66);
-  const shadow = scene.add.image(0, 3, 'fx_shadow').setDisplaySize(93, 27);
+  const { diameter, rollRadius } = BONE_ROCK;
+  const body = scene.add.image(0, 4 - rollRadius, key).setDisplaySize(diameter, diameter);
+  const shadow = scene.add.image(0, 5, 'fx_shadow').setDisplaySize(186, 54);
   const heat = scene.add
-    .image(6, 0, 'fx_soft_glow')
+    .image(12, 0, 'fx_soft_glow')
     .setTint(0xff7728)
-    .setDisplaySize(100, 33)
+    .setDisplaySize(200, 66)
     .setBlendMode(Phaser.BlendModes.ADD);
   const sparks = scene.add.graphics();
   const group = scene.add.container(0, 0, [shadow, heat, body, sparks]);
@@ -71,9 +71,19 @@ export class Rockfall {
     if (state?.warning) {
       const { y, progress, dir } = state.warning;
       const pulse = Math.sin(progress * Math.PI * 4) ** 2;
-      // An incoming cue at the mouth of the tunnel leaves the walking lane clear.
+      // Mark the full sweep, even outside the hero's light in the crypt.
+      const top = Math.max(STAGE1_CONFIG.walkMinY, y - BONE_ROCK.halfLane);
+      const bottom = Math.min(STAGE1_CONFIG.walkMaxY, y + BONE_ROCK.halfLane);
+      cue.fillStyle(0xff4a18, 0.05 + 0.05 * pulse).fillRect(left, top, right - left, bottom - top);
+      for (const edge of [top, bottom]) {
+        cue.lineStyle(1.5, 0xff582b, 0.38 + 0.28 * pulse).lineBetween(left, edge, right, edge);
+        cue.lineStyle(2, 0xffc76b, 0.55 + 0.32 * pulse);
+        for (let x = left + (dir * progress * 160) % 40 - 40; x < right; x += 40) {
+          if (x + 17 > left) cue.lineBetween(Math.max(left, x), edge, Math.min(x + 17, right), edge);
+        }
+      }
       for (let j = 0; j < 3; j++) {
-        const x = (dir === 1 ? left : right) + dir * (26 + j * 17 + 8 * pulse);
+        const x = (dir === 1 ? left : right) + dir * (24 + j * 21 + 8 * pulse);
         const alpha = 0.65 + 0.35 * Math.sin(progress * 14 + j);
         for (const [width, color] of [
           [8, 0x270f12],
@@ -83,9 +93,9 @@ export class Rockfall {
           cue
             .lineStyle(width, color, alpha)
             .beginPath()
-            .moveTo(x, y - 16)
-            .lineTo(x + dir * 11, y - 3)
-            .lineTo(x, y + 10)
+            .moveTo(x, y - 21)
+            .lineTo(x + dir * 15, y)
+            .lineTo(x, y + 21)
             .strokePath();
         }
       }
@@ -101,14 +111,14 @@ export class Rockfall {
       }
       const catchUp = !group.visible || group.y !== b.y || Math.abs(b.x - group.x) > 60;
       const x = catchUp ? b.x : Phaser.Math.Linear(group.x, b.x, interpolate);
-      const distance = (b.dir === 1 ? x - left : right - x) + ROCK_ENTRY_OFFSET;
+      const distance = (b.dir === 1 ? x - left : right - x) + BONE_ROCK.entryOffset;
       group
         .setVisible(true)
         .setPosition(x, b.y)
         .setDepth(b.y + 3);
-      body.setRotation(b.dir * distance / radius);
-      heat.setX(-6 * b.dir);
-      sparks.setScale(-b.dir, 1);
+      body.setRotation(b.dir * distance / BONE_ROCK.rollRadius);
+      heat.setX(-12 * b.dir);
+      sparks.setScale(-1.65 * b.dir, 1.65);
       heat.setAlpha(0.7 + 0.24 * Math.sin(distance * 0.14));
       sparks.clear();
       for (let k = 0; k < 13; k++) {

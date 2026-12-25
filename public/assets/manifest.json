@@ -135,10 +135,6 @@
       "enabled": true,
       "path": "assets/icons/burning_oil.png"
     },
-    "war_hammer": {
-      "enabled": true,
-      "path": "assets/icons/war_hammer.png"
-    },
     "potion": {
       "enabled": true,
       "path": "assets/icons/potion.png"

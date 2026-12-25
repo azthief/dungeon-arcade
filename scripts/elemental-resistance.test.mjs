@@ -115,10 +115,9 @@ test('weapons, mega crashes, and player projectiles resolve expected attack elem
   assert.equal(playerProjectileElement('silver_bolt', 'silver_storm'), 'lightning');
   assert.equal(playerProjectileElement('silver_bolt', 'crimson_flame'), 'fire');
   assert.equal(playerProjectileElement('dagger', 'crimson_flame'), 'physical');
-  assert.equal(playerProjectileElement('war_hammer', 'crimson_flame'), 'physical');
 });
 
-test('Crimson Dragon atlas layout, pose mapping, and high-res oil/hammer icons are valid', () => {
+test('Crimson Dragon atlas layout, pose mapping, and high-res oil/potion icons are valid', () => {
   assert.deepEqual(layouts.crimson_dragon, { width: 848, height: 520, feet: 486, columns: 3 });
   const states = [
     ['hover_stalk', 0],
@@ -141,7 +140,7 @@ test('Crimson Dragon atlas layout, pose mapping, and high-res oil/hammer icons a
   assert.equal(webp.readUIntLE(24, 3) + 1, 2544);
   assert.equal(webp.readUIntLE(27, 3) + 1, 1560);
 
-  for (const icon of ['public/assets/icons/burning_oil.png', 'public/assets/icons/war_hammer.png']) {
+  for (const icon of ['public/assets/icons/burning_oil.png', 'public/assets/icons/potion.png']) {
     const png = readFileSync(icon);
     assert.equal(png.readUInt32BE(16), 128, icon);
     assert.equal(png.readUInt32BE(20), 128, icon);

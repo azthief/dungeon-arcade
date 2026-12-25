@@ -329,7 +329,7 @@ test('all CombatFx, Impact, electricBurst, and pillar variants clean up every la
   for (const kind of [
     'storm_bolt', 'silver_bolt', 'magma_orb', 'lava_wave', 'boss_shockwave',
     'magma_web', 'blood_wave', 'eclipse_slash', 'cursed_coin', 'soul_orb',
-    'holy_orb', 'war_hammer', 'dagger', 'trap_arrow',
+    'holy_orb', 'dagger', 'trap_arrow',
   ]) {
     showProjectileImpact(scene, kind, 400, 350, kind === 'magma_web');
   }

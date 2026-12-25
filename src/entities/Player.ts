@@ -107,8 +107,7 @@ export class Player extends Fighter {
   public readonly classDef: ClassDefinition;
   public readonly eclipse = new EclipseGauge();
   public readonly finishWindow = new FinishWindow();
-  public daggerCooldownMs = 0;
-  public hammerCooldownMs = 0;
+  public attackItemCooldownMs = 0;
   public heroLevel = 1;
   public heroXp = 0;
   public cursedSwings = 0;
@@ -224,7 +223,10 @@ export class Player extends Fighter {
   // Evasion i-frames (separate from hurt invuln blinking)
   public evadeInvulnTimer = 0;
 
-  public specialCooldownTimer = 0;
+  // Store a fraction so levelling up, changing charms and moving between
+  // scenes never reduce charge that the player has already earned.
+  private specialCharge = 0;
+  private static readonly SPECIAL_HIT_MS = 600;
   private callbacks: PlayerCallbacks;
 
   constructor(
@@ -706,7 +708,7 @@ export class Player extends Fighter {
     this.hp = 1;
     this.clearKnockdownState();
     this.interruptActions();
-    this.specialCooldownTimer = 0;
+    this.specialCharge = 1;
     this.spellCooldownsMs.fill(0);
     // Allow a reaction after the portrait, even inside a multi-hit attack.
     this.invulnTimer = 900;
@@ -734,8 +736,22 @@ export class Player extends Fighter {
   }
 
   public getSpecialReadyRatio(): number {
-    if (this.specialCooldownTimer <= 0) return 1;
-    return Phaser.Math.Clamp(1 - this.specialCooldownTimer / this.specialCooldownMs, 0, 1);
+    return this.specialCharge;
+  }
+
+  public restoreSpecialCharge(ratio = 0): void {
+    this.specialCharge = Phaser.Math.Clamp(ratio, 0, 1);
+  }
+
+  public chargeSpecialOnHit(): void {
+    this.chargeSpecial(Player.SPECIAL_HIT_MS);
+  }
+
+  private chargeSpecial(ms: number): void {
+    if (!this.alive || this.specialCharge >= 1 || ms <= 0) return;
+    const rate = this.awakened ? awakenings[this.classDef.id].specialRate : 1;
+    const next = this.specialCharge + ms * rate / this.specialCooldownMs;
+    this.specialCharge = next >= 1 - 1e-9 ? 1 : next;
   }
 
   public getMegaCrashHpCost(): number {
@@ -773,7 +789,6 @@ export class Player extends Fighter {
     this.vx = this.vy = 0;
     this.guarding = false;
     if (action === 'release') {
-      this.specialCooldownTimer = 0;
       this.startMagicPose(180);
     } else {
       this.facing = dir;
@@ -998,9 +1013,10 @@ export class Player extends Fighter {
     this.webAttackTimerMs -= webbedMs;
     const attackDeltaMs = dtMs - webbedMs * 0.3;
     this.passiveAuraTime += dtSec;
+    // Only the portion of this frame inside Eclipse Release charges by time.
+    if (this.eclipse.activeMs > 0) this.chargeSpecial(Math.min(dtMs, this.eclipse.activeMs));
     this.eclipse.tick(dtMs);
-    this.daggerCooldownMs = Math.max(0, this.daggerCooldownMs - dtMs);
-    this.hammerCooldownMs = Math.max(0, this.hammerCooldownMs - dtMs);
+    this.attackItemCooldownMs = Math.max(0, this.attackItemCooldownMs - dtMs);
     if (this.sunBuffTimerMs > 0) this.sunBuffTimerMs = Math.max(0, this.sunBuffTimerMs - dtMs);
     if (this.wardTimerMs > 0) this.wardTimerMs = Math.max(0, this.wardTimerMs - dtMs);
     this.rechargeSpells(dtMs);
@@ -1008,10 +1024,6 @@ export class Player extends Fighter {
 
     if (this.holyEmpowerTimer > 0) {
       this.holyEmpowerTimer = Math.max(0, this.holyEmpowerTimer - dtMs);
-    }
-    if (this.specialCooldownTimer > 0) {
-      const rate = this.awakened ? awakenings[this.classDef.id].specialRate : 1;
-      this.specialCooldownTimer = Math.max(0, this.specialCooldownTimer - dtMs * rate);
     }
     if (this.stunStrikeCooldownTimer > 0) {
       this.stunStrikeCooldownTimer = Math.max(0, this.stunStrikeCooldownTimer - dtMs);
@@ -1411,11 +1423,11 @@ export class Player extends Fighter {
 
     // Priority 1C: Class Special Skill Trigger (Command ↓↘→ / ↓→ + Attack OR U shortcut)
     const specialTriggered = input.specialPressed || input.specialCommandDir !== 0;
-    if (specialTriggered && this.specialCooldownTimer <= 0 && this.z <= 12) {
+    if (specialTriggered && this.specialCharge >= 1 && this.z <= 12) {
       if (input.specialCommandDir !== 0) {
         this.facing = input.specialCommandDir;
       }
-      this.specialCooldownTimer = this.specialCooldownMs;
+      this.specialCharge = 0;
       this.attackTimer = 0;
       this.comboStep = 0;
       this.finishWindow.reset();

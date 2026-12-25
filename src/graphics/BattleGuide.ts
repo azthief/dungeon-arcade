@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { CHARMS, charmDescription } from '../data/charms';
-import { DAGGER_COOLDOWN_MS } from '../data/items';
+import { ATTACK_ITEM_COOLDOWN_MS } from '../data/items';
 import { MAGE_SPELLS } from '../data/mageSpells';
 import { getClassSkill } from '../data/skills';
 import type { Player } from '../entities/Player';
@@ -67,16 +67,16 @@ export function battleGuide(
   row(left, -66, 'I  /  F', '슬라이딩     ·     상단 공격과 함정 회피');
   row(left, -40, 'L  /  C', '가드 · 저스트 가드   /   마법 방어는 레오니스만');
   row(left, -14, '가드 + ↓ / J', '앉기 (상단 회피) · 앉아 베기 / 다운 추격');
-  row(left, 12, 'U  /  ↓→ J', cls.specialNameKo + '   ·   직업 특수기');
+  row(left, 12, 'U  /  ↓→ J', cls.specialNameKo + '   ·   적중 시 충전');
   row(left, 38, 'J + K', cls.megaCrashNameKo + '   ·   피격 중 탈출   HP −' + player.getMegaCrashHpCost());
   const mage = cls.id === 'mage';
   category(left, 73, mage ? '주문과 탐색' : '장비와 탐색');
   if (mage) {
     row(left, 105, '1 / 2 / 3', MAGE_SPELLS.slice(0, 3).map((s) => s.nameKo).join('  /  '));
-    row(left, 131, '4 / 5', MAGE_SPELLS.slice(3).map((s) => s.nameKo).join('  /  '));
-    row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   ← → 주문 / 무기 선택   J 사용');
+    row(left, 131, '4 / 5 / 6', [...MAGE_SPELLS.slice(3).map((s) => s.nameKo), '치유 물약'].join('  /  '));
+    row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   ← → 선택   J 사용 / 장착');
   } else {
-    row(left, 105, '1 / 2 / 3 / 4', `단검 (${DAGGER_COOLDOWN_MS / 1000}초) · 성수 · 기름병 · 전투 해머`);
+    row(left, 105, '1 / 2 / 3', '단검  /  성수  /  기름병');
     row(left, 131, '5 / 6 / 7', '물약  /  두루마리  /  주무기 교체');
     row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   실비아는 함정 상자 앞 ↑/E 해제');
   }
@@ -85,7 +85,7 @@ export function battleGuide(
 
   category(right, -175, '일식과 묘기');
   row(right, -144, 'R   ·   1칸', '섬광 돌파   ·   적을 관통하며 짧게 회피');
-  row(right, -118, 'L + R   ·   3칸', '특수기 재충전   ·   6초 동안 공격력 +30%');
+  row(right, -118, 'L + R   ·   3칸', '6초간 특수기 자동 충전 · 공격력 +30%');
   const charge = player.bonuses.lightCharge === 'heavy' ? '½' : '¼';
   line(right, -92, `근접 공격 ${charge}칸   ·   강공격 ½칸   ·   저스트 가드 1칸`);
   line(right, -66, '절명타로 마지막 타격의 피해를 45% 높이고 1칸 충전');
@@ -97,9 +97,9 @@ export function battleGuide(
     38,
     arena
       ? '한 무리마다 HP 15와 일식 1칸 회복   ·   남은 초당 100점'
-      : solo
-        ? '성수 정화 · 기름병 화염 · 해머 기절 · 실비아 슬라이드 소매치기'
-        : '성수 정화 · 기름/해머 전략 · 쓰러진 동료 곁에 서면 현장 부활'
+      : cls.id === 'mage'
+        ? '보급품으로 주문 재충전 · 치유 물약은 6번에 보관'
+        : `공격 아이템 공통 대기 ${ATTACK_ITEM_COOLDOWN_MS / 1000}초 · ${solo ? '성수 정화 · 기름병 화염' : '쓰러진 동료 곁에서 부활 지원'}`
   );
   category(right, 73, cls.nameKo + '   ◆   ' + cls.passiveNameKo);
   line(right, 104, cls.passiveSummaryKo, cls.accentHex);

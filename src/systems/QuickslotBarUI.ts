@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { isAttackItem } from '../data/items';
 import { UI_FONT } from './BattleHud';
 import { RingItemId, WeaponId } from '../types/game';
 import { WEAPON_MAP } from '../data/weapons';
@@ -26,19 +27,20 @@ interface QuickslotNode {
   flashMs: number;
 }
 
-export const QUICK_ITEMS: ReadonlyArray<{ keyNum: 1 | 2 | 3 | 4 | 5 | 6; itemId: RingItemId; shortKo: string; iconKey: string }> = [
+// Keep the familiar keys when a supply is removed. Spell slots occupy
+// 1–5, so Leonis carries the same potion on the next free key.
+const potion = { itemId: 'potion', shortKo: '물약', iconKey: 'icon_potion' } as const;
+type SupplyKey = { keyNum: QuickSlotKey; itemId: RingItemId; shortKo: string; iconKey: string };
+const QUICK_ITEMS: readonly SupplyKey[] = [
   { keyNum: 1, itemId: 'dagger', shortKo: '단검', iconKey: 'icon_dagger' },
   { keyNum: 2, itemId: 'holy_water', shortKo: '성수', iconKey: 'icon_holy_water' },
   { keyNum: 3, itemId: 'burning_oil', shortKo: '기름', iconKey: 'icon_burning_oil' },
-  { keyNum: 4, itemId: 'war_hammer', shortKo: '해머', iconKey: 'icon_war_hammer' },
-  { keyNum: 5, itemId: 'potion', shortKo: '물약', iconKey: 'icon_potion' },
+  { keyNum: 5, ...potion },
   { keyNum: 6, itemId: 'magic_scroll', shortKo: '마법', iconKey: 'icon_scroll' },
 ];
+const MAGE_ITEMS: readonly SupplyKey[] = [{ keyNum: 6, ...potion }];
+export const quickItems = (mage: boolean) => mage ? MAGE_ITEMS : QUICK_ITEMS;
 
-/**
- * Five spells for the mage, or four supplies and a weapon switch for other heroes.
- * Positioned directly below the score panel.
- */
 export class QuickslotBarUI {
   private scene: Phaser.Scene;
   private container: Phaser.GameObjects.Container;
@@ -52,11 +54,11 @@ export class QuickslotBarUI {
     const slotH = 36;
     const cy = topY + slotH / 2;
 
+    // Six 47px slots + five 2px gutters match the 292px score panel.
+    const slotW = 47;
+    const gap = 2;
+    const startX = centerX - 146 + slotW / 2;
     if (spells) {
-      const slotW = 55;
-      const gap = 4;
-      const totalW = slotW * 5 + gap * 4;
-      const startX = centerX - totalW / 2 + slotW / 2;
       for (const spell of MAGE_SPELLS) {
         const x = startX + (spell.slot - 1) * (slotW + gap);
         const bg = scene.add.rectangle(x, cy, slotW, slotH, 0x101626, 0.93)
@@ -65,30 +67,23 @@ export class QuickslotBarUI {
           .on('pointerdown', () => spells(spell.slot));
         const icon = spellImage(scene, spell.icon, x + 3, cy - 5, 26, 23);
         if (spell.id === 'frost') icon.setTint(spell.tint);
-        const textStyle = { fontFamily: UI_FONT, resolution: 2, fontSize: '10px', fontStyle: 'bold', stroke: '#060811', strokeThickness: 2 };
-        const keyBadge = scene.add.text(x - 24, cy - 17, String(spell.slot), {
+        const textStyle = { fontFamily: UI_FONT, resolution: 2, fontSize: '9px', fontStyle: 'bold', stroke: '#060811', strokeThickness: 2 };
+        const keyBadge = scene.add.text(x - 21, cy - 17, String(spell.slot), {
           ...textStyle, color: '#ffe5a5', fontSize: '11px',
         });
-        const label = scene.add.text(x - 25, cy + 17, spell.shortKo, {
+        const label = scene.add.text(x - 22, cy + 17, spell.shortKo, {
           ...textStyle, color: '#eaf6ff',
         }).setOrigin(0, 1);
-        const countTxt = scene.add.text(x + 25, cy + 17, '◆', {
+        const countTxt = scene.add.text(x + 22, cy + 17, '◆', {
           ...textStyle, color: '#ffe5a5',
         }).setOrigin(1, 1);
         this.container.add([bg, icon, keyBadge, label, countTxt]);
         this.nodes.push({ keyNum: spell.slot, bg, icon, keyBadge, label, countTxt, flashMs: 0 });
       }
-      return;
     }
 
-    // 7 slots × 40px + 6 × 2px = 292px (exact width of top-center score plate)
-    const slotW = 40;
-    const gap = 2;
-    const totalW = slotW * 7 + gap * 6;
-    const startX = centerX - totalW / 2 + slotW / 2;
-
-    QUICK_ITEMS.forEach((def, idx) => {
-      const sx = startX + idx * (slotW + gap);
+    quickItems(!!spells).forEach((def) => {
+      const sx = startX + this.nodes.length * (slotW + gap);
       const bg = scene.add
         .rectangle(sx, cy, slotW, slotH, 0x0b0d19, 0.9)
         .setStrokeStyle(1.5, 0x704156)
@@ -138,8 +133,9 @@ export class QuickslotBarUI {
       });
     });
 
+    if (spells) return;
     // Slot 7: Cycle owned primary weapon
-    const wx = startX + 6 * (slotW + gap);
+    const wx = startX + this.nodes.length * (slotW + gap);
     const wBg = scene.add
       .rectangle(wx, cy, slotW, slotH, 0x170d24, 0.9)
       .setStrokeStyle(1.5, 0x6c4c8c)
@@ -196,6 +192,7 @@ export class QuickslotBarUI {
 
   public syncSpells(remainingMs: readonly number[]): void {
     for (const node of this.nodes) {
+      if (node.itemId) continue;
       const ms = remainingMs[node.keyNum - 1];
       const spell = MAGE_SPELLS[node.keyNum - 1];
       const ready = ms <= 0;
@@ -215,8 +212,7 @@ export class QuickslotBarUI {
     items: Array<{ id: RingItemId; count: number }>,
     equippedWeaponId: WeaponId,
     ownedWeaponCount: number,
-    daggerCooldownMs = 0,
-    hammerCooldownMs = 0
+    attackItemCooldownMs = 0
   ): void {
     for (const node of this.nodes) {
       if (node.isWeapon) {
@@ -231,7 +227,7 @@ export class QuickslotBarUI {
       } else if (node.itemId) {
         const entry = items.find((it) => it.id === node.itemId);
         const count = entry?.count ?? 0;
-        const cdMs = node.itemId === 'dagger' ? daggerCooldownMs : node.itemId === 'war_hammer' ? hammerCooldownMs : 0;
+        const cdMs = isAttackItem(node.itemId) ? attackItemCooldownMs : 0;
         if (cdMs > 0) {
           node.countTxt.setText((Math.ceil(cdMs / 100) / 10).toFixed(1)).setColor('#ffc78c');
           node.icon.setAlpha(0.32);

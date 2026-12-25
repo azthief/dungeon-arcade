@@ -31,7 +31,7 @@ export const CHARMS: Record<CharmId, Charm> = {
   },
   stage2b: {
     nameKo: '달빛 책갈피',
-    descKo: '직업 특수기의 재사용 시간이 20% 줄어듭니다.',
+    descKo: '직업 특수기의 충전에 필요한 게이지가 20% 줄어듭니다.',
     price: 260,
     iconKey: 'charm_stage2b',
     gem: '#df90ff',
@@ -64,7 +64,7 @@ export const CHARMS: Record<CharmId, Charm> = {
 };
 
 export function charmDescription(id: CharmId, hero: ClassId): string {
-  if (hero === 'mage' && id === 'stage2a') return '보급품을 주우면 주문 대기 시간이 2초 더 줄어듭니다.';
+  if (hero === 'mage' && id === 'stage2a') return '물약 회복량 65% · 보급품 획득 시 주문 대기 시간 2초 추가 단축';
   return CHARMS[id].descKo;
 }
 

@@ -47,7 +47,7 @@ import { drawSpawnWarnings, entranceColor } from '../graphics/SpawnWarnings';
 import { Impact, ImpactKind, impactProfiles, showImpact } from '../graphics/Impact';
 import { CLASS_MAP } from '../data/classes';
 import { DAWN_SHARD } from '../data/charms';
-import { createInitialRingSlots, DAGGER_COOLDOWN_MS, HAMMER_COOLDOWN_MS } from '../data/items';
+import { ATTACK_ITEM_COOLDOWN_MS, createInitialRingSlots, isAttackItem } from '../data/items';
 import {
   advanceCursedWeapon,
   applyCurseRecoilDamage,
@@ -77,7 +77,6 @@ import {
   canDisarmChestTrap,
   CHEST_TRAPS,
   disarmChestReward,
-  HammerStunTracker,
   oilFireDamage,
   PickpocketTracker,
   SLIDE_PICKPOCKET_BOSS_RX,
@@ -85,7 +84,6 @@ import {
   SLIDE_PICKPOCKET_ENEMY_RX,
   SLIDE_PICKPOCKET_ENEMY_RY,
   TRAP_ARROW,
-  WAR_HAMMER_ENEMY_STUN_MS,
 } from '../systems/TrapAndThief';
 import { CoopReviveTracker, REVIVE_RADIUS_X, REVIVE_RADIUS_Y } from '../systems/CoopRevive';
 import { MAGE_SPELLS, type SpellSlot } from '../data/mageSpells';
@@ -112,7 +110,7 @@ import { ARCADE_PIPELINE_KEY, getArcadePostFX } from '../graphics/Pipelines';
 import { createGothicPortraitFrame } from '../graphics/PortraitUI';
 import { createEmptyInputSnapshot, InputManager, InputSnapshot, mergeCombatPresses } from '../systems/InputManager';
 import { RingMenuUI } from '../systems/RingMenuUI';
-import { QUICK_ITEMS, QuickSlotKey, QuickslotBarUI } from '../systems/QuickslotBarUI';
+import { quickItems, QuickSlotKey, QuickslotBarUI } from '../systems/QuickslotBarUI';
 import { Player, PlayerCallbacks, PlayerHitboxEvent } from '../entities/Player';
 import { Enemy, EnemySlashStyle } from '../entities/Enemy';
 import { preloadBossArt } from '../graphics/boss/BossArtwork';
@@ -257,7 +255,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected projectiles: Projectile[] = [];
   protected firePools: HolyFirePool[] = [];
   private readonly burnOwners = new WeakMap<Enemy, PartyMemberState>();
-  private hammerTracker = new HammerStunTracker();
   private pickpocketTracker = new PickpocketTracker();
   private reviveTracker = new CoopReviveTracker();
   private sunBell = new SunBellTracker();
@@ -366,6 +363,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   protected hpTrailFill!: Phaser.GameObjects.Rectangle;
   protected hpText!: Phaser.GameObjects.Text;
   protected spBarFill!: Phaser.GameObjects.Rectangle;
+  private spStatus!: Phaser.GameObjects.Text;
   protected scoreText!: Phaser.GameObjects.Text;
   protected goldText!: Phaser.GameObjects.Text;
   protected comboText!: Phaser.GameObjects.Text;
@@ -450,7 +448,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.bossHudFadeOut = false;
     this.projectiles = [];
     this.firePools = [];
-    this.hammerTracker = new HammerStunTracker();
     this.pickpocketTracker = new PickpocketTracker();
     this.reviveTracker.reset();
     this.sunBell.reset();
@@ -583,6 +580,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.player.setHeroProgress(carry?.heroLevel, carry?.heroXp, carry?.cursedSwings);
     this.player.dragonSlain = Boolean(carry?.dragonSlain);
     this.player.eclipse.restore(carry?.eclipsePoints);
+    this.player.restoreSpecialCharge(carry?.specialRatio);
     this.player.restoreSpellCooldowns(carry?.spellCooldownsMs);
     this.player.equipWeapon(this.equippedWeaponId);
     carry?.unlockedSkills?.forEach((sk) => this.player.unlockSkill(sk));
@@ -653,6 +651,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         p.setHeroProgress(mCarry?.heroLevel, mCarry?.heroXp, mCarry?.cursedSwings);
         p.dragonSlain = Boolean(mCarry?.dragonSlain || this.dragonSlain);
         p.eclipse.restore(mCarry?.eclipsePoints);
+        p.restoreSpecialCharge(mCarry?.specialRatio);
         p.restoreSpellCooldowns(mCarry?.spellCooldownsMs);
         p.equipWeapon(mEquipped);
         mCarry?.unlockedSkills?.forEach((sk) => p.unlockSkill(sk));
@@ -1548,6 +1547,9 @@ export abstract class BaseStageScene extends Phaser.Scene {
       .text(95, 51, `[U]  ${cls.specialNameKo}`, { fontFamily: UI_FONT, resolution: 2, fontSize: '11px', color: '#cab7c2' })
       .setScrollFactor(0)
       .setDepth(6001);
+    this.spStatus = this.add
+      .text(337, 51, '', { fontFamily: UI_FONT, resolution: 2, fontSize: '11px', fontStyle: 'bold' })
+      .setOrigin(1, 0).setScrollFactor(0).setDepth(6001);
     this.add
       .rectangle(94, 68, this.hudSpBarWidth + 2, 9, 0x1e1326)
       .setOrigin(0, 0)
@@ -1704,8 +1706,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.add.rectangle(width/2, height-16, width, 32, 0x090913, 0.88).setScrollFactor(0).setDepth(6003);
     this.add.text(width/2, height-16,
       this.classId === 'mage'
-        ? 'WASD 이동    Shift 대시    J 공격    K 점프    L 가드    U 특수기    R 돌파    1~5 주문    Tab 링    H 도움말'
-        : 'WASD 이동    Shift 대시    J 공격    K 점프    L 가드    U 특수기    R 돌파    1~7 퀵슬롯    Tab 링    H 도움말',
+        ? 'WASD 이동    Shift 대시    J 공격    K 점프    L 가드    U 특수기    R 돌파    1~5 주문    6 물약    Tab 링    H 도움말'
+        : 'WASD 이동    Shift 대시    J 공격    K 점프    L 가드    U 특수기    R 돌파    1~3 / 5~7 퀵슬롯    Tab 링    H 도움말',
       { fontFamily: UI_FONT, fontSize: '13px', fontStyle: 'bold', resolution: 2, color: '#ead9bb' }
     ).setOrigin(0.5).setScrollFactor(0).setDepth(6004);
 
@@ -1863,7 +1865,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     const spRatio = this.player.getSpecialReadyRatio();
     this.spBarFill.setDisplaySize(Math.round(this.hudSpBarWidth * spRatio), 7);
-    this.spBarFill.setFillStyle(spRatio >= 1 ? 0xffe066 : this.player.classDef.accentColor);
+    const auto = this.player.eclipse.activeMs > 0;
+    this.spBarFill.setFillStyle(spRatio >= 1 ? 0xffe066 : auto ? 0xff9950 : this.player.classDef.accentColor);
+    const status = spRatio >= 1 ? '발동 가능' : (auto ? '자동 충전  ' : '적중 충전  ') + Math.floor(spRatio * 100) + '%';
+    if (this.spStatus.text !== status) {
+      this.spStatus.setText(status).setColor(spRatio >= 1 ? '#ffe066' : auto ? '#ffb36e' : '#cfdaee');
+    }
 
     const wDef = this.player.getEquippedWeapon();
     const wName = wDef.nameKo;
@@ -1928,13 +1935,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
     if (this.classId === 'mage') {
       this.quickslotBar?.syncSpells(this.player.spellTimersForHud);
-    } else if (this.quickslotBar) {
+    }
+    if (this.quickslotBar) {
       this.quickslotBar.sync(
         this.ringMenu.getItemSlots(),
         this.equippedWeaponId,
         this.ownedWeapons.length,
-        this.player.daggerCooldownMs,
-        this.player.hammerCooldownMs
+        this.player.attackItemCooldownMs
       );
     }
 
@@ -2061,8 +2068,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected canUseConsumableItem(p: Player, itemId: string): boolean {
     if (p.awakened && itemId === 'potion') return false;
-    if (itemId === 'dagger' && p.daggerCooldownMs > 0) return false;
-    if (itemId === 'war_hammer' && p.hammerCooldownMs > 0) return false;
+    if (isAttackItem(itemId) && p.attackItemCooldownMs > 0) return false;
     return p.alive && p.z <= 2 && !p.isKnockedDown() && p.knockdownTimer <= 0 &&
       !p.isSleeping() && !p.captureKind && p.stunTimer <= 0;
   }
@@ -2131,12 +2137,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   private useQuickSlot(slot: QuickSlotKey): void {
-    if (this.classId === 'mage') {
-      if (slot <= 5) this.triggerSpell(slot as SpellSlot);
-    } else if (slot === 7) {
+    const mage = this.classId === 'mage';
+    if (mage && slot <= 5) {
+      this.triggerSpell(slot as SpellSlot);
+    } else if (!mage && slot === 7) {
       this.triggerCycleWeapon();
     } else {
-      const entry = QUICK_ITEMS[slot - 1];
+      const entry = quickItems(mage).find(item => item.keyNum === slot);
       if (entry) this.triggerQuickItem(entry.itemId);
     }
   }
@@ -2220,15 +2227,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected triggerQuickItem(itemId: RingItemId): void {
     if (this.stageEnded || this.secretRoomEntering || !this.player.alive) return;
+    const keyNum = quickItems(this.classId === 'mage').find(entry => entry.itemId === itemId)?.keyNum;
+    if (!keyNum) return;
     if (!this.canUseConsumableItem(this.player, itemId)) {
       // The quick slot shows recovery continuously. Don't spam popups on repeated taps.
-      const onCooldown =
-        (itemId === 'dagger' && this.player.daggerCooldownMs > 0) ||
-        (itemId === 'war_hammer' && this.player.hammerCooldownMs > 0);
-      if (!onCooldown) this.notifyItemBlocked(this.player);
+      if (!isAttackItem(itemId) || !this.player.attackItemCooldownMs) this.notifyItemBlocked(this.player);
       return;
     }
-    const keyNum = QUICK_ITEMS.find(entry => entry.itemId === itemId)!.keyNum;
 
     if (coopManager.isGuest()) {
       if (this.ringMenu.getItemCount(itemId) <= 0) {
@@ -2315,7 +2320,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.queueNetEvent({ t: 'proj_hit', kind, x: Math.round(x), y: Math.round(y), poison: poison || undefined });
   }
 
-  protected registerComboHit(): void {
+  // Only direct, damaging contacts credit the attacking hero. A class
+  // special, a lingering damage tick or a trap can still extend the combo.
+  protected registerComboHit(chargingHero?: Player): void {
+    chargingHero?.chargeSpecialOnHit();
     this.merit.hit();
     this.comboCount++;
     this.comboDecayMs = 2600;
@@ -2728,6 +2736,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
       }
       if (Math.abs(enemy.x - evt.x) <= evt.rangeX && Math.abs(enemy.groundY - evt.groundY) <= evt.rangeY) {
         hitSet?.add(enemy);
+        if (enemy.tryCaptainGuard(evt.facing, evt.launchZ, evt.stunMs)) {
+          const x = enemy.x + enemy.facing * 28, y = enemy.groundY - enemy.z - 48;
+          contact(x, y, 0xffdf77, 'block');
+          this.spawnHitSparks(x, y, 0xffdf77, 12);
+          continue;
+        }
         const wasAirborneBat = enemy.enemyType === 'blood_bat' && enemy.z > 18;
         const wasDowned = enemy.knockdownTimer > 0 && enemy.z <= 12;
         const guarded = enemy.isFrontalGuarding(evt.facing) && evt.launchZ <= 120 && !(evt.stunMs && evt.stunMs > 0);
@@ -2757,7 +2771,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const shownDmg = guarded ? hpBefore - enemy.hp : dmg;
         contact(enemy.x - 12 * evt.facing, enemy.groundY - enemy.z - sparkYOffset, guarded ? 0x9ce6ff : res.resisted ? 0x9eb4cc : otgProc ? 0xffe478 : isCrit ? 0xff4da6 : baseSparkColor,
           guarded || res.resisted ? 'block' : died || isCrit || otgProc ? 'finish' : kind);
-        this.registerComboHit();
+        this.registerComboHit(guarded ? undefined : actorPlayer);
         this.spawnHitSparks(
           enemy.x,
           enemy.groundY - enemy.z - sparkYOffset,
@@ -2854,7 +2868,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           contact(matchedTarget.x, matchedTarget.groundY - (evt.isLowSweep ? 20 : 58),
             res.resisted ? 0x9eb4cc : isCrit || partMult > 1.2 ? 0xff4da6 : isFistPart ? 0xffbe55 : baseSparkColor,
             res.resisted ? 'block' : died || isCrit || partMult > 1.2 ? 'finish' : kind);
-          this.registerComboHit();
+          this.registerComboHit(shown > 0 ? actorPlayer : undefined);
           this.spawnHitSparks(
             matchedTarget.x,
             matchedTarget.groundY - (evt.isLowSweep ? 20 : 58),
@@ -3103,7 +3117,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const bossStunMs = isJustGuard ? 550 : 320;
       this.drawRingBurstVfx(cx, player.groundY - 34, rx, 0xffe066, 360);
       this.drawGroundShockwaveEllipseVfx(cx, player.groundY, rx, ry * 0.7, 0xffb842, 340);
-      this.damageEnemiesInRadius(cx, player.groundY, rx, ry, dmg, 240, isJustGuard ? 185 : 0, 0xffe875, 1.25, stunMs, bossStunMs);
+      this.damageEnemiesInRadius(cx, player.groundY, rx, ry, dmg, 240, isJustGuard ? 185 : 0, 0xffe875, 1.25, stunMs, bossStunMs, 'physical', false, this.getPartyMemberByPlayer(player));
     }
   }
 
@@ -3161,7 +3175,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const damage = Math.round(atk * 0.72);
     if (player.berserk) this.hitAllies(player, player.x, player.groundY, 122, 60, damage, 115, 0, true);
     this.damageEnemiesInRadius(player.x, player.groundY, 122, 60, damage, 115, 0, 0xff6e26,
-      1.0, 0, 0, 'physical', true, this.getPartyMemberByPlayer(player), 'fire');
+      1.0, 0, 0, 'physical', true, this.getPartyMemberByPlayer(player), 'fire', 'special');
   }
 
   protected handleWitchHunterAirStep(player: Player): void {
@@ -3232,7 +3246,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.drawGroundShockwaveEllipseVfx(px, py, 76, 34, 0xffe066, 320);
           this.cameras.main.shake(100, 0.006);
           this.damageEnemiesInRadius(px, py, 82, 52, Math.round(atk * 1.45),
-            210, 275, 0xffe066, 1.25, 0, 0, 'divine', true, this.getPartyMemberByPlayer(player), 'holy');
+            210, 275, 0xffe066, 1.25, 0, 0, 'divine', true, this.getPartyMemberByPlayer(player), 'holy', 'special');
         });
       });
     } else if (id === 'mercenary') {
@@ -3252,7 +3266,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           this.drawPillarVfx(cx, y, 80, 0xfff7bd, 0x38d4fa, 430);
           this.drawGroundShockwaveEllipseVfx(cx, y, 110, 54, 0x69edff, 350);
           this.damageEnemiesInRadius(cx, y, 108, 65, Math.round(atk * 1.65),
-            110, 145, 0x67eadf, 1, 280, 80, 'magic', false, actor);
+            110, 145, 0x67eadf, 1, 280, 80, 'magic', false, actor, 'physical', 'special');
         });
       }
     } else {
@@ -3261,7 +3275,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.sanctuaryZones.push(zone);
       this.drawRingBurstVfx(player.x, player.groundY - 20, 146, 0xffe066, 460);
       // Immediate initial Turn Undead pulse
-      this.damageEnemiesInRadius(player.x, player.groundY, 136, 64, Math.round(atk * 1.15), 270, 190, 0xd89eff, 1.65, 0, 0, 'divine', false, this.getPartyMemberByPlayer(player), 'holy');
+      this.damageEnemiesInRadius(player.x, player.groundY, 136, 64, Math.round(atk * 1.15), 270, 190, 0xd89eff, 1.65, 0, 0, 'divine', false, this.getPartyMemberByPlayer(player), 'holy', 'special');
     }
   }
 
@@ -3312,7 +3326,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (Math.abs(dy) > 8) {
           enemy.vy = Math.sign(dy) * 95;
         }
-        this.registerComboHit();
+        this.registerComboHit(enemy.hp < before ? player : undefined);
         this.spawnHitSparks(enemy.x, enemy.groundY - 40, res.resisted ? 0x9eb4cc : cls.accentColor, res.resisted ? 6 : 12);
         this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}!`, res.resisted ? '#9db8d2' : '#ffe885', res.resisted ? '16px' : '21px');
         if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
@@ -3335,7 +3349,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const died = boss.takeDamage(dmg, dir, 320, 250);
         if (boss.hp < prevHp) {
           if (cls.id === 'mercenary') boss.applyBurn(1, 3);
-          this.registerComboHit();
+          this.registerComboHit(player);
           this.spawnHitSparks(boss.x, boss.groundY - 58, res.resisted ? 0x9eb4cc : cls.accentColor, res.resisted ? 7 : 14);
           this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}!`, res.resisted ? '#9db8d2' : '#ffe885', res.resisted ? '16px' : '22px');
           if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(boss, res.labelKo, res.colorHex);
@@ -3399,8 +3413,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
   protected executeRingItem(itemId: string, actor?: PartyMemberState): void {
     const p = actor?.player ?? this.player;
+    if (isAttackItem(itemId)) p.attackItemCooldownMs = ATTACK_ITEM_COOLDOWN_MS;
     if (itemId === 'dagger') {
-      p.daggerCooldownMs = DAGGER_COOLDOWN_MS;
       soundEngine.playSwing(1.55);
       this.queueNetEvent({ t: 'sfx', name: 'swing', arg: 1.55 });
       this.spawnPlayerProjectile('dagger', p.x + p.facing * 26, p.groundY, p.z + 36, p.facing * 600, 0, p.scaleAwakenedAttack(24), false, 0, 1.0, p);
@@ -3412,11 +3426,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
       soundEngine.playSwing(1.0);
       this.queueNetEvent({ t: 'sfx', name: 'swing', arg: 1.0 });
       this.spawnPlayerProjectile('oil_flask', p.x + p.facing * 20, p.groundY, p.z + 42, p.facing * 265, 285, 0, false, 0, 1.0, p);
-    } else if (itemId === 'war_hammer') {
-      p.hammerCooldownMs = HAMMER_COOLDOWN_MS;
-      soundEngine.playSwing(0.75);
-      this.queueNetEvent({ t: 'sfx', name: 'swing', arg: 0.75 });
-      this.spawnPlayerProjectile('war_hammer', p.x + p.facing * 24, p.groundY, p.z + 38, p.facing * 460, 0, p.scaleAwakenedAttack(34), false, 0, 1.0, p);
     } else if (itemId === 'potion') {
       soundEngine.playHeal();
       this.queueNetEvent({ t: 'sfx', name: 'heal' });
@@ -3461,7 +3470,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.damageAllVisibleEnemies(damage, 310, 0xff5a36, 1.15, true, actor, 'fire');
     } else if (cls.id === 'witchhunter') {
       soundEngine.playLightning();
-      this.castLightningChain(p.x, p.groundY - 40, 12, p.scaleAwakenedAttack(Math.round(cls.stats.atk * 4.1)), 0x80e5ff);
+      this.castLightningChain(p.x, p.groundY - 40, 12, p.scaleAwakenedAttack(Math.round(cls.stats.atk * 4.1)), 0x80e5ff, false, undefined, actor);
     } else {
       const healed = p.heal(Math.round(p.maxHp * 0.4));
       if (healed > 0) this.spawnFloatingText(p.x, p.groundY - 82, `+${healed} HP`, '#78ffaa', '19px');
@@ -3496,8 +3505,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
     damageType: 'physical' | 'magic' | 'divine' | 'holy_water' = 'physical',
     inflictsBurn = false,
     actor?: PartyMemberState,
-    element: AttackElement = damageType === 'holy_water' || damageType === 'divine' ? 'holy' : inflictsBurn ? 'fire' : 'physical'
+    element: AttackElement = damageType === 'holy_water' || damageType === 'divine' ? 'holy' : inflictsBurn ? 'fire' : 'physical',
+    source: 'attack' | 'special' = 'attack'
   ): Enemy | BossBase | undefined {
+    const attacker = source === 'attack' && damageType !== 'holy_water' ? actor?.player : undefined;
     let contact: Enemy | BossBase | undefined;
     for (const enemy of this.enemies) {
       if (!enemy.alive || (damageType === 'holy_water' && enemy.enemyType === 'flaming_sword')) continue;
@@ -3507,11 +3518,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const res = applyElementalResistance(rawDmg, element, enemy.elementalResistances);
         const dmg = res.damage;
         const hpBefore = enemy.hp;
+        const blocked = launchZ <= 120 && stunMs <= 0 && enemy.isFrontalGuarding(dir);
         const died = enemy.takeDamage(dmg, dir, knockX, launchZ, stunMs);
         if (hpBefore === enemy.hp) continue;
         if (inflictsBurn) this.igniteEnemy(enemy, actor);
         if (!contact || died) contact = enemy;
-        this.registerComboHit();
+        this.registerComboHit(blocked ? undefined : attacker);
         this.spawnHitSparks(enemy.x, enemy.groundY - 40, res.resisted ? 0x9eb4cc : sparkColor, res.resisted ? 5 : 10);
         this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}`, res.resisted ? '#9db8d2' : '#ffe285', res.resisted ? '14px' : '19px');
         if (res.resisted && res.labelKo && res.colorHex) {
@@ -3539,7 +3551,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           if (boss.hp < prevHp) {
             if (inflictsBurn) boss.applyBurn();
             if (!contact || died) contact = boss;
-            this.registerComboHit();
+            this.registerComboHit(attacker);
             this.spawnHitSparks(boss.x, boss.groundY - 58, res.resisted ? 0x9eb4cc : sparkColor, res.resisted ? 6 : 12);
             this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}`, res.resisted ? '#9db8d2' : '#ffe285', res.resisted ? '15px' : '21px');
             if (res.resisted && res.labelKo && res.colorHex) {
@@ -3571,7 +3583,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       const before = enemy.hp;
       const died = enemy.takeDamage(dmg, dir, 220, launchZ);
       if (inflictsBurn && enemy.hp < before) this.igniteEnemy(enemy, actor);
-      this.registerComboHit();
+      this.registerComboHit(enemy.hp < before ? actor?.player : undefined);
       this.spawnHitSparks(enemy.x, enemy.groundY - 40, res.resisted ? 0x9eb4cc : sparkColor, res.resisted ? 5 : 10);
       this.spawnFloatingText(enemy.x, enemy.getLabelY(), `${dmg}!`, res.resisted ? '#9db8d2' : '#ffe88a', res.resisted ? '15px' : '20px');
       if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(enemy, res.labelKo, res.colorHex);
@@ -3590,7 +3602,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         const died = boss.takeDamage(dmg, dir, 180, launchZ);
         if (boss.hp < prevHp) {
           if (inflictsBurn) boss.applyBurn();
-          this.registerComboHit();
+          this.registerComboHit(actor?.player);
           this.spawnHitSparks(boss.x, boss.groundY - 60, res.resisted ? 0x9eb4cc : sparkColor, res.resisted ? 7 : 14);
           this.spawnFloatingText(boss.x, boss.getLabelY(), `${prevHp - boss.hp}!`, res.resisted ? '#9db8d2' : '#ffe88a', res.resisted ? '16px' : '22px');
           if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(boss, res.labelKo, res.colorHex);
@@ -3670,7 +3682,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (!died && applyShockStun && !res.resisted && entry.isBoss) {
           (entry.target as BossBase).applyStun(520);
         }
-        this.registerComboHit();
+        this.registerComboHit(actor?.player);
         this.spawnHitSparks(tx, ty, res.resisted ? 0x9eb4cc : color, res.resisted ? 5 : 10);
         this.spawnFloatingText(tx, entry.target.getLabelY(), `${prevHp - entry.target.hp}⚡`, res.resisted ? '#9db8d2' : '#d8a6ff', res.resisted ? '14px' : '19px');
         if (res.resisted && res.labelKo && res.colorHex) {
@@ -3714,7 +3726,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected spawnPlayerProjectile(
-    kind: 'dagger' | 'silver_bolt' | 'holy_orb' | 'holy_flask' | 'oil_flask' | 'war_hammer',
+    kind: 'dagger' | 'silver_bolt' | 'holy_orb' | 'holy_flask' | 'oil_flask',
     x: number,
     groundY: number,
     z: number,
@@ -4237,8 +4249,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           dagger: 'dagger_pack',
           holy_water: 'holy_water_pack',
           burning_oil: 'oil_pack',
-          war_hammer: 'hammer_pack',
-          potion: 'meat',
+          potion: 'potion_pack',
           magic_scroll: 'scroll',
         };
         this.pickups.push(new FieldPickup(this, dropMap[enemy.stolenItemId], enemy.x + 24, enemy.groundY));
@@ -4586,6 +4597,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       hp: recoveredHp,
       lastStand: recoverHpBonus ? undefined : this.player.lastStand,
       eclipsePoints: this.player.eclipse.points,
+      specialRatio: this.player.getSpecialReadyRatio(),
       maxHp: this.player.maxHp,
       score: this.score,
       gold: this.gold,
@@ -4625,6 +4637,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           hp: recoveredHp,
           lastStand: recoverHpBonus ? undefined : m.player.lastStand,
           eclipsePoints: m.player.eclipse.points,
+          specialRatio: m.player.getSpecialReadyRatio(),
           maxHp: m.player.maxHp,
           score: m.score,
           gold: m.gold,
@@ -4698,6 +4711,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.player.setHeroProgress(updated.heroLevel, updated.heroXp, updated.cursedSwings);
     this.player.dragonSlain = Boolean(updated.dragonSlain || this.dragonSlain);
     this.player.eclipse.restore(updated.eclipsePoints);
+    this.player.restoreSpecialCharge(updated.specialRatio);
     this.player.restoreSpellCooldowns(updated.spellCooldownsMs);
     this.score = updated.score;
     this.gold = updated.gold;
@@ -4731,6 +4745,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
           m.player.equipCharms(mc.charms);
           m.player.setHeroProgress(mc.heroLevel, mc.heroXp, mc.cursedSwings);
           m.player.eclipse.restore(mc.eclipsePoints);
+          m.player.restoreSpecialCharge(mc.specialRatio);
           m.player.restoreSpellCooldowns(mc.spellCooldownsMs);
           m.gold = mc.gold;
           m.score = mc.score;
@@ -4889,8 +4904,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       onHitEnemiesInRadius: (x, gy, rx, ry, dmg, kx, lz, color, undeadMult = 1.15, stunMs = 0, fiery = false) => {
         this.damageEnemiesInRadius(x, gy, rx, ry, dmg, kx, lz, color, undeadMult, stunMs, 0, 'physical', fiery);
       },
-      onHitPlayer: (targetP, dmg, sx, kx, lz, magic) => {
-        this.applyDamageToPlayer(dmg, sx, kx, lz, targetP, { magic });
+      onHitPlayer: (targetP, dmg, sx, kx, lz, magic, unblockable) => {
+        this.applyDamageToPlayer(dmg, sx, kx, lz, targetP, { magic, unblockable });
       },
       onSpawnReinforcement: (type, sx, sy) => {
         if (!this.stageEnded && !this.bossDefeated) {
@@ -5050,7 +5065,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
           dagger: '투척 단검',
           holy_water: '성수병',
           burning_oil: '기름병',
-          war_hammer: '전투 해머',
           potion: '치유 물약',
           magic_scroll: '마법 스크롤',
         };
@@ -5285,6 +5299,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     drawSpawnWarnings(this.spawnWarnings, this.waveDirector.warnings);
     for (const { type, x, groundY } of arrivals) {
       const enemy = this.spawnRegularEnemy(type, x, groundY);
+      if (this.encounter?.kind === 'captain' && type === 'mirror_knight') enemy.promoteCaptain();
       enemy.enterFormation(this.getNearestAlivePlayer(x, groundY).x,
         this.stageDef.worldWidth > this.scale.width ? this.stageDef.id : undefined);
       const hue = enemy.formationColor ?? entranceColor(type);
@@ -5753,9 +5768,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.player.x,
       this.player.groundY - this.player.z,
       realDtSec,
-      this.player.daggerCooldownMs,
-      this.player.spellTimersForHud,
-      this.player.hammerCooldownMs
+      this.player.attackItemCooldownMs,
+      this.player.spellTimersForHud
     );
 
     // A short tap during hitstop must still queue the next combo step on resume.
@@ -6407,7 +6421,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
 
       if (proj.fromPlayer) {
         if (proj.kind === 'holy_flask' || proj.kind === 'oil_flask') continue;
-        if (proj.ownerPlayer?.berserk && (proj.kind === 'dagger' || proj.kind === 'war_hammer')) {
+        if (proj.ownerPlayer?.berserk && proj.kind === 'dagger') {
           const ally = this.partyMembers.find(({ player }) => player !== proj.ownerPlayer && player.alive &&
             Math.abs(player.x - proj.x) <= 34 && Math.abs(player.groundY - proj.groundY) <= 28);
           if (ally && this.applyDamageToPlayer(proj.damage, proj.ownerPlayer.x, 120, 0, ally.player)) {
@@ -6426,7 +6440,6 @@ export abstract class BaseStageScene extends Phaser.Scene {
               break;
             }
             // Mirror Shield Sentinel (and guarding Crimson Knight) REFLECT bows & daggers directly back at the shooter!
-            // Heavy War Hammers SHATTER guards and cannot be reflected.
             if ((proj.kind === 'dagger' || proj.kind === 'silver_bolt') && e.canReflectProjectiles(proj.vx)) {
               const shooter = proj.ownerPlayer && proj.ownerPlayer.alive ? proj.ownerPlayer : this.getNearestAlivePlayer(proj.x, proj.groundY);
               proj.reflect(shooter, e.enemyType === 'mirror_knight');
@@ -6437,38 +6450,27 @@ export abstract class BaseStageScene extends Phaser.Scene {
             }
             proj.hitSet.add(e);
             const dir = proj.vx >= 0 ? 1 : -1;
-            const isHammer = proj.kind === 'war_hammer';
-            const wasGuarding = e.isFrontalGuarding(dir) || e.canReflectProjectiles(proj.vx);
-            if (isHammer) e.applyStun(WAR_HAMMER_ENEMY_STUN_MS);
             const projEl = playerProjectileElement(proj.kind, proj.ownerPlayer?.equippedWeaponId);
             const rawDmg = Math.round(proj.damage * (e.isUndead ? proj.undeadBonus : 1.0));
             const res = applyElementalResistance(rawDmg, projEl, e.elementalResistances);
             const dmg = res.damage;
             const hpBefore = e.hp;
-            const guarded = !isHammer && e.isFrontalGuarding(dir);
-            const died = e.takeDamage(dmg, dir, isHammer ? 200 : proj.kind === 'holy_orb' ? 185 : 120, 0, isHammer ? WAR_HAMMER_ENEMY_STUN_MS : 0);
+            const guarded = e.isFrontalGuarding(dir);
+            const died = e.takeDamage(dmg, dir, proj.kind === 'holy_orb' ? 185 : 120, 0);
             if (e.hp === hpBefore) continue;
             const caster = proj.ownerPlayer && this.getPartyMemberByPlayer(proj.ownerPlayer);
             if (proj.inflictsBurn && !guarded) this.igniteEnemy(e, caster, proj.weaponBurnDamage || undefined);
-            soundEngine.playImpact(guarded || res.resisted ? 'block' : died ? 'finish' : isHammer || proj.kind === 'holy_orb' ? 'heavy' : 'light');
-            this.registerComboHit();
-            if (isHammer) {
-              this.hitstopMs = Math.max(this.hitstopMs, 50);
-              this.drawRingBurstVfx(e.x, e.groundY - 38, 62, 0xffd566, 220);
-            }
+            soundEngine.playImpact(guarded || res.resisted ? 'block' : died ? 'finish' : proj.kind === 'holy_orb' ? 'heavy' : 'light');
+            this.registerComboHit(guarded ? undefined : proj.ownerPlayer);
             this.emitProjectileImpact(proj.kind, e.x, e.groundY - 40);
             this.spawnFloatingText(
               e.x,
               e.groundY - 76,
-              isHammer
-                ? wasGuarding
-                  ? `가드 파괴! ${hpBefore - e.hp}`
-                  : `기절! ${hpBefore - e.hp}`
-                : guarded
-                  ? `GUARD ${hpBefore - e.hp}`
-                  : `${dmg}${!res.resisted && e.isUndead && proj.undeadBonus > 1.2 ? '!' : ''}`,
-              res.resisted ? '#9db8d2' : isHammer ? '#ffe278' : proj.kind === 'holy_orb' ? '#e6c2ff' : '#a8ecff',
-              res.resisted ? '14px' : isHammer ? '17px' : '16px'
+              guarded
+                ? `GUARD ${hpBefore - e.hp}`
+                : `${dmg}${!res.resisted && e.isUndead && proj.undeadBonus > 1.2 ? '!' : ''}`,
+              res.resisted ? '#9db8d2' : proj.kind === 'holy_orb' ? '#e6c2ff' : '#a8ecff',
+              res.resisted ? '14px' : '16px'
             );
             if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(e, res.labelKo, res.colorHex);
             if (died) this.onEnemyKilled(e, caster);
@@ -6486,13 +6488,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
             .find((t) => Math.abs(t.x - proj.x) <= t.rx + 8 && Math.abs(t.groundY - proj.groundY) <= t.ry + 8);
           if (matchedTarget) {
             proj.hitSet.add(boss);
-            const isHammer = proj.kind === 'war_hammer';
-            if (!proj.isMagic && !isHammer && this.bossBlocks(boss, Math.sign(proj.vx), false)) {
+            if (!proj.isMagic && this.bossBlocks(boss, Math.sign(proj.vx), false)) {
               proj.destroy();
               break;
             }
             if ((proj.kind === 'holy_orb' && boss.magicImmune) ||
-                (boss.isStoneGuarding() && (proj.kind === 'dagger' || isHammer))) {
+                (boss.isStoneGuarding() && proj.kind === 'dagger')) {
               this.notifyBossMagicImmune(boss);
               if (!proj.piercing) proj.destroy();
             } else {
@@ -6509,36 +6510,22 @@ export abstract class BaseStageScene extends Phaser.Scene {
                 const res = applyElementalResistance(rawDmg, projEl, boss.elementalResistances);
                 const dmg = res.damage;
                 const before = boss.hp;
-                let hammerInterrupt = false;
-                if (isHammer) {
-                  const resStun = this.hammerTracker.resolveBossStunMs(boss, this.game.loop.time);
-                  hammerInterrupt = resStun.fullInterrupt;
-                  boss.applyStun(resStun.stunMs);
-                }
-                const died = boss.takePartDamage(matchedTarget.partId, dmg, dir, isHammer ? 120 : 90, 0);
+                const died = boss.takePartDamage(matchedTarget.partId, dmg, dir, 90, 0);
                 if (proj.inflictsBurn && !isFistPart && boss.hp < before) boss.applyBurn(proj.weaponBurnDamage || undefined);
                 const shown = isFistPart ? dmg : before - boss.hp;
-                soundEngine.playHit(!res.resisted && (isHammer || proj.kind === 'holy_orb'));
-                this.registerComboHit();
-                if (isHammer) {
-                  this.hitstopMs = Math.max(this.hitstopMs, hammerInterrupt ? 68 : 36);
-                  this.drawRingBurstVfx(matchedTarget.x, matchedTarget.groundY - 54, hammerInterrupt ? 88 : 54, 0xffdf6a, 280);
-                }
+                soundEngine.playHit(!res.resisted && proj.kind === 'holy_orb');
+                this.registerComboHit(shown > 0 ? proj.ownerPlayer : undefined);
                 this.emitProjectileImpact(proj.kind, matchedTarget.x, matchedTarget.groundY - 56);
                 this.spawnFloatingText(
                   matchedTarget.x,
                   matchedTarget.groundY - (isFistPart ? 74 : 110),
-                  isHammer
-                    ? hammerInterrupt
-                      ? `강제 기절! ${shown}`
-                      : `강타 ${shown}`
-                    : isFistPart
-                      ? `주먹 ${shown}`
-                      : partMult > 1.2 && !res.resisted
-                        ? `WEAK ${shown}!`
-                        : `${shown}`,
-                  res.resisted ? '#9db8d2' : isHammer ? '#ffe675' : isFistPart ? '#ffbe55' : partMult > 1.2 ? '#ffe866' : proj.kind === 'holy_orb' ? '#e6c2ff' : '#a8ecff',
-                  res.resisted ? '14px' : isHammer ? '18px' : '17px'
+                  isFistPart
+                    ? `주먹 ${shown}`
+                    : partMult > 1.2 && !res.resisted
+                      ? `WEAK ${shown}!`
+                      : `${shown}`,
+                  res.resisted ? '#9db8d2' : isFistPart ? '#ffbe55' : partMult > 1.2 ? '#ffe866' : proj.kind === 'holy_orb' ? '#e6c2ff' : '#a8ecff',
+                  res.resisted ? '14px' : '17px'
                 );
                 if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(boss, res.labelKo, res.colorHex);
                 if (died) this.onBossDefeated();
@@ -6716,11 +6703,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
         pk.type === 'scroll' ||
         pk.type === 'dagger_pack' ||
         pk.type === 'holy_water_pack' ||
-        pk.type === 'oil_pack' ||
-        pk.type === 'hammer_pack';
+        pk.type === 'oil_pack';
       const picker = this.partyMembers.find(
         (m) => m.player.alive && Math.abs(pk.x - m.player.x) <= 38 && Math.abs(pk.groundY - m.player.groundY) <= 30 &&
           !(m.player.awakened && pk.type === 'meat') &&
+          (pk.type !== 'potion_pack' || m.ringItems.some(slot => slot.id === 'potion' && slot.count < slot.maxCount)) &&
           (!supply || m.classId !== 'mage' || m.player.spellCooldownsMs.some(ms => ms > 0))
       );
       if (picker) {
@@ -6785,13 +6772,13 @@ export abstract class BaseStageScene extends Phaser.Scene {
             if (sl) sl.count = Math.min(sl.maxCount, sl.count + 2);
           }
           this.spawnFloatingText(pk.x, pk.groundY - 40, '기름병 +2', '#ffad54', '15px');
-        } else if (pk.type === 'hammer_pack') {
-          if (isLocal) this.ringMenu.addItem('war_hammer', 2);
+        } else if (pk.type === 'potion_pack') {
+          if (isLocal) this.ringMenu.addItem('potion', 1);
           else {
-            const sl = picker.ringItems.find((s) => s.id === 'war_hammer');
-            if (sl) sl.count = Math.min(sl.maxCount, sl.count + 2);
+            const sl = picker.ringItems.find((s) => s.id === 'potion');
+            if (sl) sl.count = Math.min(sl.maxCount, sl.count + 1);
           }
-          this.spawnFloatingText(pk.x, pk.groundY - 40, '전투 해머 +2', '#ffe278', '15px');
+          this.spawnFloatingText(pk.x, pk.groundY - 40, '치유 물약 +1', '#ff9f9f', '15px');
         }
         pk.collect();
         this.pickups.splice(i, 1);
@@ -6963,7 +6950,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         kdBounced: m.player.knockdownBounced,
         eclipsePoints: m.player.eclipse.points,
         eclipseMs: Math.round(m.player.eclipse.activeMs),
-        specialRatio: Math.round(m.player.getSpecialReadyRatio() * 100) / 100,
+        specialRatio: Math.floor(m.player.getSpecialReadyRatio() * 1000) / 1000,
         holyEmpowered: m.player.isHolyEmpowered(),
         bloodRageRatio: Math.round(m.player.getBloodRageBonusRatio() * 100) / 100,
         whirlwinding: m.player.isWhirlwinding(),
@@ -6971,8 +6958,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         gold: isLocal ? this.gold : m.gold,
         kills: isLocal ? this.kills : m.kills,
         canFinish: m.player.finishWindow.remaining > 0,
-        daggerCooldownMs: Math.ceil(m.player.daggerCooldownMs),
-        hammerCooldownMs: Math.ceil(m.player.hammerCooldownMs) || undefined,
+        attackItemCooldownMs: Math.ceil(m.player.attackItemCooldownMs),
         reviveProgress: !m.player.alive ? Math.round(this.reviveTracker.getProgress(m.slot) * 100) / 100 : undefined,
         spellCooldownsMs: m.classId === 'mage' ? m.player.spellCooldownsMs.map(Math.ceil) : undefined,
         comboCount: this.comboCount,
@@ -7259,9 +7245,8 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.player.x,
       this.player.groundY - this.player.z,
       realDtSec,
-      this.player.daggerCooldownMs,
-      this.player.spellTimersForHud,
-      this.player.hammerCooldownMs
+      this.player.attackItemCooldownMs,
+      this.player.spellTimersForHud
     );
 
     if (this.latestGuestSnapshot) {
@@ -7363,8 +7348,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
       this.player.knockdownBounced = Boolean(me.kdBounced);
       this.player.invulnTimer = me.invuln ? Math.max(this.player.invulnTimer, 100) : 0;
       this.player.eclipse.restore(me.eclipsePoints, me.eclipseMs);
-      this.player.daggerCooldownMs = me.daggerCooldownMs ?? 0;
-      this.player.hammerCooldownMs = me.hammerCooldownMs ?? 0;
+      this.player.attackItemCooldownMs = me.attackItemCooldownMs ?? 0;
       this.player.setHeroProgress(me.heroLevel ?? 1, me.heroXp ?? 0, me.cursedSwings ?? 0);
       this.player.sunBuffTimerMs = me.sunBuffMs ?? 0;
       this.player.wardTimerMs = me.wardMs ?? 0;
@@ -7388,7 +7372,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
         if (ms > this.player.spellCooldownsMs[i]) this.quickslotBar?.flashSlot(MAGE_SPELLS[i].slot);
       });
       this.player.restoreSpellCooldowns(me.spellCooldownsMs);
-      this.player.specialCooldownTimer = Math.round((1 - me.specialRatio) * this.player.specialCooldownMs);
+      this.player.restoreSpecialCharge(me.specialRatio);
       this.score = me.score;
       this.gold = me.gold;
       this.kills = me.kills;
@@ -7423,9 +7407,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
       roomCode: coopManager.getRoomCode(),
       elapsedSec: Math.round(this.stageElapsedSec * 1000) / 1000,
       ringOpen: this.ringMenu.isOpen(),
-      quickslots: this.classId === 'mage' ? MAGE_SPELLS.map((spell, i) => ({
-        id: spell.id, cooldownMs: this.player.spellTimersForHud[i],
-      })) : this.ringMenu.getItemSlots(),
+      quickslots: [
+        ...(this.classId === 'mage' ? MAGE_SPELLS.map((spell, i) => ({
+          id: spell.id, cooldownMs: this.player.spellTimersForHud[i],
+        })) : []),
+        ...this.ringMenu.getItemSlots(),
+      ],
       equippedWeaponId: this.equippedWeaponId,
       ownedWeapons: this.ownedWeapons,
       waveActive: this.waveActive,

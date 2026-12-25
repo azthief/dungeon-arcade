@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runnerImport } from 'vite';
 
-const { module: { cryptView, bonePath } } = await runnerImport('./src/systems/Catacombs.ts');
+const { module: { BONE_ROCK, boneHits, cryptView, bonePath } } = await runnerImport('./src/systems/Catacombs.ts');
 const { module: { STAGE_2A_DEF: stage } } = await runnerImport('./src/data/stages.ts');
 const { module: { inStrikeRange } } = await runnerImport('./src/systems/EnemyTactics.ts');
+const { module: { CLASS_LIST } } = await runnerImport('./src/data/classes.ts');
 
 const hero = { alive: true, x: 420, groundY: 408, z: 0, equippedWeaponId: 'iron_default' };
 
@@ -43,6 +44,70 @@ test('the rolling heap may enter from either side at arbitrary playable depths',
   assert.deepEqual(choose(0, 0), { dir: -1, y: 334 });
   assert.deepEqual(choose(0.99, 0.9999), { dir: 1, y: 472 });
   assert.deepEqual(choose(0.99, 0.5), { dir: 1, y: 403 });
+});
+
+test('the enlarged stone covers its indicated lane but every normal jump can still clear it', () => {
+  const stone = { x: 420, y: 408 };
+  assert.equal(BONE_ROCK.diameter, 132);
+  assert.ok(boneHits(stone, { ...hero, x: 485 }));
+  assert.ok(!boneHits(stone, { ...hero, x: 487 }));
+  assert.ok(boneHits(stone, { ...hero, groundY: 455 }));
+  assert.ok(!boneHits(stone, { ...hero, groundY: 457 }));
+  assert.ok(!boneHits(stone, { ...hero, groundY: 455, x: 485 }));
+  for (const { id, stats: { jumpVelocity: v, gravity: g } } of CLASS_LIST) {
+    for (let frame = -12; frame <= 12; frame++) {
+      const t = v / g + frame / 60;
+      const z = v * t - g * t * t / 2;
+      const x = hero.x + BONE_ROCK.speed * frame / 60;
+      assert.ok(!boneHits({ ...stone, x }, { ...hero, z }), id + ' jump frame ' + frame);
+    }
+  }
+});
+
+test('bone strikes bypass both shield and perfect guard exactly once per crossing on both routes', async () => {
+  const config = {
+    resolve: { alias: { phaser: 'virtual:phaser' } },
+    plugins: [{
+      name: 'headless-rockfall',
+      resolveId(id) { if (id === 'virtual:phaser') return '\0' + id; },
+      load(id) {
+        if (id === '\0virtual:phaser') return `export default {
+          Math: { Clamp: (v, lo, hi) => Math.min(hi, Math.max(v, lo)), Linear: (a,b,t) => a+(b-a)*t },
+          BlendModes: { ADD: 1 }
+        }`;
+      },
+    }],
+  };
+  const { module: { StageDynamicEventController } } = await runnerImport('./src/entities/StageGimmick.ts', config);
+  const { module: { Player } } = await runnerImport('./src/entities/Player.ts', config);
+  globalThis.window = {};
+  for (const mechanic of ['none', 'catacombs_darkness']) {
+    const draw = new Proxy({}, { get: () => () => draw });
+    const scene = { add: draw, scale: { width: 960 }, time: { now: 500 },
+      anims: { exists: () => false }, textures: { exists: () => true } };
+    const players = [0, 500].map(guardStartTime => {
+      const p = new Player(scene, CLASS_LIST.find(c => c.id === 'paladin'), 480, 408, {
+        onParryCounter() { assert.fail('shield counter triggered'); },
+      });
+      return Object.assign(p, { guardStartTime, guarding: true, facing: -1 });
+    });
+    const hits = [];
+    const cb = {
+      onBanner() {},
+      onHitPlayer(p, damage, x, knock, launch, magic, unblockable) {
+        assert.ok(p.canGuard(x, magic));
+        hits.push(p.takeDamage(damage, x, knock, launch, magic, unblockable));
+      },
+    };
+    const room = new StageDynamicEventController(scene, mechanic);
+    room.setWaveEvent('rolling_bones', 0, 960, cb);
+    room.boneWarning = { dir: 1, y: 408 };
+    room.boneWarningTimerMs = 1;
+    for (let i = 0; i < 120; i++) room.update(1 / 60, players, [], [], 0, 960, false, players[0], cb);
+    assert.deepEqual(hits, ['hit', 'hit']);
+    assert.ok(players.every(p => p.hp === p.maxHp - 16));
+    room.destroy();
+  }
 });
 
 test('catacomb giants sweep a wider lane and smash farther straight ahead', () => {

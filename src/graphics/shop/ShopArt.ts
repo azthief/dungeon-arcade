@@ -7,7 +7,6 @@ export const supplyFrame: Record<RingItemId, readonly [ShopSheet, number]> = {
   dagger: ['relics', 12],
   holy_water: ['relics', 13],
   burning_oil: ['custom', 0],
-  war_hammer: ['custom', 1],
   potion: ['relics', 14],
   magic_scroll: ['relics', 15],
 };

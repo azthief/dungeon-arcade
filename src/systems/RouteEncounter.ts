@@ -13,6 +13,7 @@ export type RouteCue = {
   y: number;
   progress: number;
   active: boolean;
+  stance?: Enemy['captainStance'];
 };
 
 export function routeFixtures(kind: RouteKind | undefined, left: number): GimmickPlacement[] {
@@ -86,7 +87,9 @@ export class RouteEncounter {
     const type = this.kind;
     if (type === 'captain') {
       const leader = enemies.find(e => e.alive && e.enemyType === 'mirror_knight');
-      if (leader) this.cues.push({ type, id: 0, x: leader.x, y: leader.getLabelY(), progress: 0, active: true });
+      if (leader) this.cues.push({
+        type, id: 0, x: leader.x, y: leader.getLabelY(), progress: 0, active: true, stance: leader.captainStance,
+      });
     }
     if (type === 'sanctuary') {
       const x = this.left + 450, y = 420;

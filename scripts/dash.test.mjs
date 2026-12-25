@@ -230,8 +230,80 @@ test('J, Z, L/C guard and U special retain their roles without throw interferenc
   const command = keyboard();
   command(0, 'S');
   assert.equal(command(50, 'D', 'J').specialCommandDir, 1);
+  p.restoreSpecialCharge(1);
   step(sample(80, 'U'));
-  assert.ok(p.specialCooldownTimer > 0);
+  assert.equal(p.getSpecialReadyRatio(), 0);
+});
+
+test('every hero builds a class special with hits, consumes it once with either command, and cannot wait for it', () => {
+  const hits = { paladin: 6, mercenary: 7, witchhunter: 6, cleric: 8, mage: 7 };
+  for (const cls of CLASS_LIST) {
+    for (const input of [{ specialPressed: true }, { specialCommandDir: -1, attackPressed: true }]) {
+      const { p, step } = actor(cls);
+      let used = 0;
+      p.callbacks.onClassSpecial = () => used++;
+      step({ specialPressed: true });
+      assert.equal(used, 0);
+      assert.equal(p.getSpecialReadyRatio(), 0);
+      for (let i = 1; i < hits[cls.id]; i++) {
+        p.chargeSpecialOnHit();
+        assert.ok(p.getSpecialReadyRatio() > 0 && p.getSpecialReadyRatio() < 1, cls.id);
+      }
+      const before = p.getSpecialReadyRatio();
+      for (let i = 0; i < 100; i++) step({}, 0.1);
+      assert.equal(p.getSpecialReadyRatio(), before);
+      p.chargeSpecialOnHit();
+      p.chargeSpecialOnHit();
+      assert.equal(p.getSpecialReadyRatio(), 1);
+      step(input);
+      assert.equal(used, 1);
+      if (input.specialCommandDir) assert.equal(p.facing, -1);
+      for (let i = 0; i < 60; i++) step({}, 0.1);
+      assert.equal(p.getSpecialReadyRatio(), 0, cls.id);
+    }
+  }
+});
+
+test('Eclipse Release charges over time, with no instant refill, and ends partway through the last frame', () => {
+  const { p, step } = actor();
+  p.callbacks.onEclipse = () => {};
+  p.eclipse.restore(12);
+  p.chargeSpecialOnHit();
+  step({ eclipseAction: 'release' });
+  assert.equal(p.getSpecialReadyRatio(), 1 / 6);
+  assert.equal(p.eclipse.activeMs, 6000);
+  step({}, 0.6);
+  assert.equal(p.getSpecialReadyRatio(), 1 / 3);
+  p.chargeSpecialOnHit();
+  assert.equal(p.getSpecialReadyRatio(), 0.5);
+  for (let i = 0; i < 19; i++) step({}, 0.1);
+  assert.equal(p.getSpecialReadyRatio(), 1);
+  step({ specialPressed: true }, 0.1);
+  assert.equal(p.getSpecialReadyRatio(), 0);
+  for (let i = 0; i < 33; i++) step({}, 0.1);
+  assert.equal(p.eclipse.activeMs, 100);
+  step({}, 0.5);
+  const after = p.getSpecialReadyRatio();
+  assert.ok(Math.abs(after - 3400 / 3600) < 1e-8);
+  step({}, 5);
+  assert.equal(p.getSpecialReadyRatio(), after);
+});
+
+test('charge stays personal, survives changes in the charge cost and never accrues after defeat', () => {
+  const { p } = actor();
+  const partner = actor().p;
+  p.chargeSpecialOnHit();
+  const earned = p.getSpecialReadyRatio();
+  p.equipCharms(['stage2b']);
+  p.setHeroProgress(5);
+  assert.equal(p.getSpecialReadyRatio(), earned);
+  p.chargeSpecialOnHit();
+  assert.ok(p.getSpecialReadyRatio() > earned * 2);
+  assert.equal(partner.getSpecialReadyRatio(), 0);
+  partner.restoreSpecialCharge(p.getSpecialReadyRatio());
+  partner.alive = false;
+  partner.chargeSpecialOnHit();
+  assert.equal(partner.getSpecialReadyRatio(), p.getSpecialReadyRatio());
 });
 
 test('gamepad Y still uses the class special cleanly', t => {
@@ -253,6 +325,7 @@ test('skills, evasion, guard and locked controls interrupt a held dash without a
   ]) {
     const { p, step } = actor();
     p.unlockSkill('stun_strike');
+    p.restoreSpecialCharge(1);
     step({ moveX: 1, dashTriggerDir: 1 });
     step({ moveX: 1, ...action }, 1 / 60, !action);
     if (expected === 'jump') {
@@ -770,11 +843,11 @@ test('each awakening grants the advertised power and restricts the correct actio
     const controls = actor(CLASS_LIST.find(hero => hero.id === id));
     const { p, step } = controls;
     p.hp = 1;
-    p.specialCooldownTimer = 2400;
+    p.restoreSpecialCharge(0.25);
     p.spellCooldownsMs.fill(2000);
     p.takeDamage(8, 80);
     assert.equal(p.awakened, true);
-    assert.equal(p.specialCooldownTimer, 0);
+    assert.equal(p.getSpecialReadyRatio(), 1);
     assert.ok(p.spellCooldownsMs.every(ms => ms === 0));
     assert.equal(p.takeDamage(1, 80), 'ignored');
     step({}, 1);
@@ -791,10 +864,15 @@ test('each awakening grants the advertised power and restricts the correct actio
   assert.equal(hunter.p.guarding, false);
   assert.equal(hunter.p.vx, hunter.p.classDef.stats.spd * 1.5);
   const cleric = awaken('cleric');
-  cleric.p.specialCooldownTimer = 2000;
+  cleric.p.restoreSpecialCharge(0);
   cleric.step({ moveX: 1, dashTriggerDir: 1 }, 0.2);
   assert.equal(cleric.p.getAnimState(), 'walk');
-  assert.equal(cleric.p.specialCooldownTimer, 1400);
+  assert.equal(cleric.p.getSpecialReadyRatio(), 0);
+  cleric.p.chargeSpecialOnHit();
+  assert.equal(cleric.p.getSpecialReadyRatio(), 1800 / cleric.p.specialCooldownMs);
+  cleric.p.eclipse.restore(0, 1000);
+  cleric.step({}, 0.2);
+  assert.ok(Math.abs(cleric.p.getSpecialReadyRatio() - 2400 / cleric.p.specialCooldownMs) < 1e-8);
   const mage = awaken('mage');
   mage.p.spellCooldownsMs.fill(2000);
   mage.step({ jumpPressed: true }, 0.2);

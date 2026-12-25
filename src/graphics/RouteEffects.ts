@@ -47,13 +47,21 @@ function captain(scene: Phaser.Scene): Layer {
   }).setDepth(3040);
   const name = label(scene, '호위대장', '#fff4bc', 13);
   const glint = spellImage(scene, 'star', 0, 0, 23, 23).setBlendMode(add).setDepth(3041);
+  let lastStance: RouteCue['stance'];
   return {
     objects: [crest, name, glint],
-    draw({ x, y }, t) {
+    draw({ x, y, stance }, t) {
+      if (stance !== lastStance) {
+        const guard = stance === 'guard';
+        name.setText(guard ? '방어 중' : stance ? '반격!' : '호위대장')
+          .setColor(guard ? '#9eeaff' : stance ? '#ffdb74' : '#fff4bc');
+        crest.setTint(guard ? 0x72deff : stance ? 0xff7355 : 0xffffff);
+        lastStance = stance;
+      }
       // Leave space for the incoming-strike warning directly above the HP bar.
       crest.setPosition(x, y - 28);
       name.setPosition(x, y - 21);
-      glint.setPosition(x - 1, y - 35).setAlpha(0.2 + 0.7 * Math.sin(3 * t) ** 8);
+      glint.setPosition(x - 1, y - 35).setAlpha(stance === 'counter' ? 1 : 0.2 + 0.7 * Math.sin(3 * t) ** 8);
     },
   };
 }
