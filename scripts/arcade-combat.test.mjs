@@ -6,7 +6,7 @@ const {
   module: { FinishWindow, FINISH_WINDOW_MS, gradeWave, WaveMerit },
 } = await runnerImport('./src/systems/ArcadeCombat.ts');
 const {
-  module: { trialWaves, trialScore, recordTrial, TRIAL_MS, TRIAL_FORMATIONS },
+  module: { rollTrial, trialScore, recordTrial, TRIAL_MS, TRIAL_FORMATIONS },
 } = await runnerImport('./src/systems/ArenaTrial.ts');
 
 const {
@@ -98,15 +98,55 @@ test('team goals use consecutive hits, remember damage and pay one award per wav
   assert.equal(gradeWave({ unhurt: true, chain: false, technique: false }).rank, 'B');
 });
 
-test('seven trials have a stable roster, three groups and one final guardian', () => {
-  const trials = ['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4', 'stage4b', 'stage5'].map(trialWaves);
-  assert.equal(new Set(trials.map((waves) => JSON.stringify(waves))).size, 7);
-  for (const waves of trials) {
-    assert.equal(waves.length, TRIAL_FORMATIONS.length + 1);
-    assert.equal(waves.flatMap((w) => w.spawns).length, 11);
-    assert.ok(waves.at(-1).isBoss);
-    assert.ok(waves.slice(0, -1).every((w) => !w.isBoss));
+test('the arena can pair every background with every guardian independently of the roster', () => {
+  const regions = ['stage1', 'stage2a', 'stage2b', 'stage3', 'stage4', 'stage4b', 'stage5'];
+  const reference = rollTrial(undefined, () => 0).waves;
+  for (const [i, background] of regions.entries()) {
+    for (const [j, guardian] of regions.entries()) {
+      const rolls = [(i + 0.5) / regions.length, (j + 0.5) / regions.length];
+      const trial = rollTrial(undefined, () => rolls.shift() ?? 0);
+      assert.equal(trial.background, background);
+      assert.equal(trial.guardian, guardian);
+      assert.deepEqual(trial.waves, reference);
+    }
   }
+});
+
+test('each retry changes all three rosters, backdrop and guardian family even for a repeated roll', () => {
+  const family = id => id === 'stage4b' ? 'stage4' : id;
+  const roster = wave => wave.spawns.map(s => s.type).sort();
+  for (const roll of [0, 0.2, 0.5, 0.65, 0.8, 0.99999]) {
+    const first = rollTrial(undefined, () => roll);
+    const replay = rollTrial(first, () => roll);
+    assert.notEqual(family(first.background), family(replay.background));
+    assert.notEqual(family(first.guardian), family(replay.guardian));
+    for (let i = 0; i < 3; i++) assert.notDeepEqual(roster(first.waves[i]), roster(replay.waves[i]));
+  }
+});
+
+test('random trials draw from all 16 enemies with three balanced groups and a guardian finale', () => {
+  let seed = 9;
+  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32;
+  const seen = new Set();
+  const ranged = ['cultist', 'fire_serpent', 'magma_spider', 'intellect_devourer'];
+  let previous;
+  for (let i = 0; i < 200; i++) {
+    const trial = rollTrial(previous, random);
+    const { waves } = trial;
+    assert.equal(waves.length, TRIAL_FORMATIONS.length + 1);
+    assert.deepEqual(waves.map(w => w.spawns.length), [3, 4, 4, 0]);
+    assert.deepEqual(waves.map(w => w.isBoss), [false, false, false, true]);
+    const enemies = waves.flatMap(w => w.spawns.map(s => s.type));
+    assert.equal(new Set(enemies).size, 11);
+    assert.equal(waves[2].spawns.filter(s => ranged.includes(s.type)).length, 2);
+    assert.ok(enemies.filter(t => ['giant_skeleton', 'weeping_statue'].includes(t)).length <= 1);
+    for (const kind of enemies) seen.add(kind);
+    previous = trial;
+  }
+  assert.equal(seen.size, 16);
+});
+
+test('arena timer and remaining-second bonuses are unchanged', () => {
   assert.equal(TRIAL_MS, 90000);
   assert.deepEqual(trialScore(10, true, 24999), { seconds: 24, bonus: 2400, total: 2410 });
   assert.equal(trialScore(10, false, 4000).total, 10);

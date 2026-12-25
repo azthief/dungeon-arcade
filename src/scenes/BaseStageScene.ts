@@ -422,6 +422,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
   private partyWaitUntil = 0;
   private partyWaitLabel?: Phaser.GameObjects.Text;
 
+  protected get guardianStageId(): StageId {
+    return this.stageDef.id;
+  }
+
   public preload(): void {
     this.joinedAsGuest = coopManager.isGuest();
     const heroes = new Set([this.classId]);
@@ -429,11 +433,11 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const guardiansOnly = this.isSecretRoomScene || this.scene.key === 'ArenaScene';
     if (!guardiansOnly) soundEngine.preloadBossEntrance(this.stageDef.bossType);
     if (guardiansOnly || this.stageDef.secretDoors.length) {
-      soundEngine.preloadBossEntrance(midBossEntrance(this.stageDef.id));
+      soundEngine.preloadBossEntrance(midBossEntrance(this.guardianStageId));
     }
     loadStageAssets(this, this.stageDef, heroes);
     if (guardiansOnly || this.registry.get('bossPreview')) {
-      preloadBossArt(this, MID_BOSS_BY_STAGE[this.stageDef.id].archetype);
+      preloadBossArt(this, MID_BOSS_BY_STAGE[this.guardianStageId].archetype);
     }
     stageLoadingScreen(this, this.stageDef);
   }
@@ -4418,7 +4422,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   }
 
   protected createGuardians(x: number, groundY: number, callbacks: BossCallbacks): SecretMidBoss {
-    if (this.stageDef.id !== 'stage2b') return new SecretMidBoss(this, this.stageDef.id, x, groundY, callbacks);
+    if (this.guardianStageId !== 'stage2b') return new SecretMidBoss(this, this.guardianStageId, x, groundY, callbacks);
     const makeTwin = (azure: boolean, px: number, py: number): SecretMidBoss => {
       const statue = new SecretMidBoss(this, 'stage2b', px, py, {
         ...callbacks,

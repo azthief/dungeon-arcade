@@ -128,7 +128,7 @@ export class HeroSelection {
         </div>
         <div class="quests">
           <button data-cmd="play">${star}<b>모험 시작</b><kbd>Enter</kbd></button>
-          <button data-cmd="arena"><span>90초 투기장</span><kbd>T</kbd></button>
+          <button data-cmd="arena" title="도전할 때마다 배경, 몬스터, 수문장이 바뀝니다"><span>90초 투기장</span><kbd>T</kbd></button>
           <button data-cmd="coop"><span>온라인 협동</span><kbd>N</kbd></button>
         </div>
       </footer>

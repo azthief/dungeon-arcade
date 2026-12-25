@@ -170,11 +170,7 @@ export class TitleScene extends Phaser.Scene {
   private startArena(): void {
     coopManager.disconnectToSolo();
     soundEngine.playGoChime();
-    const stage = destinations[this.selectedStageIdx];
-    this.scene.start('ArenaScene', {
-      classId: CLASS_LIST[this.selectedIdx].id,
-      stageId: stage === 'shop' || stage === 'dragon_lair' ? 'stage1' : stage,
-    });
+    this.scene.start('ArenaScene', { classId: CLASS_LIST[this.selectedIdx].id });
   }
 
   private startGame(): void {

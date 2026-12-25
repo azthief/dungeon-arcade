@@ -7,13 +7,14 @@ import { soundEngine } from '../audio/SoundEngine';
 import { WaveDirector } from '../systems/WaveDirector';
 import { SEGMENT } from '../systems/EclipseGauge';
 import { drawHudPlate, UI_FONT } from '../systems/BattleHud';
-import { recordTrial, TRIAL_MS, TRIAL_FORMATIONS, trialScore, trialWaves } from '../systems/ArenaTrial';
+import { type ArenaTrial, recordTrial, rollTrial, TRIAL_MS, TRIAL_FORMATIONS, trialScore } from '../systems/ArenaTrial';
 
 const font = { fontFamily: UI_FONT, fontStyle: 'bold', resolution: 2 };
 type Outcome = 'victory' | 'defeat' | 'timeout';
 
 /** An isolated solo challenge using the same movement, enemies and hit resolution as the campaign. */
 export class ArenaScene extends BaseStageScene {
+  private trial!: ArenaTrial;
   private remainingMs = TRIAL_MS;
   private intermission = 0;
   private outcome?: Outcome;
@@ -26,8 +27,14 @@ export class ArenaScene extends BaseStageScene {
     super('ArenaScene', 'stage1');
   }
 
+  protected override get guardianStageId() {
+    return this.trial.guardian;
+  }
+
   public override init(data?: StageSceneInitData): void {
-    const stageId = data?.stageId ?? 'stage1';
+    // Roll once before preload. Phaser reuses this scene on retry.
+    this.trial = rollTrial(this.trial);
+    const stageId = this.trial.background;
     super.init({ stageId, classId: data?.classId });
     this.stageDef = {
       ...STAGE_DEFS[stageId],
@@ -35,7 +42,8 @@ export class ArenaScene extends BaseStageScene {
       worldWidth: 960,
       bossArenaMinX: 0,
       bossArenaMaxX: 960,
-      waves: trialWaves(stageId),
+      waves: this.trial.waves,
+      bossBgm: STAGE_DEFS[this.trial.guardian].bossBgm,
       stageMechanic: undefined,
       hazards: [],
       props: [],
@@ -192,7 +200,7 @@ export class ArenaScene extends BaseStageScene {
       ? (record.improved ? '신기록  ' : '최고  ') + record.best.toLocaleString()
       : '기록 저장 불가';
     text(0, 49, detail + '      ◆      ' + best, 15, record?.improved ? '#9ff5cc' : '#e2c5bc');
-    const restart = () => this.scene.restart({ stageId: this.stageDef.id, classId: this.classId });
+    const restart = () => this.scene.restart({ classId: this.classId });
     const title = () => this.scene.start('TitleScene');
     const button = (x: number, label: string, run: () => void) => {
       const box = this.add
@@ -205,7 +213,7 @@ export class ArenaScene extends BaseStageScene {
       board.add(box);
       text(x, 115, label, 15, '#ffdc93');
     };
-    button(-99, '다시 도전   [Enter]', restart);
+    button(-99, '새 조합으로 도전 [Enter]', restart);
     button(99, '영웅 선택   [Esc]', title);
     this.input.keyboard?.once('keydown-ENTER', restart);
     this.input.keyboard?.once('keydown-ESC', title);

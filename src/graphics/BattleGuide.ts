@@ -80,7 +80,7 @@ export function battleGuide(
     row(left, 131, '5 / 6 / 7', '물약  /  두루마리  /  주무기 교체');
     row(left, 157, 'Tab  /  Q  /  E', '링 메뉴   ·   실비아는 함정 상자 앞 ↑/E 해제');
   }
-  if (arena) line(left, 183, '세 무리를 돌파하고 수문장을 쓰러뜨리세요.');
+  if (arena) line(left, 183, '세 무리와 수문장을 격파하세요. 전투 중에만 시간이 흐릅니다.');
   else row(left, 183, '갈림길  ↑ ↓', '입구에서 길게 누르기   ·   비밀 문 ↑ 또는 E');
 
   category(right, -175, '일식과 묘기');
@@ -106,7 +106,7 @@ export function battleGuide(
   line(right, 104, cls.passiveSummaryKo, cls.accentHex);
   line(right, 130, cls.combatTraitKo);
   if (arena) {
-    line(right, 156, '전투 중에만 시간이 흐릅니다. 같은 조건으로 다시 도전해 보세요.');
+    line(right, 156, '도전할 때마다 배경, 몬스터, 수문장이 무작위로 바뀝니다.');
     line(right, 182, '이 브라우저에 지역과 직업별 최고 점수를 저장합니다.');
   } else {
     for (const [idx, id] of (['stun_strike', 'rising_launcher'] as const).entries()) {
