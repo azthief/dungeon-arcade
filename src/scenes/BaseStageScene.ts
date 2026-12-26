@@ -48,6 +48,7 @@ import { isCarmillaWeb } from '../graphics/fx/CarmillaWeb';
 import { drawSpawnWarnings, entranceColor } from '../graphics/SpawnWarnings';
 import { Impact, ImpactKind, impactProfiles, showImpact } from '../graphics/Impact';
 import { CLASS_MAP } from '../data/classes';
+import { IGNIS_FORGE } from '../data/ignisGear';
 import { DAWN_SHARD } from '../data/charms';
 import { ATTACK_ITEM_COOLDOWN_MS, createInitialRingSlots, isAttackItem } from '../data/items';
 import {
@@ -1992,7 +1993,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
     const skillStr = skillBadges.length > 0 ? ` [${skillBadges.join('·')}]` : '';
     const forge = this.player.ignisGear;
     const forgeTag = forge === 'sun_shield' ? ' · 반사 1회' : forge === 'spent_shield' ? ' · 반사 소진'
-      : forge === 'ember_axe' ? ' · 잿불 도끼' : forge === 'core_shard' ? ' · 노심 파편' : '';
+      : forge === 'core_shard' ? ' · 노심 파편' : forge ? ' · ' + IGNIS_FORGE[this.player.classDef.id].name : '';
     if (this.weaponHudIcon) {
       applyIconToImage(this, this.weaponHudIcon, wDef.iconKey, 16, 0.52);
     }
@@ -2268,6 +2269,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
   private castSpell(actor: PartyMemberState, slot: SpellSlot): void {
     const spell = MAGE_SPELLS.find(s => s.slot === slot);
     const p = actor.player;
+    const dawnActive = p.ignisGear === 'dawn_orb' && p.spellCooldownsMs.some(ms => ms > 0);
     if (!spell || this.secretRoomEntering || !p.beginSpell(spell)) return;
     if (p === this.player) this.quickslotBar.flashSlot(slot);
     if (p.equippedWeaponId === 'cursed_blade') {
@@ -2281,6 +2283,12 @@ export abstract class BaseStageScene extends Phaser.Scene {
     else soundEngine.playMagic();
     this.queueNetEvent({ t: 'sfx', name: spell.id === 'chain' ? 'lightning' : 'magic' });
     this.spawnFloatingText(x, y - 132, spell.nameKo, '#d0fff4', '15px');
+    if (dawnActive) {
+      const { name, color, stats } = IGNIS_FORGE.mage;
+      this.castEffect(p, 'forge');
+      this.drawRingBurstVfx(x, y - 50, 48, 0x70f2e7, 340);
+      this.spawnFloatingText(x, y - 106, `${name} −${stats.rechargeMs / 1000}초`, color, '14px');
+    }
 
     switch (spell.id) {
       case 'flame':
@@ -3339,10 +3347,10 @@ export abstract class BaseStageScene extends Phaser.Scene {
     this.spawnFloatingText(player.x + offsetX, y, label, color, size);
   }
 
-  private castEffect(player: Player, action: Cast['action']): void {
+  private castEffect(player: Player, action: Cast['action'], x = player.x, y = player.groundY): void {
     const event: Cast = {
-      t: 'cast', action, classId: player.classDef.id, x: Math.round(player.x),
-      y: Math.round(player.groundY), z: Math.round(player.z), facing: player.facing,
+      t: 'cast', action, classId: player.classDef.id, x: Math.round(x),
+      y: Math.round(y), z: Math.round(player.z), facing: player.facing,
     };
     showCast(this, event);
     this.queueNetEvent(event);
@@ -3641,14 +3649,15 @@ export abstract class BaseStageScene extends Phaser.Scene {
     inflictsBurn = false,
     actor?: PartyMemberState,
     element: AttackElement = damageType === 'holy_water' || damageType === 'divine' ? 'holy' : inflictsBurn ? 'fire' : 'physical',
-    source: 'attack' | 'special' = 'attack'
+    source: 'attack' | 'special' | 'gear' = 'attack',
+    centerDir = 1
   ): Enemy | BossBase | undefined {
     const attacker = source === 'attack' && damageType !== 'holy_water' ? actor?.player : undefined;
     let contact: Enemy | BossBase | undefined;
     for (const enemy of this.enemies) {
       if (!enemy.alive || (damageType === 'holy_water' && enemy.enemyType === 'flaming_sword')) continue;
       if (Math.abs(enemy.x - cx) <= rx && Math.abs(enemy.groundY - cy) <= ry) {
-        const dir = enemy.x >= cx ? 1 : -1;
+        const dir = Math.sign(enemy.x - cx) || centerDir;
         const rawDmg = Math.round(baseDmg * (enemy.isUndead ? undeadMult : 1));
         const res = applyElementalResistance(rawDmg, element, enemy.elementalResistances);
         const dmg = res.damage;
@@ -3677,7 +3686,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
             (damageType === 'divine' && boss.isStoneGuarding())) {
           this.notifyBossMagicImmune(boss);
         } else {
-          const dir = boss.x >= cx ? 1 : -1;
+          const dir = Math.sign(boss.x - cx) || centerDir;
           const rawDmg = Math.round(baseDmg * (boss.isUndead ? undeadMult : 1));
           const res = applyElementalResistance(rawDmg, element, boss.elementalResistances);
           const dmg = res.damage;
@@ -6685,6 +6694,34 @@ export abstract class BaseStageScene extends Phaser.Scene {
     soundEngine.playHolyWater();
   }
 
+  private triggerProjectileGear(proj: Projectile, x: number, gy: number): void {
+    const owner = proj.ownerPlayer;
+    if (!owner) return;
+    const effect = proj.claimForgeEffect();
+    if (effect === 'flame_crossbow') {
+      const { radiusX, radiusY, damageRatio } = IGNIS_FORGE.witchhunter.stats;
+      this.castEffect(owner, 'forge', x, gy);
+      this.drawGroundShockwaveEllipseVfx(x, gy, radiusX, radiusY, 0xff6735, 310);
+      this.drawRingBurstVfx(x, gy - 36, 48, 0xffb35f, 230);
+      // Keep the initial hit's knockback direction, including shots travelling left.
+      this.damageEnemiesInRadius(x, gy, radiusX, radiusY, Math.max(1, Math.round(proj.damage * damageRatio)),
+        120, 0, 0xff8635, 1, 0, 0, 'physical', false, this.getPartyMemberByPlayer(owner), 'fire', 'gear',
+        proj.vx < 0 ? -1 : 1);
+    } else if (effect === 'phoenix_reliquary') {
+      const { stats: { radiusX, radiusY, heal }, color } = IGNIS_FORGE.cleric;
+      this.castEffect(owner, 'forge');
+      this.drawGroundShockwaveEllipseVfx(owner.x, owner.groundY, radiusX, radiusY, 0xedb8ff, 390);
+      for (const { player } of this.partyMembers) {
+        if (Math.abs(player.x - owner.x) > radiusX || Math.abs(player.groundY - owner.groundY) > radiusY) continue;
+        const healed = player.heal(heal);
+        if (healed <= 0) continue;
+        const y = player.groundY - player.z;
+        this.spawnHitSparks(player.x, y - 48, 0xffdf91, 8);
+        this.spawnFloatingText(player.x, y - 100, `성물함 +${healed} HP`, color, '14px');
+      }
+    }
+  }
+
   protected updateProjectiles(dtSec: number): void {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const proj = this.projectiles[i];
@@ -6771,6 +6808,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
             );
             if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(e, res.labelKo, res.colorHex);
             if (died) this.onEnemyKilled(e, caster);
+            if (!guarded) this.triggerProjectileGear(proj, e.x, e.groundY);
             if (!proj.piercing) {
               proj.destroy();
               break;
@@ -6826,6 +6864,7 @@ export abstract class BaseStageScene extends Phaser.Scene {
                 );
                 if (res.resisted && res.labelKo && res.colorHex) this.notifyElementalResist(boss, res.labelKo, res.colorHex);
                 if (died) this.onBossDefeated();
+                if (shown > 0) this.triggerProjectileGear(proj, matchedTarget.x, matchedTarget.groundY);
                 if (!proj.piercing) proj.destroy();
               }
             }

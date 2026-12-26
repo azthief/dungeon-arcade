@@ -55,7 +55,7 @@ const headless = {
           Scene: class {}, Renderer: { WebGL: { Pipelines: { PostFXPipeline: class {} } } },
           BlendModes: { ADD: 1 }, Math: { Clamp: (n, lo, hi) => Math.min(hi, Math.max(lo, n)) },
         }`;
-        if (id === '\0sound') return 'export const soundEngine = { playHolyWater() {}, playSwing() {}, playHeal() {} };';
+        if (id === '\0sound') return 'export const soundEngine = { playHolyWater() {}, playSwing() {}, playHeal() {}, playImpact() {}, playHit() {} };';
       },
     },
   ],
@@ -103,6 +103,76 @@ function projectileFixture() {
   const scene = { textures: { exists: () => true }, add: { image, sprite: image } };
   return { scene, live };
 }
+
+function forgeEncounter(kind, gear) {
+  const stage = new BaseStageScene('test', 'stage4');
+  const member = x => ({ player: {
+    x, groundY: 405, z: 0, hp: 50, heal(amount) { this.hp += amount; return amount; },
+  } });
+  const party = [member(120), member(260), member(470)];
+  stage.partyMembers = party;
+  stage.player = party[0].player;
+  const owner = party[1].player;
+  owner.ignisGear = gear;
+  const { scene } = projectileFixture();
+  const shot = new Projectile(scene, kind, true, 480, 405, 36, -410, 0, 20, 1600, true);
+  shot.ownerPlayer = owner;
+  stage.projectiles.push(shot);
+  const credits = [];
+  stage.registerComboHit = attacker => { if (attacker) credits.push(attacker); };
+  for (const method of ['spawnFloatingText', 'spawnHitSparks', 'emitProjectileImpact', 'castEffect',
+    'drawGroundShockwaveEllipseVfx', 'drawRingBurstVfx', 'notifyElementalResist', 'strikeLandmark']) {
+    stage[method] = () => {};
+  }
+  const targets = [480, 410, 270].map(x => ({
+    x, groundY: 405, hp: 100, alive: true, getLabelY: () => 300,
+    canReflectProjectiles: () => false, isFrontalGuarding: () => false,
+    takeDamage(amount, dir) { this.hp -= amount; this.dir = dir; return false; },
+  }));
+  stage.enemies = targets;
+  return { stage, shot, owner, party, targets, credits };
+}
+
+test('a forged silver bolt explodes once, respects fire resistance and only charges the shooter on direct hits', () => {
+  const { stage, shot, targets, owner, credits } = forgeEncounter('silver_bolt', 'flame_crossbow');
+  targets[1].elementalResistances = ['fire'];
+  stage.updateProjectiles(0);
+  assert.deepEqual(targets.map(t => t.hp), [70, 97, 100]);
+  assert.equal(targets[0].dir, -1);
+  shot.x = targets[2].x;
+  stage.updateProjectiles(0);
+  assert.deepEqual(targets.map(t => t.hp), [70, 97, 80]);
+  assert.deepEqual(credits, [owner, owner]);
+});
+
+test('a holy orb saves its heal through a guard and heals once around its owner, including nearby teammates', () => {
+  const { stage, shot, targets, party } = forgeEncounter('holy_orb', 'phoenix_reliquary');
+  const hp = () => party.map(m => m.player.hp);
+  targets[0].isFrontalGuarding = () => true;
+  stage.updateProjectiles(0);
+  assert.deepEqual(hp(), [50, 50, 50]);
+  for (const target of targets.slice(1)) {
+    shot.x = target.x;
+    stage.updateProjectiles(0);
+    assert.deepEqual(hp(), [53, 53, 50]);
+  }
+});
+
+test('a piercing bolt can trigger its first explosion on a vulnerable boss', () => {
+  const { stage, targets, credits, owner } = forgeEncounter('silver_bolt', 'flame_crossbow');
+  const boss = targets.shift();
+  stage.boss = boss;
+  Object.assign(boss, {
+    isInvulnerable: () => false,
+    isStoneGuarding: () => false,
+    getHitTargets: () => [{ x: boss.x, groundY: boss.groundY, rx: 30, ry: 20 }],
+    takePartDamage(_part, amount, dir) { return this.takeDamage(amount, dir); },
+  });
+  stage.bossBlocks = () => false;
+  stage.updateProjectiles(0);
+  assert.deepEqual([boss.hp, ...targets.map(t => t.hp)], [70, 90, 100]);
+  assert.deepEqual(credits, [owner]);
+});
 
 test('burning oil flask arcs to ground, triggers oil pool, and stays non-magic for boss melting', () => {
   const { scene, live } = projectileFixture();

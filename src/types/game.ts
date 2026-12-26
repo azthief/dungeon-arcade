@@ -153,7 +153,8 @@ export interface RingSlotState {
   tint: number;
 }
 
-export type IgnisGear = 'core_shard' | 'sun_shield' | 'spent_shield' | 'ember_axe';
+export type IgnisGear = 'core_shard' | 'spent_shield'
+  | 'sun_shield' | 'ember_axe' | 'flame_crossbow' | 'phoenix_reliquary' | 'dawn_orb';
 
 export interface CarryoverState {
   ignisGear?: IgnisGear;

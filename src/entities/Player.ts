@@ -3,6 +3,7 @@ import { levelBonuses } from '../systems/HeroProgression';
 import { SUN_BELL_ECLIPSE_BUFF_ATK_MULT } from '../systems/SunBellRitual';
 import { charmBonuses, type CharmId } from '../data/charms';
 import { MAGE_SPELLS, spellCooldown, type MageSpell } from '../data/mageSpells';
+import { IGNIS_FORGE } from '../data/ignisGear';
 import { FinishWindow } from '../systems/ArcadeCombat';
 import { CARMILLA_SNARE } from '../systems/BossTactics';
 import Phaser from 'phaser';
@@ -836,6 +837,8 @@ export class Player extends Fighter {
     if (this.classDef.id !== 'mage' || !this.alive || this.capture || this.stunTimer > 0 || this.isSleeping() || this.isKnockedDown() ||
       this.z > 2 || this.knockdownTimer > 0 || this.hurtTimer > 0 || this.magicCastTimer > 0 ||
       this.megaCrashTimer > 0 || this.spellCooldownsMs[spell.slot - 1] > 0) return false;
+    // The selected slot is ready. Advance only timers that were running before this cast.
+    if (this.ignisGear === 'dawn_orb') this.rechargeSpells(IGNIS_FORGE.mage.stats.rechargeMs);
     this.spellCooldownsMs[spell.slot - 1] = Math.round(
       spellCooldown(spell, this.getEquippedWeapon()) * levelBonuses(this.heroLevel).cooldownMult
     );

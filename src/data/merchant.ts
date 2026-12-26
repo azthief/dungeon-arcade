@@ -1,6 +1,7 @@
 import { CHARMS, DAWN_SHARD, charmBonuses, charmDescription } from './charms';
 import { MERCHANT_STORIES, SERA_FAREWELL } from './merchantStories';
 import { CLASS_LIST, CLASS_MAP } from './classes';
+import { IGNIS_FORGE } from './ignisGear';
 import { createInitialRingSlots } from './items';
 import { getClassSkill } from './skills';
 import { getWeapon } from './weapons';
@@ -148,12 +149,9 @@ export function merchantStage(id?: StageId): MerchantStage {
 
 // Dorn works the party's shards on arrival, before purchases or ready votes.
 // The forged effect belongs to the hero, independent of the equipped weapon.
-export const SHARD_TRADE_GOLD = 150;
 export function forgeCoreShard(state: CarryoverState): CarryoverState {
   if (state.ignisGear !== 'core_shard') return state;
-  if (state.classId === 'paladin') return { ...state, ignisGear: 'sun_shield' };
-  if (state.classId === 'mercenary') return { ...state, ignisGear: 'ember_axe' };
-  return { ...state, ignisGear: undefined, gold: state.gold + SHARD_TRADE_GOLD };
+  return { ...state, ignisGear: IGNIS_FORGE[state.classId].id };
 }
 
 // Only the first empty visit receives starting gold. Every trip between

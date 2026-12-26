@@ -14,7 +14,6 @@ const {
     nextStall,
     prepareShopState,
     forgeCoreShard,
-    SHARD_TRADE_GOLD,
     quoteOffer,
     purchaseOffer,
     offerDetails,
@@ -56,15 +55,16 @@ function hero(patch = {}) {
   };
 }
 
-test('Dorn consumes one core shard per hero without overwriting weapons or duplicating payment', () => {
+test('Dorn forges one unique item per hero without replacing weapons or trading shards for gold', () => {
   for (const { id } of CLASS_LIST) {
     const empty = hero({ classId: id });
     assert.equal(forgeCoreShard(empty), empty);
     const source = { ...empty, ignisGear: 'core_shard' };
     const crafted = forgeCoreShard(prepareShopState(source));
-    const gear = { paladin: 'sun_shield', mercenary: 'ember_axe' }[id];
+    const gear = { paladin: 'sun_shield', mercenary: 'ember_axe', witchhunter: 'flame_crossbow',
+      cleric: 'phoenix_reliquary', mage: 'dawn_orb' }[id];
     assert.equal(crafted.ignisGear, gear);
-    assert.equal(crafted.gold, source.gold + (gear ? 0 : SHARD_TRADE_GOLD));
+    assert.equal(crafted.gold, source.gold);
     assert.equal(crafted.equippedWeaponId, source.equippedWeaponId);
     assert.equal(forgeCoreShard(crafted), crafted);
     assert.equal(source.ignisGear, 'core_shard');

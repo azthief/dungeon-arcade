@@ -2,12 +2,12 @@ import { getAssetManifest, resolvePublicAssetUrl } from '../../assets/AssetManif
 import { STAGE_DEFS } from '../../data/stages';
 import { journeyRoutes } from '../../net/CoopProtocol';
 import { CLASS_MAP } from '../../data/classes';
+import { IGNIS_FORGE } from '../../data/ignisGear';
 import { CHARMS, DAWN_SHARD } from '../../data/charms';
 import { MAGE_SPELLS } from '../../data/mageSpells';
 import {
   MERCHANTS,
   MERCHANT_STAGES,
-  SHARD_TRADE_GOLD,
   offerDetails,
   quoteOffer,
   type Merchant,
@@ -218,16 +218,13 @@ export class MerchantStall {
   }
 
   forgeReward(state: CarryoverState) {
-    const reward = state.ignisGear === 'sun_shield'
-      ? { title: '태양로 방패 제작', detail: '스테이지당 정면 가드로 투사체 1발 반사', emblem: 'M0 -13L11 -9L9 4L0 13L-9 4L-11 -9Z M0 -9L-3 -2L-8 0L-3 2L0 9L3 2L8 0L3 -2Z' }
-      : state.ignisGear === 'ember_axe'
-        ? { title: '잿불 도끼 제작', detail: '강공격을 휘두른 자리에 불길 생성', emblem: 'M-11 10L7 -11L10 -9L-8 13Z M-10 -5Q-7 -16 3 -13L4 -8L-2 -2Z M4 -1L10 -8Q16 -2 9 7Z' }
-        : { title: '노심 파편 매입', detail: `도른에게 파편을 건네고 ${SHARD_TRADE_GOLD} G 획득`, emblem: 'M-11 -6L2 -13L11 -3L0 13Z M-6 -4L1 -8L-1 4Z' };
+    const reward = IGNIS_FORGE[state.classId];
+    if (state.ignisGear !== reward.id) return;
     const gift = this.find('.merchant-gift');
     gift.hidden = false;
     gift.innerHTML = `<svg viewBox="-20 -20 40 40" aria-hidden="true"><circle r="18"/>
-      <path fill="#ffac54" fill-rule="evenodd" d="${reward.emblem}"/></svg>
-      <span><strong>${reward.title}</strong><small>${reward.detail}</small></span>`;
+      <path fill="${reward.color}" fill-rule="evenodd" d="${reward.emblem}"/></svg>
+      <span><strong>${reward.name} 제작</strong><small>${reward.detail}</small></span>`;
   }
 
   hero(state: CarryoverState, receivedGift = false) {

@@ -116,6 +116,38 @@ test('the same storm reward changes each hero’s actual attack or spell cast', 
   }
 });
 
+test('the Dawn Orb advances other spells by one HUD second only on a successful cast', () => {
+  const mage = CLASS_LIST.find(hero => hero.id === 'mage');
+  for (const state of ['ready', 'active']) {
+    const { p } = actor(mage);
+    p.lastStand = state;
+    p.ignisGear = 'dawn_orb';
+    p.equipWeapon('silver_storm');
+    const rate = state === 'active' ? 2 : 1;
+    const timers = [0, 2200, 500, 1000, 4600];
+    p.restoreSpellCooldowns(timers.map(ms => ms * rate));
+    assert.equal(p.beginSpell(MAGE_SPELLS[1]), false, 'spell still cooling down');
+    assert.deepEqual(p.spellTimersForHud, timers);
+
+    assert.equal(p.beginSpell(MAGE_SPELLS[0]), true);
+    const expected = [2080 / rate, 1200, 0, 0, 3600];
+    assert.deepEqual(p.spellTimersForHud, expected);
+    assert.equal(p.beginSpell(MAGE_SPELLS[2]), false, 'previous cast still in progress');
+    assert.deepEqual(p.spellTimersForHud, expected);
+  }
+});
+
+test('spells leave other timers alone without a forged Dawn Orb', () => {
+  const mage = CLASS_LIST.find(hero => hero.id === 'mage');
+  for (const gear of [undefined, 'core_shard', 'phoenix_reliquary']) {
+    const { p } = actor(mage);
+    p.ignisGear = gear;
+    p.restoreSpellCooldowns([1500, 0, 500, 1000, 4600]);
+    assert.equal(p.beginSpell(MAGE_SPELLS[1]), true);
+    assert.deepEqual(p.spellTimersForHud, [1500, MAGE_SPELLS[1].cooldownMs, 500, 1000, 4600]);
+  }
+});
+
 test('the Dawn Shard boosts every hero’s equipped attack once, including after awakening', () => {
   for (const hero of CLASS_LIST) {
     const { p } = actor(hero);

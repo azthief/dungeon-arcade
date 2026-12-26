@@ -50,11 +50,23 @@ export class Projectile {
   public reflected = false;
   public ownerPlayer?: import('./Player').Player;
   public hitSet = new Set<object>();
+  private forgeTriggered = false;
   private webArc?: {
     time: number; duration: number; rise: number; startZ: number;
     target?: { x: number; groundY: number };
   };
   private houndFlight?: { time: number; startX: number; startVx: number; baseDamage: number };
+
+  // hitSet also includes guards and immune targets. Only a damaging hit can spend this effect.
+  public claimForgeEffect(): 'flame_crossbow' | 'phoenix_reliquary' | undefined {
+    if (this.forgeTriggered || !this.fromPlayer || this.reflected || !this.active) return;
+    const gear = this.ownerPlayer?.ignisGear;
+    if ((gear === 'flame_crossbow' && this.kind === 'silver_bolt') ||
+        (gear === 'phoenix_reliquary' && this.kind === 'holy_orb')) {
+      this.forgeTriggered = true;
+      return gear;
+    }
+  }
 
   // The lava spider's two nets spread at a constant speed.
   public lobWeb(range: number): void {

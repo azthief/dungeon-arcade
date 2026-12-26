@@ -11,7 +11,7 @@ import { CHEST_TRAPS } from '../../systems/TrapAndThief';
 
 export type Cast = {
   t: 'cast';
-  action: 'special' | 'mega' | 'scroll';
+  action: 'special' | 'mega' | 'scroll' | 'forge';
   classId: ClassId;
   x: number;
   y: number;
@@ -305,7 +305,38 @@ export function pillar(
   scatter(scene, x, y, w * 0.55, h * 0.68, outer, ms, 12, y + 24);
 }
 
+function showForgeEffect(scene: Phaser.Scene, { classId, x, y, z }: Cast) {
+  if (classId === 'witchhunter') {
+    const fire = spellImage(scene, 'flames', x, y + 5, 1, 1).setDepth(y + 9).setOrigin(0.5, 1);
+    animateSpell(scene, 300, [fire], p => {
+      const spread = out(p);
+      fire.setDisplaySize(38 + 138 * spread, 40 + 70 * Math.sin(p * Math.PI))
+        .setY(y + 5 - 28 * p * p).setAlpha(1 - p * p);
+    });
+  } else if (classId === 'cleric') {
+    const wings = spellImage(scene, 'cleric', x, y - z - 50, 1, 1).setDepth(y - 2);
+    animateSpell(scene, 480, [wings], p => {
+      const spread = out(p);
+      wings.setDisplaySize(68 + 126 * spread, 84 + 36 * spread)
+        .setY(y - z - 48 - 23 * spread).setAlpha(0.94 * (1 - p ** 3));
+    });
+  } else if (classId === 'mage') {
+    const orbit = spellImage(scene, 'wave', x, y - z - 48, 1, 1).setDepth(y - 2).setTint(0x70f2e7).setBlendMode(add);
+    const stars = [0, 1, 2].map(() => spellImage(scene, 'star', x, y, 48, 48).setTint(0x83fff2).setBlendMode(add));
+    animateSpell(scene, 480, [orbit, ...stars], p => {
+      const r = 65 * (1 - p ** 2);
+      orbit.setDisplaySize(2.2 * r, 1.15 * r).setAlpha((1 - p) * 0.8);
+      stars.forEach((star, i) => {
+        const a = (i / 3 - p * 0.85) * Math.PI * 2;
+        star.setPosition(x + r * Math.cos(a), y - 48 - z + r * 0.52 * Math.sin(a))
+          .setDepth(y + (Math.sin(a) > 0 ? 3 : -3)).setAlpha(1 - p ** 3).setRotation(a);
+      });
+    });
+  }
+}
+
 export function showCast(scene: Phaser.Scene, event: Cast) {
+  if (event.action === 'forge') return showForgeEffect(scene, event);
   const { classId, x, y, z, action, facing } = event;
   const { seal, light, tip } = theme[classId];
   const scroll = action === 'scroll';
