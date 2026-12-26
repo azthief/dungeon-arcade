@@ -31,6 +31,8 @@ public/assets/
 │   ├── bg_stage2b.png            # Stage 2B: 핏빛 수도원
 │   ├── blood-moon-reliquary.webp # 적월의 성유물 밀실
 │   ├── bg_stage3.png             # Stage 3: 피의 용광로
+│   ├── tempest-spire-armory.webp # 4A 폭풍 첨탑의 비밀 병기고
+│   ├── observatory-of-the-eye.webp # 4B 마안의 천문대
 │   ├── bg_stage4.png             # Stage 4: 심연의 알현실
 │   └── bg_ending_dawn.png        # True Ending: 해방된 성채의 여명
 ├── icons/                        # 영웅별 무기, 공용 예비 무기와 도구 아이콘
@@ -191,6 +193,8 @@ public/assets/
 #### 중간보스 방과 비밀문
 
 핏빛 수도원의 적월의 성유물 밀실은 `assets/backgrounds/blood-moon-reliquary.webp`를 입장 시 불러옵니다. 원본 1672×941에서 바닥은 높이 560부터 시작합니다. 배경 구도가 바뀌면 `src/graphics/SecretVault.ts`의 `paintings.stage2b`에서 바닥 경계, 귀환문 중심과 조명 위치를 맞춥니다. 전투 바닥은 게임 화면의 y=318부터 시작합니다.
+
+그리폰 중간보스 방은 4A에서 `tempest-spire-armory.webp`, 4B에서 `observatory-of-the-eye.webp`를 사용합니다. 원본 1672×941에서 바닥 경계는 각각 y=562, y=560입니다. 체력창 아래로 조각과 천구의가 보이도록 벽면은 화면 y=62부터 그립니다. 구도를 바꿀 때는 `SecretVault.ts`에서 귀환문과 조명 외에 병기고 창의 빗줄기와 천구의 고리를 따라 움직이는 빛의 위치도 확인하세요.
 
 모든 중간보스 진입문과 귀환문은 아래 세 이미지를 공유합니다. 각 슬롯은 `assets/sprites/<슬롯 이름>.png`이며 기본으로 활성화됩니다.
 

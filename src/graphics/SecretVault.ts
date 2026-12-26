@@ -3,6 +3,7 @@ import { STAGE1_CONFIG } from '../data/stage1';
 import type { StageId } from '../types/game';
 import { getExternalBackgroundKey, hasExternalBackground, resolvePublicAssetUrl } from '../assets/AssetManifest';
 import { Ink, ink } from './boss/Ink';
+import { spellImage } from './fx/SpellArt';
 
 interface VaultArt {
   window: [number, number, number, number];
@@ -229,8 +230,10 @@ function paving(d: Ink, id: StageId, art: VaultArt, source: CanvasImageSource) {
 interface VaultPainting {
   key: string;
   horizon: number;
+  wallTop?: number;
   exitX: number;
   lights: [number, number][];
+  lamps?: 'braziers' | 'amethyst';
 }
 
 const paintings: Partial<Record<StageId, VaultPainting>> = {
@@ -239,8 +242,16 @@ const paintings: Partial<Record<StageId, VaultPainting>> = {
     lights: [[188, 177], [522, 174], [848, 177]],
   },
   stage2b: {
-    key: 'blood-moon-reliquary', horizon: 560 / 941, exitX: 74,
+    key: 'blood-moon-reliquary', horizon: 560 / 941, exitX: 74, lamps: 'braziers',
     lights: [[230, 154], [541, 161], [859, 154]],
+  },
+  stage4: {
+    key: 'tempest-spire-armory', horizon: 562 / 941, wallTop: 62, exitX: 72,
+    lights: [[190, 194], [426, 174], [810, 194]], lamps: 'braziers',
+  },
+  stage4b: {
+    key: 'observatory-of-the-eye', horizon: 560 / 941, wallTop: 62, exitX: 74,
+    lights: [[223, 149], [552, 170], [800, 149]], lamps: 'amethyst',
   },
 };
 
@@ -260,13 +271,23 @@ export function mountSecretVault(scene: Phaser.Scene, id: StageId): Phaser.GameO
   if (vault && scene.textures.exists(vault.key)) {
     const { width, height } = scene.scale;
     const lane = STAGE1_CONFIG.walkMinY;
-    const wall = scene.add.image(0, 0, vault.key).setOrigin(0).setDepth(-40);
+    // Keep the griffin reliefs and the astrolabe below the party HUD.
+    const top = vault.wallTop ?? 0;
+    const wall = scene.add.image(0, top, vault.key).setOrigin(0).setDepth(-40);
     const floor = scene.add.image(0, height, vault.key).setOrigin(0, 1).setDepth(-40);
     const horizon = Math.round(wall.height * vault.horizon);
-    wall.setDisplaySize(width, lane * wall.height / horizon).setCrop(0, 0, wall.width, horizon);
+    wall.setDisplaySize(width, (lane - top) * wall.height / horizon).setCrop(0, 0, wall.width, horizon);
     floor.setDisplaySize(width, (height - lane) * floor.height / (floor.height - horizon))
       .setCrop(0, horizon, floor.width, floor.height - horizon);
-    return vaultLights(scene, vaults[id], vault.lights, id === 'stage2b');
+    if (top > 0) {
+      const shade = scene.game.config.backgroundColor.color;
+      scene.add.graphics().setDepth(-39)
+        .fillGradientStyle(shade, shade, shade, shade, 1, 1, 0, 0)
+        .fillRect(0, top, width, 46);
+    }
+    if (id === 'stage4') armoryStorm(scene);
+    if (id === 'stage4b') observatoryGlint(scene);
+    return vaultLights(scene, vaults[id], vault.lights, vault.lamps);
   }
   function painting(stage: StageId) {
     if (!hasExternalBackground(scene, stage)) return;
@@ -306,11 +327,45 @@ export function mountSecretVault(scene: Phaser.Scene, id: StageId): Phaser.GameO
   return vaultLights(scene, art, [[270, 199], [480, 192], [690, 199]]);
 }
 
-function vaultLights(scene: Phaser.Scene, art: VaultArt, positions: [number, number][], braziers = false) {
+function armoryStorm(scene: Phaser.Scene) {
+  // Rain crosses the open arch and fades behind the balustrade.
+  scene.add.particles(0, 0, 'fx_rain', {
+    x: { min: 406, max: 665 }, y: { min: 110, max: 136 },
+    speedX: -158, speedY: 336, rotate: 25, lifespan: 420, frequency: 14,
+    alpha: { start: 0.5, end: 0 }, blendMode: Phaser.BlendModes.ADD,
+  }).setDepth(-37);
+
+  const sky = scene.add.image(434, 171, 'fx_soft_glow').setDisplaySize(285, 176);
+  const reflection = scene.add.image(422, 343, 'fx_soft_glow').setDisplaySize(163, 58);
+  for (const light of [sky, reflection]) {
+    light.setDepth(-38).setTint(0x91bfff).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+  }
+  scene.tweens.add({
+    targets: [sky, reflection], alpha: 0.32, duration: 120, ease: 'Sine.easeOut',
+    yoyo: true, delay: 950, repeat: -1, repeatDelay: 5600,
+  });
+}
+
+function observatoryGlint(scene: Phaser.Scene) {
+  // Follow the front half of the tilted brass ring, below the pupil.
+  const star = spellImage(scene, 'star', 0, 0, 24, 24)
+    .setTint(0xffdf98).setAlpha(0).setDepth(-37).setBlendMode(Phaser.BlendModes.ADD);
+  scene.tweens.addCounter({
+    from: 0, to: Math.PI, duration: 4100, repeat: -1, repeatDelay: 900,
+    onUpdate: tween => {
+      const angle = tween.getValue() ?? 0;
+      const x = Math.cos(angle), y = Math.sin(angle);
+      star.setPosition(546 - 114 * x, 173 + 33 * x + 28 * y)
+        .setRotation(angle).setAlpha(0.85 * y);
+    },
+  });
+}
+
+function vaultLights(scene: Phaser.Scene, art: VaultArt, positions: [number, number][], lamps?: VaultPainting['lamps']) {
   const color = parseInt(art.glow.slice(1), 16);
   return positions.map(([x, y], i) => {
     const glass = i === 1;
-    const fire = braziers && !glass;
+    const fire = lamps === 'braziers' && !glass;
     if (fire) {
       scene.add.particles(x, y, 'fx_ember', {
         x: { min: -12, max: 12 }, speedX: { min: -15, max: 15 }, speedY: { min: -58, max: -22 },
@@ -318,12 +373,13 @@ function vaultLights(scene: Phaser.Scene, art: VaultArt, positions: [number, num
         blendMode: Phaser.BlendModes.ADD,
       }).setDepth(-37);
     }
-    const size = glass ? (braziers ? 166 : 250) : 116;
+    const size = glass ? (lamps ? 166 : 250) : 116;
+    const sideColor = lamps === 'amethyst' ? 0xbf6cff : fire ? 0xff8e36 : color;
     const halo = scene.add
       .image(x, y, 'fx_soft_glow')
       .setDisplaySize(size, size)
       .setAlpha(0.11)
-      .setTint(fire ? 0xff8e36 : color)
+      .setTint(glass ? color : sideColor)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(-38);
     scene.tweens.add({

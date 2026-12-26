@@ -19,20 +19,30 @@ const { module: { resolveSecretDoorSprite, finalizeManifestTextures, getExternal
   await runnerImport('./src/assets/AssetManifest.ts', config);
 const manifest = JSON.parse(readFileSync('public/assets/manifest.json', 'utf8'));
 
-test('the reliquary loads its own painting on a fresh 2B route, independently of the catacombs', async () => {
-  const images = [];
-  const scene = {
-    textures: { exists: key => images.some(image => image.key === key) },
-    load: { image: (key, url) => images.push({ key, url }) },
-  };
-  preloadSecretVault(scene, 'stage2b');
-  preloadSecretVault(scene, 'stage2b');
-  assert.equal(images.length, 1);
-  const path = new URL(images[0].url, 'https://game.local/').pathname;
-  assert.equal(path, '/assets/backgrounds/blood-moon-reliquary.webp');
-  const { width, height } = await sharp('public' + path).metadata();
-  assert.ok(width >= 1280 && Math.abs(width / height - 16 / 9) < 0.01);
-});
+const paintings = {
+  stage1: 'minotaur-vault',
+  stage2b: 'blood-moon-reliquary',
+  stage4: 'tempest-spire-armory',
+  stage4b: 'observatory-of-the-eye',
+};
+
+for (const [stage, painting] of Object.entries(paintings)) {
+  test(`${stage} loads its own vault painting on first entry and reuses it on return`, async () => {
+    const images = [];
+    const scene = {
+      textures: { exists: key => images.some(image => image.key === key) },
+      load: { image: (key, url) => images.push({ key, url }) },
+    };
+    preloadSecretVault(scene, stage);
+    preloadSecretVault(scene, stage);
+    assert.equal(images.length, 1);
+    assert.equal(images[0].key, painting);
+    const path = new URL(images[0].url, 'https://game.local/').pathname;
+    assert.equal(path, `/assets/backgrounds/${painting}.webp`);
+    const { width, height } = await sharp('public' + path).metadata();
+    assert.ok(width >= 1280 && Math.abs(width / height - 16 / 9) < 0.01);
+  });
+}
 
 test('secret door frames align on the threshold, fit the left arch and support partial sprite packs', async () => {
   const sheets = new Map();
@@ -54,7 +64,7 @@ test('secret door frames align on the threshold, fit the left arch and support p
     assert.equal(art.textureKey, getExternalSpriteKey(slot));
     assert.deepEqual([art.originX, art.originY], [0.5, 1]);
     const halfWidth = sheets.get(art.textureKey).source[0].width * art.scale / 2;
-    assert.ok(halfWidth <= Math.min(vaultExitX('stage1'), vaultExitX('stage2b')));
+    for (const stage of Object.keys(paintings)) assert.ok(halfWidth <= vaultExitX(stage), stage);
   }
   sheets.delete(getExternalSpriteKey(keys.sealed));
   assert.equal(resolveSecretDoorSprite(scene, 'sealed').textureKey, getExternalSpriteKey(keys.active));
