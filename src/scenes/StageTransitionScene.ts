@@ -16,6 +16,7 @@ import {
 
 import {
   MERCHANTS,
+  forgeCoreShard,
   merchantStage,
   nextStall,
   prepareShopState,
@@ -84,6 +85,8 @@ export class StageTransitionScene extends Phaser.Scene {
   }
 
   public create(): void {
+    const forging = this.fromStageId === 'stage3' && this.carryover.ignisGear === 'core_shard';
+    if (forging) this.carryover = forgeCoreShard(this.carryover);
     this.inputMgr = new InputManager(this);
     this.catalog = shopCatalog(this.fromStageId, this.carryover.classId);
     this.mode = 'shop';
@@ -143,6 +146,10 @@ export class StageTransitionScene extends Phaser.Scene {
 
     this.stall.hero(this.carryover);
     this.setMode('shop');
+    if (forging) {
+      this.stall.forgeReward(this.carryover);
+      soundEngine.playTreasureFanfare();
+    }
     this.refreshCoopBanner();
   }
 

@@ -2,6 +2,8 @@ import Phaser from 'phaser';
 import { resolvePublicAssetUrl } from '../assets/AssetManifest';
 import type { StageId } from '../types/game';
 import { junctions, type Vista } from '../systems/StageRoute';
+import type { LiftCue } from '../systems/FoundryLift';
+import { LiftPlatform, shaft } from './FoundryMachinery';
 
 // Each painting contains three panoramic wall strips, from top to bottom.
 const strips: Record<Vista, [sheet: number, row: number, floorTint: number]> = {
@@ -26,32 +28,10 @@ export function preloadRoutes(scene: Phaser.Scene, id: StageId) {
   }
 }
 
-// Crossbeams and hanging links travel down the shaft past the lift deck.
-function shaft(scene: Phaser.Scene) {
-  const g = scene.add.graphics().setDepth(-22).setScrollFactor(0);
-  for (let y = -384; y <= 320; y += 192) {
-    g.fillStyle(0x180f11, 0.92).fillRect(0, y, 960, 19);
-    g.fillStyle(0x784232)
-      .fillRect(0, y, 960, 3)
-      .fillRect(0, y + 14, 960, 2);
-    for (let x = 20; x < 960; x += 32) g.fillStyle(0xa36440).fillCircle(x, y + 9, 2);
-    for (const x of [40, 920]) {
-      for (const side of [1, -1]) g.fillStyle(0x1e1617).fillTriangle(x, y + 16, x + side * 68, y + 16, x, y + 65);
-      for (let n = 0; n < 8; n++) {
-        const top = y + n * 24;
-        const w = n % 2 === 0 ? 15 : 6;
-        g.lineStyle(9, 0x130e12).strokeRoundedRect(x - w / 2, top, w, 30, w / 2);
-        g.lineStyle(4, 0x935b3b).strokeRoundedRect(x - w / 2, top, w, 30, w / 2);
-        g.lineStyle(1, 0xffc579).lineBetween(x - w / 2 + 2, top + 6, x - w / 2 + 2, top + 17);
-      }
-    }
-  }
-  return g;
-}
-
 export class RouteScenery {
   private wall?: Phaser.GameObjects.Image;
-  private lift?: Phaser.GameObjects.Graphics;
+  private lift?: Phaser.GameObjects.Image;
+  private platform?: LiftPlatform;
   constructor(
     scene: Phaser.Scene,
     vista: Vista,
@@ -76,12 +56,20 @@ export class RouteScenery {
     }
     if (vista === 'forge') this.lift = shaft(scene);
   }
-  update(scrollX: number, worldWidth: number, seconds: number, active: boolean) {
+  update(scrollX: number, worldWidth: number, cue?: LiftCue) {
     if (this.wall) this.wall.x = -140 * Phaser.Math.Clamp(scrollX / (worldWidth - this.wall.scene.scale.width), 0, 1);
-    if (this.lift && active) this.lift.y = (seconds * 96) % 192;
+    if (this.lift && cue) {
+      this.lift.y = (cue.travelMs * .12) % 192;
+      this.platform ??= new LiftPlatform(this.lift.scene, cue.x);
+      this.platform.update(cue);
+    } else if (this.platform) {
+      this.platform.destroy();
+      this.platform = undefined;
+    }
   }
   destroy() {
     this.wall?.destroy();
+    this.platform?.destroy();
     this.lift?.destroy();
     this.floor?.clearTint();
   }

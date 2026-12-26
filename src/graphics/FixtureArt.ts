@@ -5,6 +5,10 @@ import type { StageGimmickType, HazardType } from '../types/game';
 // Rectangles in the 1254px paintings. Leave transparent bleed for linear
 // sampling. The WebP sheets are prefiltered near their in-game sizes.
 const frames = {
+  keeper: ['secrets', 120, 0, 504, 621],
+  wall: ['secrets', 641, 0, 1234, 615],
+  spirit: ['secrets', 60, 623, 560, 1254],
+  seal: ['secrets', 704, 623, 1176, 1246],
   arch: ['cathedral', 3, 0, 625, 590],
   bell: ['cathedral', 665, 0, 1218, 618],
   brazier: ['cathedral', 682, 656, 1203, 1225],
@@ -30,8 +34,9 @@ const frames = {
 type Art = keyof typeof frames;
 const sheet = (id: string) => 'fixtures-' + id;
 
-export function loadFixtureArt(scene: Phaser.Scene) {
+export function loadFixtureArt(scene: Phaser.Scene, secrets = false) {
   for (const id of new Set(Object.values(frames).map((frame) => frame[0]))) {
+    if (id === 'secrets' && !secrets) continue;
     if (!scene.textures.exists(sheet(id)))
       scene.load.image(sheet(id), resolvePublicAssetUrl('assets/fixtures/' + id + '.webp'));
   }

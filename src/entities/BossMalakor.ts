@@ -4,6 +4,7 @@ import { BossBase, BossCallbacks } from './BossBase';
 import { Player } from './Player';
 import { soundEngine } from '../audio/SoundEngine';
 import { chooseBossMove } from '../systems/BossTactics';
+import { MalakorBlessings } from '../systems/CathedralSecrets';
 
 type MalakorMove = 'cleave' | 'slam' | 'charge' | 'lightning';
 
@@ -38,7 +39,10 @@ export class BossMalakor extends BossBase {
   private callbacks: BossCallbacks;
   private auraTime = 0;
 
-  constructor(scene: Phaser.Scene, x: number, groundY: number, callbacks: BossCallbacks) {
+  constructor(
+    scene: Phaser.Scene, x: number, groundY: number, callbacks: BossCallbacks,
+    private blessings = new MalakorBlessings()
+  ) {
     super(scene, 'enemy_malakor', x, groundY, 460, 1.55);
     this.scoreValue = 3000;
     this.isUndead = true;
@@ -263,6 +267,15 @@ export class BossMalakor extends BossBase {
         const dashSpeed = this.phase === 2 ? 540 : 440;
         this.vx = this.chargeDir * dashSpeed;
         this.vy = 0;
+        if ((this.stateTimer <= 535 || absX <= 110) && this.blessings.stopCharge()) {
+          const x = Phaser.Math.Clamp(this.x + this.chargeDir * 60, minX + 24, maxX - 24);
+          this.callbacks.onBossImpactVfx?.({ t: 'boss_fx', kind: 'ossuary_wall', x, y: this.groundY });
+          this.callbacks.onFloatingText?.(x, this.groundY - 147, '납골당 석벽 · 돌진 차단!', '#aaf3ff');
+          this.callbacks.onCameraShake(230, 0.011);
+          soundEngine.playBossSlam();
+          this.enterRecover(1550);
+          break;
+        }
         if (!this.hitTriggered && Math.abs(player.x - this.x) <= 68 && absY <= 34 && player.z < 52) {
           this.hitTriggered = true;
           this.callbacks.onBossMeleeHit(this.phase === 2 ? 26 : 20, 320, 210);
@@ -282,7 +295,11 @@ export class BossMalakor extends BossBase {
         if (!this.hitTriggered && this.stateTimer <= 650) {
           this.hitTriggered = true;
           soundEngine.playMagic();
-          const strikeCount = this.phase === 2 ? 4 : 2;
+          const strikeCount = this.blessings.lightning(this.phase);
+          if (this.phase === 2 && strikeCount === 2) {
+            this.callbacks.onFloatingText?.(this.x, this.groundY - 136, '종탑의 가호 · 낙뢰 절반!', '#ffe885');
+            soundEngine.playGoChime();
+          }
           // 1st strike targets player's current position
           this.callbacks.onSpawnTelegraphStrike(player.x, player.groundY, this.phase === 2 ? 25 : 20, 'crimson_lightning', 850);
           // Additional strikes across the arena

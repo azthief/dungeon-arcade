@@ -153,7 +153,10 @@ export interface RingSlotState {
   tint: number;
 }
 
+export type IgnisGear = 'core_shard' | 'sun_shield' | 'spent_shield' | 'ember_axe';
+
 export interface CarryoverState {
+  ignisGear?: IgnisGear;
   lastStand?: import('../systems/Awakening').LastStand;
   spellCooldownsMs?: number[];
   charms?: import('../data/charms').CharmId[];
@@ -174,6 +177,7 @@ export interface CarryoverState {
   equippedWeaponId?: WeaponId;
   heroLevel?: number;
   heroXp?: number;
+  midBossClears?: StageId[];
   cursedSwings?: number;
   difficulty?: import('../systems/ArcadeRun').RunDifficulty;
   continuesUsed?: number;
@@ -182,6 +186,7 @@ export interface CarryoverState {
 
 export interface SecretDoorPlacement {
   id: string;
+  hiddenCache?: boolean;
   x: number;
   labelKo: string;
   roomTitleKo: string;

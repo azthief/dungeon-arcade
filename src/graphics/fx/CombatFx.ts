@@ -186,12 +186,27 @@ function webImprint(scene: Phaser.Scene, x: number, y: number) {
 }
 
 // A missed net hits the floor once. This short-lived imprint is cosmetic.
-export function showWebLanding(scene: Phaser.Scene, x: number, gy: number) {
-  const silk = webImprint(scene, x, gy).setDepth(gy - 1);
+export function showWebLanding(scene: Phaser.Scene, x: number, gy: number, burning = false) {
+  const silk = webImprint(scene, x, gy).setDepth(burning ? gy + 12 : gy - 1);
   const scale = silk.scaleX;
   const glow = spellImage(scene, 'light', x, gy, 134, 52).setDepth(gy - 2).setBlendMode(add).setTint(0xff540e);
   const flecks = scene.add.graphics().setPosition(x, gy).setDepth(gy + 1).setBlendMode(add);
   animateSpell(scene, 460, [silk, glow, flecks], (p) => {
+    if (burning) {
+      // Contract the cords to a glowing knot and carry the loose ends upward.
+      const radius = scale * (1 - p * p);
+      silk.setTint(p < 0.25 ? 0xffefab : 0xff6c20).setY(gy - 12 - p * 30)
+        .setScale(radius, radius * (0.38 + p * 0.6)).setAlpha(1 - p);
+      glow.setAlpha((1 - p) ** 2);
+      flecks.clear().setDepth(gy + 14);
+      for (let i = 0; i < 18; i++) {
+        const fx = (i % 2 ? 1 : -1) * (12 + hash(i, x) * 38) + 7 * Math.sin(i + p * 8);
+        const fy = -12 - p * (36 + 50 * hash(i, gy));
+        flecks.lineStyle(2 - p, i % 2 ? 0xff8e19 : 0xffed88, 1 - p)
+          .lineBetween(fx, fy, fx - 4 * Math.sin(i + p * 8), fy + 18 * (1 - p));
+      }
+      return;
+    }
     const size = scale * (1 + 0.18 * Math.sin(Math.min(1, p * 2) * Math.PI));
     silk.setScale(size, size * 0.38).setAlpha(1 - p * p);
     glow.setAlpha((1 - p) ** 2);

@@ -4,18 +4,25 @@ export const FINISH_WINDOW_MS = 185;
 export class FinishWindow {
   remaining = 0;
   armed = false;
+  // Only a confirmed second normal exposes the two escape routes. A
+  // four-hit chain still needs to time its finisher after the third hit.
+  branchTargetX?: number;
 
   tick(ms: number): void {
     this.remaining = Math.max(0, this.remaining - ms);
+    if (!this.remaining) this.branchTargetX = undefined;
   }
-  open(bonusMs = 0): void {
+  open(bonusMs = 0, branchTargetX?: number): void {
+    this.branchTargetX = branchTargetX;
     this.remaining = FINISH_WINDOW_MS + bonusMs;
   }
   press(): void {
     this.armed = this.remaining > 0;
+    this.branchTargetX = undefined;
     this.remaining = 0;
   }
   reset(): void {
+    this.branchTargetX = undefined;
     this.armed = false;
     this.remaining = 0;
   }

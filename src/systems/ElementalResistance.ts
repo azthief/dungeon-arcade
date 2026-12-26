@@ -105,6 +105,16 @@ export function megaCrashElement(classId: ClassId): AttackElement {
 
 export function playerProjectileElement(kind: ProjectileKind, weaponId?: WeaponId): AttackElement {
   switch (kind) {
+    // A shot returned by the sun shield retains its original element.
+    case 'storm_bolt':
+      return 'lightning';
+    case 'cultist_orb':
+    case 'cultist_soul':
+    case 'soul_orb':
+    case 'blood_wave':
+    case 'eclipse_slash':
+      return 'dark';
+    case 'magma_orb':
     case 'oil_flask':
       return 'fire';
     case 'holy_flask':

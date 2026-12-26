@@ -146,6 +146,16 @@ export function merchantStage(id?: StageId): MerchantStage {
   return id && id !== 'stage5' ? id : 'stage1';
 }
 
+// Dorn works the party's shards on arrival, before purchases or ready votes.
+// The forged effect belongs to the hero, independent of the equipped weapon.
+export const SHARD_TRADE_GOLD = 150;
+export function forgeCoreShard(state: CarryoverState): CarryoverState {
+  if (state.ignisGear !== 'core_shard') return state;
+  if (state.classId === 'paladin') return { ...state, ignisGear: 'sun_shield' };
+  if (state.classId === 'mercenary') return { ...state, ignisGear: 'ember_axe' };
+  return { ...state, ignisGear: undefined, gold: state.gold + SHARD_TRADE_GOLD };
+}
+
 // Only the first empty visit receives starting gold. Every trip between
 // stalls takes an isolated copy of the current purchases and progression.
 export function prepareShopState(incoming?: CarryoverState, fallback: ClassId = 'paladin'): CarryoverState {

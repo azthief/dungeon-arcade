@@ -9,6 +9,8 @@ const {
     MAX_HERO_LEVEL,
     advanceCursedWeapon,
     applyCurseRecoilDamage,
+    campaignFieldXp,
+    countMidBosses,
     grantHeroXp,
     levelBonuses,
     levelForXp,
@@ -79,24 +81,45 @@ test('hero XP thresholds advance smoothly from LV.1 to LV.8 with accurate stat m
   assert.equal(grantHeroXp(cap.state, 500).gainedLevels, 0);
 });
 
-test('campaign XP stays pending through a secret room until the main boss reward is settled', () => {
-  const hero = { level: 1, xp: 120 + 370 + 400 };
-  assert.deepEqual(stageXpProgress(hero.level, hero.xp), { pending: 2, ratio: 1, maxLevel: false });
-  const clear = settleStageXp(hero, 500);
-  assert.deepEqual(clear.state, { level: 4, xp: 1640 });
-  assert.equal(clear.maxHpDelta, 24);
-  assert.deepEqual(hero, { level: 1, xp: 890 });
-  assert.deepEqual(stageXpProgress(4, 1640), { pending: 0, ratio: 90 / 900, maxLevel: false });
+test('campaign loot and secret room XP remain pending and cannot skip a chapter', () => {
+  const hero = { level: 1, xp: campaignFieldXp('stage1', 0, 120 + 370 + 400) };
+  assert.deepEqual(stageXpProgress(hero.level, hero.xp), { pending: 0, ratio: 178 / 350, maxLevel: false });
+  const clear = settleStageXp(hero, 'stage1', ['stage1']);
+  assert.deepEqual(clear.state, { level: 2, xp: 528 });
+  assert.equal(clear.maxHpDelta, 8);
+  assert.equal(hero.xp, 178);
+  assert.equal(campaignFieldXp('stage1', 178, 99999), 350);
+  assert.equal(campaignFieldXp('stage1', 400, 300), 400);
 });
 
-test('a hidden dragon pays a single boss bonus and reaching the cap cannot award another HP upgrade', () => {
-  const dragon = settleStageXp({ level: 5, xp: 4050 }, 2500);
-  assert.deepEqual(dragon.state, { level: 8, xp: 6800 });
-  assert.equal(dragon.maxHpDelta, 24);
-  assert.deepEqual(stageXpProgress(7, 6800), { pending: 1, ratio: 1, maxLevel: false });
-  assert.deepEqual(stageXpProgress(8, 6800), { pending: 0, ratio: 1, maxLevel: true });
-  assert.equal(settleStageXp(dragon.state, 1600).maxHpDelta, 0);
-  assert.equal(settleStageXp({ level: 7, xp: 5000 }, 500).gainedLevels, 0);
+test('all four routes pace growth through stage five, requiring one real mid-boss per chapter', () => {
+  for (const two of ['stage2a', 'stage2b']) for (const four of ['stage4', 'stage4b']) {
+    const route = ['stage1', two, 'stage3', four, 'stage5'];
+    for (const reward of [0, 1500, 100000]) {
+      let hero = { level: 1, xp: 0 };
+      for (const [index, stage] of route.entries()) {
+        hero.xp = campaignFieldXp(stage, hero.xp, reward);
+        assert.equal(xpProgress(hero.xp).maxLevel, false);
+        if (stage === 'stage5') {
+          for (const skipped of route) {
+            const missing = route.filter(s => s !== skipped);
+            const gain = settleStageXp(hero, stage, [...missing, ...missing]);
+            assert.ok(gain.newLevel < MAX_HERO_LEVEL, skipped);
+          }
+        }
+        const gain = settleStageXp(hero, stage, route.slice(0, index + 1));
+        hero = gain.state;
+        assert.ok(hero.level <= [2, 3, 5, 6, 8][index], stage);
+        if (stage === 'stage5') assert.equal(hero.level, 8);
+      }
+      assert.equal(settleStageXp(hero, 'stage5', route).maxHpDelta, 0);
+    }
+  }
+  assert.equal(countMidBosses(['stage2a', 'stage2b', 'stage4', 'stage4b', 'stage5']), 3);
+  const dragon = settleStageXp({ level: 6, xp: 4700 }, 'dragon_lair', ['stage1','stage2b','stage3','stage4']);
+  assert.deepEqual(dragon.state, { level: 7, xp: 5200 });
+  assert.equal(settleStageXp(dragon.state, 'stage5', ['stage1','stage2b','stage3','stage4']).newLevel, 7);
+  assert.equal(stageXpProgress(8, 6800).maxLevel, true);
 });
 
 test('cursed weapon recoils periodically without killing, then liberates at 30 swings into Dawn Legend', () => {

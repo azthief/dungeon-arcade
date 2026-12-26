@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { BossBase } from '../entities/BossBase';
+import { BossIgnis } from '../entities/BossIgnis';
 import { SecretMidBoss } from '../entities/SecretMidBoss';
 import { drawHudPlate, UI_FONT } from '../systems/BattleHud';
 
@@ -12,6 +13,10 @@ export interface BossCaption {
 export function bossCaption(boss: BossBase, name: string): BossCaption {
   if (boss.countering) return { name, phaseLabel: '반격 임박!', color: 0xffad42 };
   if (boss.guarding) return { name, phaseLabel: '정면 가드', color: 0x8dd8ff };
+  if (boss instanceof BossIgnis && boss.shardWindowMs !== undefined) {
+    const left = (Math.ceil(boss.shardWindowMs / 100) / 10).toFixed(1);
+    return { name, phaseLabel: `PHASE ${boss.phase} · 노심 파편 ${left}초`, color: 0xffad42 };
+  }
   if (boss instanceof SecretMidBoss && boss.archetype === 'gargoyle') {
     const state = boss.getCurrentPatternName();
     const phaseLabel = state === 'stone_guard' ? '석화 · 타격당 1' : state === 'stone_break' ? '균열!' :

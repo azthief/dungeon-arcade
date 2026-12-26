@@ -23,6 +23,7 @@ export interface BossCallbacks {
   getAliveHeroes?: () => Player[];
   onPetrify?: (hero: Player, damage: number) => void;
   onAwakenStatues?: () => void;
+  onCoreShard?: (x: number, groundY: number) => void;
   clipEyeBeam?: (beam: Extract<Beam, { kind: 'eye' }>) => Extract<Beam, { kind: 'eye' }>;
   beforePhase2?: (boss: BossBase, enter: () => void) => void;
   onPhase2Awaken: (boss: BossBase) => void;

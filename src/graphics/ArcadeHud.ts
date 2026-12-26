@@ -48,7 +48,8 @@ export class ArcadeHud {
     count: number,
     timeLeft: number,
     canFinish: boolean,
-    hero: { x: number; groundY: number; z: number }
+    hero: { x: number; groundY: number; z: number },
+    branch?: 'finish' | 'chain'
   ): void {
     const status = [merit?.unhurt, merit?.chain, merit?.technique];
     const labels = ['무피격', '6연타', '묘기'];
@@ -80,9 +81,12 @@ export class ArcadeHud {
     this.lastCombo = count;
     this.prompt.setVisible(canFinish);
     if (this.prompt.visible) {
-      const label = '◆ J  절명타';
+      const label = branch
+        ? (branch === 'finish' ? 'J 절명타' : 'J 연타') + '  ·  I 뒤잡기  ·  K 백점프'
+        : '◆ J  절명타';
       if (this.prompt.text !== label) this.prompt.setText(label).setColor('#ffdc6b');
-      const x = Phaser.Math.Clamp(hero.x - this.scene.cameras.main.scrollX, 55, this.scene.scale.width - 55);
+      const edge = this.prompt.width / 2 + 5;
+      const x = Phaser.Math.Clamp(hero.x - this.scene.cameras.main.scrollX, edge, this.scene.scale.width - edge);
       this.prompt.setPosition(
         Math.round(x + this.scene.cameras.main.scrollX),
         Math.round(hero.groundY - hero.z - 144)

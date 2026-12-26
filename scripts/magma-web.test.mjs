@@ -147,6 +147,35 @@ test('cast nets follow the same parabola at different frame rates and land exact
   }
 });
 
+test('only webs aimed at a burning oil patch are scorched on descent before binding the hero', () => {
+  const { scene, spider, shots, advance, events } = encounter(1);
+  spider.attackCooldown = 0;
+  advance(10 + 420 + 130);
+  const [a, b] = shots;
+  const duration = (200 - 24) / 318;
+  const gy = a.groundY + duration * a.vy;
+  const patch = { active: true, variant: 'oil', x: 680, groundY: gy, radiusX: 86, radiusY: 38, lifeMs: 3000 };
+  scene.firePools.push(patch);
+  assert.equal(a.landsInOil(scene.firePools), false);
+  scene.updateProjectiles(duration * 0.65);
+  assert.equal(a.landsInOil(scene.firePools), true);
+  assert.equal(b.landsInOil(scene.firePools), false);
+  assert.equal(a.landsInOil([{ ...patch, lifeMs: 30 }]), false);
+  assert.equal(a.landsInOil([{ ...patch, variant: 'holy' }]), false);
+  assert.equal(a.landsInOil([{ ...patch, active: false }]), false);
+  const burns = [];
+  scene.spawnFloatingText = (...args) => burns.push(args);
+  scene.partyMembers = [{ player: { x: 680, groundY: gy, z: 0, alive: true, getDisplayHeight: () => 112 } }];
+  scene.updateProjectiles(duration * 0.25);
+  scene.updateProjectiles(duration * 0.25);
+  assert.equal(burns.length, 1);
+  assert.equal(burns[0][2], '그물 소각!');
+  const landings = events.filter(e => e.t === 'web_land');
+  assert.equal(landings.length, 2);
+  assert.equal(landings.filter(e => e.burning).length, 1);
+  assert.ok(shots.every(shot => !shot.active));
+});
+
 test('a boss venom web still travels straight without landing or applying magma effects', () => {
   const { scene } = encounter(1);
   const venom = new Projectile(scene, 'magma_web', false, 280, 408, 30, -260, 0, 14, 1700, false, 55);

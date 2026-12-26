@@ -8,6 +8,7 @@ import {
 } from '../types/game';
 import { BONE_ROCK, boneHits, bonePath, cryptView, type BonePath, type CryptHero } from '../systems/Catacombs';
 import { Rockfall } from '../graphics/Rockfall';
+import { FoundryBelt } from '../graphics/FoundryMachinery';
 import type { NetGimmickState, NetRockfall, NetStageOverlay } from '../net/CoopProtocol';
 import { Player } from './Player';
 import { Enemy } from './Enemy';
@@ -52,6 +53,7 @@ export interface StageGimmickCallbacks {
   onRingBurst: (x: number, y: number, radius: number, color: number, durationMs?: number) => void;
   onAddScore: (pts: number) => void;
   onBellRing: (gimmick: StageGimmickObject) => boolean;
+  onBoneCrossing?: (rock: { x: number; y: number }) => boolean;
   onSunBellRing?: (gimmick: StageGimmickObject) => void;
   isSunBellAwakened?: () => boolean;
   onSunSafeZoneBuff?: (player: Player) => void;
@@ -485,6 +487,7 @@ export class StageDynamicEventController {
 
   // Conveyor belt (Stage 3)
   private conveyorOffset = 0;
+  private belt?: FoundryBelt;
 
   // Tempest wind (Stage 4)
   private windPhase: 'calm' | 'warning' | 'gust' = 'calm';
@@ -533,6 +536,10 @@ export class StageDynamicEventController {
 
   public setWaveEvent(evt: WaveGimmickEvent | null, arenaMinX: number, arenaMaxX: number, cb: StageGimmickCallbacks, announce = true): void {
     this.activeWaveEvent = evt;
+    if (evt !== 'foundry_conveyor') {
+      this.belt?.destroy();
+      this.belt = undefined;
+    }
     this.rockfall?.draw(undefined, arenaMaxX, 1);
     this.bonePiles = [];
     this.boneWarning = null;
@@ -593,6 +600,12 @@ export class StageDynamicEventController {
         this.boneSpawnTimerMs -= dtMs;
         if (this.boneSpawnTimerMs <= 0) {
           this.boneWarning = bonePath();
+          // At the branch seal, let players bait the stone into the seal's
+          // lane. Freeze its path before showing the warning on either peer.
+          if (cb.onBoneCrossing) {
+            const bait = players.find(p => p.alive);
+            if (bait) this.boneWarning.y = Phaser.Math.Clamp(Math.round(bait.groundY), 334, 472);
+          }
           this.boneWarningTimerMs = BONE_WARNING_MS;
           soundEngine.playTrapTelegraph();
         }
@@ -601,6 +614,10 @@ export class StageDynamicEventController {
       for (let i = this.bonePiles.length - 1; i >= 0; i--) {
         const b = this.bonePiles[i];
         b.x += b.dir * BONE_ROCK.speed * dtSec;
+        if (cb.onBoneCrossing?.(b)) {
+          this.bonePiles.splice(i, 1);
+          continue;
+        }
         for (const p of players) {
           if (!p.alive || b.hitPlayers.has(p)) continue;
           if (boneHits(b, p)) {
@@ -641,19 +658,7 @@ export class StageDynamicEventController {
     // 4. Stage 3 Wave 2: Foundry Conveyor Belt (D&D raft/moving platform homage!)
     if (this.activeWaveEvent === 'foundry_conveyor') {
       const beltSpeed = 76; // pulls everyone leftward!
-      this.conveyorOffset = (this.conveyorOffset + beltSpeed * dtSec) % 64;
-
-      // Draw scrolling metallic conveyor treads across the arena floor
-      this.worldOverlayGfx.fillStyle(0x2e1f1c, 0.34);
-      this.worldOverlayGfx.fillRect(arenaMinX, 342, arenaMaxX - arenaMinX, 134);
-      this.worldOverlayGfx.lineStyle(2, 0xff9a36, 0.52);
-      this.worldOverlayGfx.lineBetween(arenaMinX, 342, arenaMaxX, 342);
-      this.worldOverlayGfx.lineBetween(arenaMinX, 476, arenaMaxX, 476);
-      for (let tx = arenaMinX - this.conveyorOffset; tx <= arenaMaxX; tx += 64) {
-        if (tx < arenaMinX) continue;
-        this.worldOverlayGfx.lineStyle(2, 0xffae42, 0.36);
-        this.worldOverlayGfx.lineBetween(tx, 344, tx - 14, 474);
-      }
+      this.conveyorOffset = (this.conveyorOffset + beltSpeed * dtSec) % 512;
 
       // Gently drift grounded players & enemies leftward
       for (const p of players) {
@@ -806,6 +811,9 @@ export class StageDynamicEventController {
       hudColor = '#92faff';
     }
     if (hudMsg) this.overlay = { text: hudMsg, color: hudColor, gust, eclipse };
+    if (this.overlay && this.activeWaveEvent === 'foundry_conveyor') {
+      this.overlay.belt = { x: arenaMinX, distance: this.conveyorOffset };
+    }
     this.drawOverlay(this.overlay);
   }
 
@@ -820,6 +828,13 @@ export class StageDynamicEventController {
   }
 
   private drawOverlay(overlay?: NetStageOverlay): void {
+    if (overlay?.belt) {
+      this.belt ??= new FoundryBelt(this.scene, overlay.belt.x);
+      this.belt.update(overlay.belt.distance);
+    } else if (this.belt) {
+      this.belt.destroy();
+      this.belt = undefined;
+    }
     this.statusText.setVisible(!!overlay);
     if (!overlay) return;
     this.statusText.setText(overlay.text).setColor(overlay.color);
@@ -950,6 +965,7 @@ export class StageDynamicEventController {
   }
 
   public destroy(): void {
+    this.belt?.destroy();
     this.rockfall?.destroy();
     this.darkness?.destroy();
     for (const pool of this.pools) pool.destroy();

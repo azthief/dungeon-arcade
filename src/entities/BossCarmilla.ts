@@ -501,6 +501,24 @@ export class BossCarmilla extends BossBase {
     return true;
   }
 
+  // Intersect the *whole* strand with the splash ellipse, including the cocoon
+  // at the end of the pull. The ally need not hit the captive's feet.
+  public cutWebWithHolyWater(owner: Player | undefined, x: number, gy: number, rx: number, ry: number): boolean {
+    const hero = this.prey;
+    if (!owner || !this.alive || !hero?.alive || owner === hero || !hero.isCapturedBy(this)) return false;
+    const ax = (this.state === 'web_pull' ? this.x + this.facing * 44 : hero.x) - x;
+    const ay = (this.state === 'web_pull' ? this.groundY : hero.groundY) - gy;
+    const dx = (hero.x - x - ax) / rx;
+    const dy = (hero.groundY - gy - ay) / ry;
+    const lengthSq = dx * dx + dy * dy;
+    const t = lengthSq ? Phaser.Math.Clamp(-(ax / rx * dx + ay / ry * dy) / lengthSq, 0, 1) : 0;
+    if (Math.hypot(ax / rx + dx * t, ay / ry + dy * t) > 1) return false;
+    this.cancelWeb();
+    this.enterRecover(850);
+    this.callbacks.onFloatingText?.(hero.x, hero.groundY - 106, '성수로 실 절단! 구출!', '#93f7ff');
+    return true;
+  }
+
   private updateBite(dtMs: number, minX: number, maxX: number): void {
     const hero = this.prey;
     if (!hero?.alive || !hero.isCapturedBy(this)) {

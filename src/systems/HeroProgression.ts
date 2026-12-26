@@ -6,7 +6,6 @@ export const LEVEL_XP_THRESHOLDS = [0, 350, 850, 1550, 2450, 3600, 5000, 6800] a
 export const XP_REWARDS = {
   regularKill: 15,
   midBossKill: 120,
-  bossKill: 250,
   waveRank: { S: 150, A: 90, B: 45, C: 15 } as Record<string, number>,
 } as const;
 
@@ -27,6 +26,37 @@ export interface HeroGrowth {
   xp: number;
   from: number;
   to: number;
+  midBossCount?: number;
+}
+
+// Each run visits one of the two branches in chapters 2 and 4.
+const chapter = {
+  stage1: 1, stage2a: 2, stage2b: 2, stage3: 3, stage4: 4, stage4b: 4, stage5: 5,
+} as const;
+export type CampaignStage = StageId | 'dragon_lair';
+
+export function countMidBosses(cleared: readonly StageId[]) {
+  return new Set(cleared.map(stage => chapter[stage])).size;
+}
+
+// Reserve room for the clear bonus. Coins, farmable summons and optional
+// rooms can advance a level within a chapter but can't skip the next one.
+const campaignXp = {
+  1: { fieldLimit: 350, clear: 350 },
+  2: { fieldLimit: 850, clear: 550 },
+  3: { fieldLimit: 2150, clear: 850 },
+  4: { fieldLimit: 3450, clear: 1250 },
+  dragon_lair: { fieldLimit: 4750, clear: 500 },
+  5: { fieldLimit: 5000, clear: 1500 },
+};
+
+function chapterXp(stage: CampaignStage) {
+  return campaignXp[stage === 'dragon_lair' ? stage : chapter[stage]];
+}
+
+export function campaignFieldXp(stage: CampaignStage, xp: number, reward: number): number {
+  const remaining = Math.max(0, chapterXp(stage).fieldLimit - xp);
+  return xp + Math.min(remaining, Math.max(0, Math.round(reward / 5)));
 }
 
 // During a stage XP may cross several thresholds. The current level and
@@ -37,8 +67,14 @@ export function stageXpProgress(level: number, xp: number) {
   return { pending, ratio: pending ? 1 : progress.ratio, maxLevel: level >= MAX_HERO_LEVEL };
 }
 
-export function settleStageXp(hero: HeroLevelState, bossGold: number) {
-  return grantHeroXp(hero, bossGold + XP_REWARDS.bossKill);
+export function settleStageXp(hero: HeroLevelState, stage: CampaignStage, cleared: readonly StageId[]) {
+  const complete = stage === 'stage5' && countMidBosses(cleared) === 5;
+  const after = hero.xp + chapterXp(stage).clear;
+  const maxXp = LEVEL_XP_THRESHOLDS[MAX_HERO_LEVEL - 1];
+  // Award the last rank to every party member, even if another hero took
+  // most of the loot. A dragon clear or repeated vault never substitutes.
+  const target = complete ? maxXp : Math.min(after, maxXp - 1);
+  return grantHeroXp(hero, target - hero.xp);
 }
 
 export interface LevelBonuses {

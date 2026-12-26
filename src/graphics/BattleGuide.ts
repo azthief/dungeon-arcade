@@ -62,7 +62,7 @@ export function battleGuide(
 
   category(left, -175, '이동과 전투');
   row(left, -144, 'WASD  /  방향키', '이동     ·     Shift 또는 좌우 두 번으로 대시');
-  row(left, -118, 'J  /  Z', '연속 공격     ·     황금색 J에 맞춰 절명타');
+  row(left, -118, 'J  /  Z', '2타 적중 직후   J 연타 · I 뒤잡기 · K 백점프');
   row(left, -92, 'K  /  X  /  Space', '점프     ·     빠르게 두 번 눌러 백점프');
   row(left, -66, 'I  /  F', '슬라이딩     ·     상단 공격과 함정 회피');
   row(left, -40, 'L  /  C', '가드 · 저스트 가드   /   마법 방어는 레오니스만');

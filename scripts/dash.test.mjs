@@ -236,7 +236,7 @@ test('J, Z, L/C guard and U special retain their roles without throw interferenc
 });
 
 test('every hero builds a class special with hits, consumes it once with either command, and cannot wait for it', () => {
-  const hits = { paladin: 18, mercenary: 21, witchhunter: 16, cleric: 22, mage: 21 };
+  const hits = { paladin: 9, mercenary: 10.5, witchhunter: 8, cleric: 11, mage: 10.5 };
   for (const cls of CLASS_LIST) {
     for (const input of [{ specialPressed: true }, { specialCommandDir: -1, attackPressed: true }]) {
       const { p, step } = actor(cls);
@@ -265,7 +265,7 @@ test('every hero builds a class special with hits, consumes it once with either 
   }
 });
 
-test('one full Eclipse Release gives every hero ten hits of charge without filling an empty gauge', () => {
+test('one full Eclipse Release gives ten hits of charge, capped at a full gauge', () => {
   for (const cls of CLASS_LIST) {
     const { p, step } = actor(cls);
     p.callbacks.onEclipse = () => {};
@@ -273,7 +273,7 @@ test('one full Eclipse Release gives every hero ten hits of charge without filli
     step({ eclipseAction: 'release' });
     for (let i = 0; i < 60; i++) step({}, 0.1);
     const timed = p.getSpecialReadyRatio();
-    assert.ok(timed > 0 && timed < 1, cls.id);
+    assert.ok(Math.abs(timed - Math.min(1, 4000 / cls.specialCooldownMs)) < 1e-8, cls.id);
     p.restoreSpecialCharge(0);
     for (let i = 0; i < 10; i++) p.chargeSpecialOnHit();
     assert.ok(Math.abs(p.getSpecialReadyRatio() - timed) < 1e-8, cls.id);
@@ -286,12 +286,12 @@ test('Eclipse Release charges over time, with no instant refill, and ends partwa
   p.eclipse.restore(12);
   p.chargeSpecialOnHit();
   step({ eclipseAction: 'release' });
-  assert.equal(p.getSpecialReadyRatio(), 1 / 18);
+  assert.equal(p.getSpecialReadyRatio(), 1 / 9);
   assert.equal(p.eclipse.activeMs, 6000);
   step({}, 0.6);
-  assert.equal(p.getSpecialReadyRatio(), 2 / 18);
-  for (let i = 0; i < 13; i++) p.chargeSpecialOnHit();
-  assert.ok(Math.abs(p.getSpecialReadyRatio() - 15 / 18) < 1e-8);
+  assert.equal(p.getSpecialReadyRatio(), 2 / 9);
+  for (let i = 0; i < 4; i++) p.chargeSpecialOnHit();
+  assert.ok(Math.abs(p.getSpecialReadyRatio() - 6 / 9) < 1e-8);
   for (let i = 0; i < 19; i++) step({}, 0.1);
   assert.equal(p.getSpecialReadyRatio(), 1);
   step({ specialPressed: true }, 0.1);
@@ -300,7 +300,7 @@ test('Eclipse Release charges over time, with no instant refill, and ends partwa
   assert.equal(p.eclipse.activeMs, 100);
   step({}, 0.5);
   const after = p.getSpecialReadyRatio();
-  assert.ok(Math.abs(after - 3400 / 10800) < 1e-8);
+  assert.ok(Math.abs(after - 3400 / 5400) < 1e-8);
   step({}, 5);
   assert.equal(p.getSpecialReadyRatio(), after);
 });
@@ -922,14 +922,63 @@ test('each awakening grants the advertised power and restricts the correct actio
   assert.equal(cleric.p.getAnimState(), 'walk');
   assert.equal(cleric.p.getSpecialReadyRatio(), 0);
   cleric.p.chargeSpecialOnHit();
-  assert.equal(cleric.p.getSpecialReadyRatio(), 3 / 22);
+  assert.equal(cleric.p.getSpecialReadyRatio(), 3 / 11);
   cleric.p.eclipse.restore(0, 1000);
   cleric.step({}, 0.2);
-  assert.ok(Math.abs(cleric.p.getSpecialReadyRatio() - 4 / 22) < 1e-8);
+  assert.ok(Math.abs(cleric.p.getSpecialReadyRatio() - 4 / 11) < 1e-8);
   const mage = awaken('mage');
   mage.p.spellCooldownsMs.fill(2000);
   mage.step({ jumpPressed: true }, 0.2);
   assert.equal(mage.p.z, 0);
   assert.deepEqual(mage.p.spellCooldownsMs, Array(5).fill(1600));
   assert.deepEqual(mage.p.spellTimersForHud, Array(5).fill(800));
+});
+
+test('a second clean normal can chain, slide through or retreat on every hero', () => {
+  function second(cls, contact) {
+    const { p, step } = actor(cls);
+    const hits = [];
+    p.callbacks.onBackhopBurst = p.callbacks.onBackhopAfterimage = () => {};
+    p.callbacks.onFireSilverBolt = p.callbacks.onFireHolyOrb = () => {};
+    p.callbacks.onMeleeHitbox = evt => {
+      hits.push(evt);
+      if (contact && (evt.opensBranch || evt.opensFinish)) p.finishWindow.open(0, evt.opensBranch ? 110 : undefined);
+    };
+    step({ attackPressed: true });
+    step({ attackPressed: true });
+    for (let i = 0; hits.length < 2 && i < 36; i++) step({});
+    assert.ok(!hits[0].opensBranch && hits[1].opensBranch);
+    return { p, step, hits };
+  }
+  for (const cls of CLASS_LIST) {
+    for (const contact of [true, false]) {
+      const slide = second(cls, contact);
+      slide.step({ slideShortcutPressed: true });
+      assert.equal(slide.p.isSliding(), contact);
+      const back = second(cls, contact);
+      back.step({ jumpPressed: true });
+      assert.equal(back.p.isBackhopping, contact);
+      if (!contact) {
+        assert.ok(slide.p.attackTimer > 0 && back.p.attackTimer > 0);
+        continue;
+      }
+      assert.equal(back.p.comboStep, 0);
+      assert.ok(back.p.evadeInvulnTimer > 0 && back.p.x < 0);
+      for (let i = 0; i < 21; i++) slide.step({});
+      assert.ok(slide.p.x > 135 && slide.p.x < 170);
+      assert.equal(slide.p.facing, -1);
+      assert.equal(slide.p.finishWindow.branchTargetX, undefined);
+      assert.equal(slide.hits.length, 2);
+    }
+    const chain = second(cls, true);
+    for (let step = 3; step <= cls.maxCombo; step++) {
+      chain.step({ attackPressed: true });
+      for (let i = 0; chain.hits.length < step && i < 30; i++) chain.step({});
+    }
+    assert.equal(chain.hits.length, cls.maxCombo);
+    assert.ok(chain.hits.at(-1).timedFinish);
+    const expired = second(cls, true);
+    for (let i = 0; i < 16; i++) expired.step({});
+    assert.equal(expired.p.finishWindow.branchTargetX, undefined);
+  }
 });

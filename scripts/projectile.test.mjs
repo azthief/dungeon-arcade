@@ -81,6 +81,48 @@ test('a guarded crimson knight still redirects a bolt toward the grounded shoote
   shot.destroy();
 });
 
+test('Dorn’s shield returns a frontal shot only once, including an accelerating hound orb', () => {
+  const { scene, live } = fixture();
+  const hero = { ignisGear: 'sun_shield', guarding: true, facing: 1 };
+  for (const kind of ['magma_web', 'lava_wave', 'boss_shockwave']) {
+    const shot = new Projectile(scene, kind, false, 210, 412, 30, -200, 0, 14);
+    assert.equal(shot.parryWithSunShield(hero), false);
+    shot.destroy();
+  }
+  const shot = new Projectile(scene, 'magma_orb', false, 470, 412, 30, -190, 0, 14, 2100, false, 18, 1, 'hound_orb');
+  shot.update(0.4);
+  const speed = -shot.vx, x = shot.x;
+  assert.equal(shot.parryWithSunShield({ ...hero, guarding: false }), false);
+  assert.equal(shot.parryWithSunShield({ ...hero, facing: -1 }), false);
+  assert.equal(shot.parryWithSunShield(hero), true);
+  assert.equal(hero.ignisGear, 'spent_shield');
+  assert.equal(shot.ownerPlayer, hero);
+  assert.equal(shot.fromPlayer, true);
+  shot.update(0.2);
+  assert.ok(Math.abs(shot.x - x - speed * 0.2) < 1e-6);
+  assert.equal(shot.vy, -18);
+  const next = new Projectile(scene, 'cultist_orb', false, 300, 412, 30, -240, 0, 14);
+  assert.equal(next.parryWithSunShield(hero), false);
+  shot.destroy();
+  next.destroy();
+  assert.equal(live.size, 0);
+});
+
+test('Dorn’s axe leaves a shorter fire without shortening a thrown oil flask', () => {
+  const { scene, live } = fixture();
+  const fire = new HolyFirePool(scene, 260, 414, {}, 'oil', true);
+  const oil = new HolyFirePool(scene, 260, 414, {}, 'oil');
+  assert.equal(fire.lifeMs, 1200);
+  assert.equal(oil.lifeMs, 4200);
+  let ticks = 0;
+  for (let i = 0; i < 12; i++) fire.update(0.1, () => ticks++);
+  assert.equal(ticks, 3);
+  assert.equal(fire.active, false);
+  assert.equal(oil.active, true);
+  oil.destroy();
+  assert.equal(live.size, 0);
+});
+
 test('poison changes both web layers together, then destruction clears the shadow and trail', () => {
   const { scene, live } = fixture();
   const web = new Projectile(scene, 'magma_web', false, 280, 408, 30, -260, 0, 14);

@@ -7,6 +7,7 @@ import { chooseBossMove, IGNIS_ORB, IGNIS_SCALE, IGNIS_SLAM, IGNIS_VENT, IGNIS_W
 
 type CorePattern = { move: 'fan' | 'slag' } | { move: 'waves'; lanes: readonly [number, number] };
 type HandState = 'hover' | 'windup' | 'slamming' | 'embedded' | 'sweep_windup' | 'sweeping' | 'broken';
+const SHARD_WINDOW_MS = 6000;
 
 interface BehemothHand {
   id: 'left_hand' | 'right_hand';
@@ -49,6 +50,8 @@ export class BossIgnis extends BossBase {
   private lastCoreMove?: CorePattern['move'];
   private pendingCore?: CorePattern;
   private coreExposedMs = 0;
+  private sinceFirstBreakMs?: number;
+  private shardDropped = false;
   private coreFlashMs = 0;
   private closedHintCooldownMs = 0;
   private animTime = 0;
@@ -172,8 +175,15 @@ export class BossIgnis extends BossBase {
     return this.coreExposedMs > 0 && this.bothHandsBroken;
   }
 
+  public get shardWindowMs(): number | undefined {
+    if (this.sinceFirstBreakMs === undefined || this.shardDropped) return;
+    const remaining = SHARD_WINDOW_MS - this.sinceFirstBreakMs;
+    return remaining < -1e-6 ? undefined : Math.max(0, remaining);
+  }
+
   private reforgeHands(): void {
     this.coreExposedMs = 0;
+    this.sinceFirstBreakMs = undefined;
     this.handCooldownMs = 900;
     for (const h of [this.leftHand, this.rightHand]) {
       h.hp = h.maxHp;
@@ -227,11 +237,18 @@ export class BossIgnis extends BossBase {
     });
     if (this.bothHandsBroken) {
       this.coreExposedMs = 7500;
+      // Count combat time only, and only breaks from the same pair of hands.
+      if (this.shardWindowMs !== undefined) {
+        this.shardDropped = true;
+        this.callbacks.onCoreShard?.(hand.x, hand.groundY);
+      }
       soundEngine.playBossRoar();
       this.callbacks.onFloatingText?.(this.x - 100, this.groundY - 148, '노심 개방! 지금 집중 공격!', '#ffae42');
       this.callbacks.onSummonMinion('flaming_sword', this.x - 95 * IGNIS_SCALE, this.groundY);
     } else {
-      this.callbacks.onFloatingText?.(hand.x, hand.groundY - 102, '주먹 파괴! 남은 주먹 1개', '#ffe46b');
+      this.sinceFirstBreakMs = 0;
+      const hint = this.shardDropped ? '주먹 파괴! 남은 주먹 1개' : `${SHARD_WINDOW_MS / 1000}초 안에 나머지 주먹을 부숴라!`;
+      this.callbacks.onFloatingText?.(hand.x, hand.groundY - 102, hint, '#ffe46b');
     }
     return false;
   }
@@ -267,6 +284,7 @@ export class BossIgnis extends BossBase {
   public updateBoss(dtSec: number, player: Player, minX: number, maxX: number): void {
     if (!this.alive) return;
     const dtMs = dtSec * 1000;
+    if (this.sinceFirstBreakMs !== undefined) this.sinceFirstBreakMs += dtMs;
     this.animTime += dtSec;
     this.arenaMinX = minX;
 

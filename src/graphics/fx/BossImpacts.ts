@@ -8,6 +8,7 @@ import { ignisOrbArt } from './IgnisOrb';
 import { ashvaelArt } from './AshvaelSlash';
 import { ASHVAEL_SLASH, CARMILLA_WAVE, IGNIS_ORB, OSSIAN_SKULLS } from '../../systems/BossTactics';
 import { animateSpell, flare, shockwave } from './SpellEffects';
+import { fixtureSprite } from '../FixtureArt';
 
 export type BossBurstKind =
   | 'eclipse_nova'
@@ -20,6 +21,7 @@ export type BossBurstKind =
   | 'blood_dive'
   | 'carmilla_wave'
   | 'stone_shatter'
+  | 'ossuary_wall'
   | 'roar_wave'
   | 'earth_slam'
   | 'lich_volley'
@@ -437,6 +439,21 @@ export function showBossImpact(scene: Phaser.Scene, ev: BossBurstEffect): void {
   if (kind === 'carmilla_wave') return bloodCrescents(scene, ev, seed);
   if (kind === 'ignis_wave') return lavaEruption(scene, ev, seed);
   if (kind === 'ignis_orb') return furnaceSalvo(scene, ev, seed);
+
+  if (kind === 'ossuary_wall') {
+    const wall = fixtureSprite(scene, 'wall', x, y, 88, 138)?.setDepth(y + 9)
+      .setOrigin(0.5, 1).setTint(0x90d8ff);
+    if (wall) {
+      const height = wall.scaleY;
+      wall.scaleY = 0.08;
+      animateSpell(scene, 1180, [wall], p => {
+        wall.scaleY = height * out(Math.min(1, p * 11));
+        wall.setAlpha(Math.min(1, (1 - p) * 4));
+      });
+    }
+    shockwave(scene, x, y, 142, 39, 0x8bf6ff, 430);
+    return showRockfallImpact(scene, x, y, 104);
+  }
 
   if (kind === 'ossian_barrage' || kind === 'ossian_warp') {
     const warp = kind === 'ossian_warp';

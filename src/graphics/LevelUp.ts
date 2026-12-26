@@ -10,7 +10,7 @@ function levelArt(classId: ClassId) {
   return resolvePublicAssetUrl('assets/level-up/' + classId + '.webp');
 }
 
-// The reveal lasts less than two seconds. Warm only the active party's art
+// The reveal starts immediately. Warm only the active party's art
 // during play, without holding up the stage loader or creating GPU textures.
 export function preloadLevelArt(heroes: { classId: ClassId }[]) {
   for (const id of new Set(heroes.map(hero => hero.classId))) {
@@ -93,15 +93,13 @@ function heroPanel(parent: HTMLElement, growth: HeroGrowth, i: number, solo: boo
 }
 
 // Runs before both results and the ending. All four heroes settle in parallel.
-// The caller already committed the rewards, so skipping cannot affect growth.
-export function showLevelUp(scene: Phaser.Scene, heroes: HeroGrowth[], stage: string, canSkip: boolean, next: () => void) {
+// The host advances the entire party after the players have read their rewards.
+export function showLevelUp(scene: Phaser.Scene, heroes: HeroGrowth[], stage: string, canConfirm: boolean, next: () => void) {
   const leveled = heroes.some(h => h.to > h.from);
   const capped = heroes.every(h => h.from === MAX_HERO_LEVEL);
-  const duration = leveled ? 1900 : 1200;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const layer = document.createElement('div');
   layer.className = 'level-rush ' + (heroes.length === 1 ? 'rush-solo' : 'rush-party');
-  layer.style.setProperty('--duration', duration + 'ms');
   layer.style.setProperty('--backdrop', 'url("' + resolvePublicAssetUrl('assets/procession/bastion.webp') + '")');
   layer.style.setProperty('--ink', CLASS_MAP[heroes[0].classId].accentHex);
   const header = element(layer, 'rush-head');
@@ -110,7 +108,12 @@ export function showLevelUp(scene: Phaser.Scene, heroes: HeroGrowth[], stage: st
   const party = element(layer, 'rush-lineup');
   const roll = [...heroes].sort((a, b) => a.slot - b.slot)
     .map((h, i) => heroPanel(party, h, i, heroes.length === 1));
-  if (canSkip) element(layer, 'rush-skip', 'Enter / J   건너뛰기');
+  const count = heroes[0].midBossCount;
+  if (count !== undefined) {
+    element(layer, 'rush-seals', '중간보스 ' + count + '/5   ◆   ' +
+      (count === 5 ? '최고 레벨 개방' : '모두 격파 후 최종 스테이지 클리어 시 LV.8'));
+  }
+  element(layer, 'rush-skip', canConfirm ? 'Enter / J  또는 클릭  ▶  계속' : '방장의 확인을 기다리는 중');
   (document.getElementById('game-shell') ?? document.body).append(layer);
 
   const start = performance.now();
@@ -127,8 +130,10 @@ export function showLevelUp(scene: Phaser.Scene, heroes: HeroGrowth[], stage: st
     cleanup();
     next();
   };
-  const skip = () => {
-    if (canSkip && performance.now() - start >= 300) finish();
+  const confirm = () => {
+    // Ignore a stray press left over from combat. Guests receive the host's
+    // explicit confirmation, possibly in the same frame as the result.
+    if (!canConfirm || performance.now() - start >= 300) finish();
   };
   const tick = () => {
     const ms = performance.now() - start;
@@ -140,11 +145,11 @@ export function showLevelUp(scene: Phaser.Scene, heroes: HeroGrowth[], stage: st
       if (beat === 5 && leveled) soundEngine.playTreasureFanfare();
       else soundEngine.playCoinTick(beat);
     }
-    if (ms >= duration) finish();
+    if (t >= 1) scene.events.off(Phaser.Scenes.Events.UPDATE, tick);
   };
-  layer.addEventListener('pointerdown', skip);
+  if (canConfirm) layer.addEventListener('pointerdown', confirm);
   scene.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
   scene.events.on(Phaser.Scenes.Events.UPDATE, tick);
   tick();
-  return skip;
+  return confirm;
 }

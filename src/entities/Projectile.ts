@@ -54,7 +54,7 @@ export class Projectile {
     time: number; duration: number; rise: number; startZ: number;
     target?: { x: number; groundY: number };
   };
-  private readonly houndFlight?: { time: number; startX: number; startVx: number; baseDamage: number };
+  private houndFlight?: { time: number; startX: number; startVx: number; baseDamage: number };
 
   // The lava spider's two nets spread at a constant speed.
   public lobWeb(range: number): void {
@@ -79,6 +79,18 @@ export class Projectile {
   public get webLanded(): boolean {
     const arc = this.webArc;
     return !!arc?.target && arc.time >= arc.duration;
+  }
+
+  // Check the cast net's final footprint, not its shadow high above the belt.
+  // Heroes under it must not get snagged a frame before it burns on landing.
+  public landsInOil(pools: readonly HolyFirePool[]): boolean {
+    const arc = this.webArc;
+    if (!arc || arc.target || this.inflictsPoison || arc.time < arc.duration * 0.5) return false;
+    const remaining = arc.duration - arc.time;
+    const x = this.x + this.vx * remaining, gy = this.groundY + this.vy * remaining;
+    const { width, height } = webSize(1);
+    return pools.some(pool => pool.active && pool.variant === 'oil' && pool.lifeMs > remaining * 1000 &&
+      Math.hypot((x - pool.x) / (pool.radiusX + width / 2), (gy - pool.groundY) / (pool.radiusY + height / 2)) <= 1);
   }
 
   public overlapsCarmillaWeb(x: number, groundY: number, feetZ: number, height: number): boolean {
@@ -140,6 +152,26 @@ export class Projectile {
     this.lifeMs = Math.max(this.lifeMs, 1800);
     this.hitSet.clear();
     this.sprite.setFlipX(this.vx < 0).setTint(0x9cf8ff);
+  }
+
+  public parryWithSunShield(hero: import('./Player').Player): boolean {
+    if (!this.active || this.fromPlayer || hero.ignisGear !== 'sun_shield' ||
+        !hero.guarding || this.vx * hero.facing >= 0 || this.kind === 'magma_web' ||
+        this.kind === 'boss_shockwave' || this.kind === 'lava_wave') return false;
+    hero.ignisGear = 'spent_shield';
+    this.fromPlayer = true;
+    this.ownerPlayer = hero;
+    this.reflected = false;
+    this.houndFlight = undefined; // Don't snap back to the hound's acceleration curve.
+    this.vx *= -1;
+    this.vy *= -1;
+    this.vz = 0;
+    this.piercing = false;
+    this.hitSet.clear();
+    this.lifeMs = Math.max(this.lifeMs, 2000);
+    this.sprite.setTint(0xffe47e);
+    this.sync(0);
+    return true;
   }
 
   public overlapsHeroHeight(feetZ: number, height: number): boolean {
@@ -305,7 +337,8 @@ export class HolyFirePool {
     x: number,
     groundY: number,
     public readonly owner?: import('./Player').Player,
-    variant: 'holy' | 'oil' = 'holy'
+    variant: 'holy' | 'oil' = 'holy',
+    public readonly fromAxe = false
   ) {
     this.x = x;
     this.groundY = groundY;
@@ -313,8 +346,8 @@ export class HolyFirePool {
     const spec = variant === 'oil' ? oilFire : holyFire;
     this.radiusX = spec.radiusX;
     this.radiusY = spec.radiusY;
-    this.lifeMs = spec.duration;
-    this.tickIntervalMs = variant === 'oil' ? 240 : 280;
+    this.lifeMs = fromAxe ? 1200 : spec.duration;
+    this.tickIntervalMs = fromAxe ? 400 : variant === 'oil' ? 240 : 280;
     this.art = new ProjectileZone(scene, x, groundY, variant);
   }
 

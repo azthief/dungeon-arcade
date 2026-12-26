@@ -60,7 +60,7 @@ export function loadStageAssets(scene: Phaser.Scene, stage: StageDefinition, her
     preloadBossArt(scene, 'crimson_dragon');
   }
   loadSpellArt(scene);
-  loadFixtureArt(scene);
+  loadFixtureArt(scene, stage.id === 'stage1' || stage.id === 'stage2a');
 }
 
 // Begin the next downloads once the player has control. They are not needed

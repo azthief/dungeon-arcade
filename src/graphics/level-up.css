@@ -13,7 +13,7 @@
     linear-gradient(90deg,#0f061450,#0b0717e0 58%,#190711ad),
     linear-gradient(0deg,#0c0712,#15061177 56%,#0c0711e6),
     var(--backdrop) center/cover;
-  animation: rush-veil var(--duration) linear both;
+  animation: rush-veil .1s linear both;
 }
 .level-rush::after {
   content: '';
@@ -167,7 +167,16 @@
   animation: rush-lift .23s .7s both;
 }
 .rush-note::before, .rush-note::after { width: 5.3cqw; flex-shrink: 1; }
-.rush-skip { position: absolute; z-index: 5; right: 2.5cqw; bottom: 2.55cqw; color: #cabaac; font: 600 1.18cqw sans-serif; }
+.rush-skip, .rush-seals {
+  position: absolute;
+  z-index: 5;
+  bottom: 2.55cqw;
+  font: 700 1.22cqw sans-serif;
+  text-shadow: 0 .1cqw .3cqw #000;
+}
+.rush-skip { right: 2.5cqw; color: #ffe7ac; }
+.rush-seals { left: 2.5cqw; color: #f3dcc3; }
+.rush-solo .rush-seals { padding: .4cqw .9cqw; background: #13091ddd; border-left: .18cqw solid var(--ink); }
 .rush-party .rush-head { inset: 2.7cqw 0 auto; }
 .rush-party .rush-stage { font-size: 1.3cqw; }
 .rush-party .rush-title { font-size: 5.4cqw; }
@@ -203,7 +212,7 @@
 .rush-party .rush-stats div div { font-size: 1.95cqw; }
 .rush-party .rush-note { font-size: 1.28cqw; margin-top: .7cqw; white-space: normal; word-break: keep-all; }
 .rush-party .rush-note::before, .rush-party .rush-note::after { display: none; }
-@keyframes rush-veil { 0%,100% { opacity: 0; } 5%,94% { opacity: 1; } }
+@keyframes rush-veil { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rush-strike { from { opacity: 0; scale: 2; } 65% { opacity: 1; scale: .91; } to { scale: 1; } }
 @keyframes rush-enter {
   from { opacity: 0; translate: -32% 11%; scale: 1.24; }

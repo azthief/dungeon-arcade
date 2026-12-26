@@ -1272,7 +1272,7 @@ export class GuestWorldRenderer {
         showWebLaunch(this.scene, ev);
         break;
       case 'web_land':
-        showWebLanding(this.scene, ev.x, ev.gy);
+        showWebLanding(this.scene, ev.x, ev.gy, ev.burning);
         break;
       case 'proj_hit':
         showProjectileImpact(this.scene, ev.kind, ev.x, ev.y, ev.poison);

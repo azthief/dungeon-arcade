@@ -81,6 +81,34 @@ test('killing a boss outright skips its second phase', () => {
   assert.equal(boss.phase2Pending, false);
 });
 
+test('Malakor spends the earned protection on the first matching attack, not on telegraphs', async () => {
+  const { module: { MalakorBlessings } } = await runnerImport('./src/systems/CathedralSecrets.ts');
+  const hits = [], effects = [], bolts = [];
+  const boss = new BossMalakor(scene, 510, 400, {
+    onBossMeleeHit: damage => hits.push(damage),
+    onBossImpactVfx: effect => effects.push(effect.kind),
+    onCameraShake() {},
+    onSpawnTelegraphStrike: x => bolts.push(x),
+  }, new MalakorBlessings(true, true));
+  for (const count of [0, 1]) {
+    boss.state = 'charge_dash';
+    boss.stateTimer = 640;
+    boss.hitTriggered = false;
+    advance(boss, hero(455), 0.04);
+    assert.equal(hits.length, count);
+    assert.deepEqual(effects, ['ossuary_wall']);
+  }
+  for (const [phase, count] of [[1, 2], [2, 2], [2, 4]]) {
+    boss.phase = phase;
+    boss.state = 'lightning_cast';
+    boss.stateTimer = 980;
+    boss.hitTriggered = false;
+    bolts.length = 0;
+    advance(boss, hero(400), 0.6);
+    assert.equal(bolts.length, count);
+  }
+});
+
 test('Ossian checks each facing across both sides and the full depth of the room', t => {
   t.mock.method(Math, 'random', () => 0.54);
   const party = [hero(45, 318), hero(915, 488, -1), hero(285, 400, -1), hero(650, 400)];
@@ -352,6 +380,29 @@ test('Carmilla reels the intercepted hero to her fangs, drains actual HP six tim
   }
 });
 
+test('an ally can cut the tether between Carmilla and her victim, or break the cocoon during a bite', () => {
+  for (const facing of [-1, 1]) for (const biting of [false, true]) {
+    const { boss, target, victim, web } = castSnare(facing);
+    assert.equal(boss.catchWeb(web, victim), true);
+    web.destroy();
+    if (biting) advance(boss, target, 1.1);
+    const x = biting ? victim.x : (victim.x + boss.x) / 2;
+    const y = biting ? victim.groundY : (victim.groundY + boss.groundY) / 2;
+    const splash = (owner, gy = y) => boss.cutWebWithHolyWater(owner, x, gy, 40, 24);
+    assert.equal(splash(victim), false);
+    assert.equal(splash(undefined), false);
+    assert.equal(splash(target, y + 100), false);
+    assert.equal(splash(target), true);
+    assert.equal(splash(target), false);
+    assert.equal(victim.captor, undefined);
+    assert.equal(boss.getArtPose().state, 'recover');
+    assert.equal(boss.getArtPose().prey, undefined);
+    advance(boss, target, 0.75);
+    assert.equal(victim.completed, false);
+    assert.equal(victim.hits.length, biting ? 1 : 0);
+  }
+});
+
 test('a missed net, a rescued hero, or an interrupted caster cannot finish a bite', () => {
   for (const how of ['miss', 'cleanse', 'stun', 'kill']) {
     const { boss, target, victim, web } = castSnare();
@@ -507,6 +558,30 @@ test('Ignis requires both fists, summons once per opening and immediately reforg
   assert.equal(coreMult(), 0);
   assert.deepEqual(hands(boss.getArtPose()), full);
   assert.equal(swords.length, 2);
+});
+
+test('Ignis awards only one shard for a pair broken within six seconds and allows a fresh attempt after reforging', () => {
+  for (const delay of [0, 6000, 6001]) {
+    let count = 0;
+    const boss = new BossIgnis(scene, 800, 408, {
+      onCameraShake() {}, onSummonMinion() {}, onCoreShard() { count++; },
+    });
+    boss.introTimerMs = 0;
+    boss.handCooldownMs = boss.coreActionTimerMs = 30000;
+    const hit = id => boss.takePartDamage(id, 95, 1, 0, 0);
+    hit('left_hand');
+    assert.equal(boss.shardWindowMs, 6000);
+    advance(boss, hero(230), Math.min(6000, delay) / 1000);
+    if (delay > 6000) boss.updateBoss(0.001, hero(230), 30, 930);
+    hit('left_hand'); // Repeat damage on a broken fist cannot refresh the timer.
+    hit('right_hand');
+    assert.equal(count, delay <= 6000 ? 1 : 0);
+    assert.equal(boss.shardWindowMs, undefined);
+    advance(boss, hero(230), 7.6);
+    hit('right_hand');
+    hit('left_hand');
+    assert.equal(count, 1);
+  }
 });
 
 test('Ignis accelerates phase-two fist travel by 50% while keeping the grounded punish window', () => {

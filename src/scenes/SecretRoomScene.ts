@@ -5,7 +5,7 @@ import { STAGE1_CONFIG } from '../data/stage1';
 import { CarryoverState, SecretDoorPlacement, StageId } from '../types/game';
 import { InputSnapshot } from '../systems/InputManager';
 import { FieldPickup, OpenChest } from '../entities/PropAndPickup';
-import { PlayerHitboxEvent } from '../entities/Player';
+import type { Player, PlayerHitboxEvent } from '../entities/Player';
 import { Projectile } from '../entities/Projectile';
 import { SecretMidBoss } from '../entities/SecretMidBoss';
 import { doorPrompt, mountSecretDoor } from '../graphics/SecretDoor';
@@ -110,6 +110,19 @@ export class SecretRoomScene extends BaseStageScene {
     const labelY = coopManager.isCoop() ? 168 : this.exitDoor.top - 16;
     this.lockBanner = doorPrompt(this, this.exitDoorX, labelY, '중간보스 격파 시 개방', '#ff9f9e').setVisible(true);
     this.exitPrompt = doorPrompt(this, this.exitDoorX, labelY, '↑ / E   스테이지 복귀', '#a0f3bd');
+
+    // Class passages and the bell keeper's armory are optional treasure
+    // stops. Neither peer should run the guardian or award a guardian kill.
+    if (this.doorDef.hiddenCache) {
+      this.arenaMinX = 0;
+      this.arenaMaxX = this.scale.width;
+      this.roomCleared = true;
+      this.waveActive = false;
+      this.exitDoor.setState('open');
+      this.lockBanner.setVisible(false);
+      this.spawnGrandTreasureChest();
+      return;
+    }
 
     // Spawn Stage-Specific Secret Room Mid-Boss + Escort Guard (Host & Solo only; Guest renders from Host snapshots)
     this.waveActive = true;
@@ -222,6 +235,7 @@ export class SecretRoomScene extends BaseStageScene {
     // Secret Room Mid-Boss defeated! Award bonus score & gold and keep room alive until chest looted!
     if (!this.boss) return;
     const mid = this.boss;
+    this.midBossClears.add(this.stageDef.id);
     this.boss = null;
     this.bossHudFadeOut = true;
     this.kills++;
@@ -326,7 +340,7 @@ export class SecretRoomScene extends BaseStageScene {
       })
     );
     const partyNeedsCursed = this.partyMembers.some((m) => shouldDropCursedWeapon(this.stageDef.id, m.ownedWeapons));
-    if (partyNeedsCursed) {
+    if (partyNeedsCursed && !this.doorDef.hiddenCache) {
       this.pickups.push(
         new FieldPickup(this, 'weapon', this.grandChestX + 74, this.grandChestY - 6, {
           chest,
@@ -400,6 +414,10 @@ export class SecretRoomScene extends BaseStageScene {
     }
   }
 
+  protected override nearDoor(player: Player): boolean {
+    return this.roomCleared && Math.abs(player.x - this.exitDoorX) <= 64 && player.groundY <= 372 && player.z <= 8;
+  }
+
   protected override updateSecretDoors(input: InputSnapshot, realDtMs: number): boolean {
     if (this.secretDoorCooldownMs > 0) {
       this.secretDoorCooldownMs = Math.max(0, this.secretDoorCooldownMs - realDtMs);
@@ -431,11 +449,7 @@ export class SecretRoomScene extends BaseStageScene {
       const isLocal = m.player === this.player;
       const mInput = isLocal ? input : m.remoteInput;
       const mRingOpen = isLocal ? this.ringMenu.isOpen() : m.ringOpen;
-      const nearExit =
-        Math.abs(m.player.x - this.exitDoorX) <= 64 &&
-        m.player.groundY <= 372 &&
-        m.player.z <= 8;
-      if (nearExit && !mRingOpen) {
+      if (!mRingOpen && this.nearDoor(m.player)) {
         anyNearExit = true;
         if (this.secretDoorCooldownMs <= 0 && (mInput.upJustPressed || mInput.ringNextPressed)) {
           triggered = true;

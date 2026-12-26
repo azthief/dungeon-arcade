@@ -128,6 +128,7 @@ export interface NetPlayerState {
   eclipsePoints: number;
   eclipseMs: number;
   canFinish: boolean;
+  canBranch?: boolean;
   attackItemCooldownMs: number;
   reviveProgress?: number;
   spellCooldownsMs?: number[];
@@ -140,6 +141,7 @@ export interface NetPlayerState {
   comboCount: number;
   maxCombo: number;
   equippedWeaponId: WeaponId;
+  ignisGear?: CarryoverState['ignisGear'];
   ownedWeapons: WeaponId[];
   unlockedSkills: SkillId[];
   heroLevel?: number;
@@ -280,7 +282,7 @@ export type NetVfxEvent =
   | import('../graphics/fx/CombatFx').HoundLaunch
   | import('../graphics/fx/CombatFx').TrapVolley
   | import('../graphics/fx/CombatFx').WebLaunch
-  | { t: 'web_land'; x: number; gy: number }
+  | { t: 'web_land'; x: number; gy: number; burning?: boolean }
   | { t: 'proj_hit'; kind: ProjectileKind; x: number; y: number; poison?: boolean }
   | { t: 'frost'; x: number; gy: number; rx: number; ry: number }
   | { t: 'drain'; x: number; y: number; tx: number; ty: number }
@@ -321,6 +323,7 @@ export type NetVfxEvent =
   | { t: 'gold_fly'; x: number; y: number; amount: number; slot: number };
 
 export interface NetStageOverlay {
+  belt?: { x: number; distance: number };
   text: string;
   color: string;
   gust?: boolean;
@@ -336,6 +339,7 @@ export interface WorldSnapshot {
   waveActive: boolean;
   currentWaveIdx: number;
   route?: import('../systems/StageRoute').RouteState;
+  lift?: import('../systems/FoundryLift').LiftCue;
   gate?: import('../systems/StageRoute').PassageProgress;
   merit?: import('../systems/ArcadeCombat').Merit;
   comboMs: number;
@@ -363,6 +367,7 @@ export interface WorldSnapshot {
   routeCues?: import('../systems/RouteEncounter').RouteCue[];
   strikes: NetStrikeState[];
   secretDoors: Array<{ id: string; cleared: boolean; open?: boolean }>;
+  secrets?: import('../systems/CathedralSecrets').SecretState;
   sunBellRings?: number;
   sunBellAwakened?: boolean;
   difficulty?: import('../systems/ArcadeRun').RunDifficulty;
@@ -461,6 +466,7 @@ export type HostToGuestPayload =
   | TransitionLaunchPayload
   | EnterSecretRoomPayload
   | ReturnSecretRoomPayload
+  | { kind: 'growth_confirm' }
   | StageResultSyncPayload
   | OpenShopSyncPayload
   | LaunchStageSyncPayload

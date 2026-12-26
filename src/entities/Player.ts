@@ -6,7 +6,7 @@ import { MAGE_SPELLS, spellCooldown, type MageSpell } from '../data/mageSpells';
 import { FinishWindow } from '../systems/ArcadeCombat';
 import { CARMILLA_SNARE } from '../systems/BossTactics';
 import Phaser from 'phaser';
-import { ClassDefinition, SkillId, WeaponId } from '../types/game';
+import { ClassDefinition, type IgnisGear, SkillId, WeaponId } from '../types/game';
 import { getWeapon, WEAPON_MAP, type WeaponDefinition } from '../data/weapons';
 import { getClassSkill } from '../data/skills';
 import { EclipseGauge, EclipseAction, EclipseBlock } from '../systems/EclipseGauge';
@@ -34,6 +34,7 @@ export interface PlayerHitboxEvent {
   isEclipseStep?: boolean;
   timedFinish?: boolean;
   opensFinish?: boolean;
+  opensBranch?: boolean;
   isLowSweep?: boolean;
   isOtg?: boolean;
   isStunStrike?: boolean;
@@ -116,6 +117,7 @@ export class Player extends Fighter {
   public dragonSlain = false;
   public readonly spellCooldownsMs: number[];
   public charms: CharmId[] = [];
+  public ignisGear?: IgnisGear;
   public bonuses = charmBonuses([]);
 
   public equipCharms(ids: readonly CharmId[] = []): void {
@@ -211,6 +213,7 @@ export class Player extends Fighter {
   public slideCooldownTimer = 0;
   private slideHitSet = new Set<object>();
   private slideDustTimer = 0;
+  private slidePastX?: number;
 
   // Backhop (Double-tap Jump) state
   public isBackhopping = false;
@@ -227,7 +230,7 @@ export class Player extends Fighter {
   // scenes never reduce charge that the player has already earned.
   private specialCharge = 0;
   private static readonly SPECIAL_HIT_MS = 600;
-  private static readonly SPECIAL_CHARGE_RATE = 1 / 3;
+  private static readonly SPECIAL_CHARGE_RATE = 2 / 3;
   private callbacks: PlayerCallbacks;
 
   constructor(
@@ -1330,6 +1333,12 @@ export class Player extends Fighter {
       const initialSpeed = this.classDef.stats.spd * 2.75 * this.webMoveRate;
       const decay = Math.pow(1 - progress, 1.35);
       this.vx = this.slideDir * initialSpeed * (0.1 + 0.9 * decay);
+      if (this.slidePastX !== undefined && dtSec > 0) {
+        // Reach the far side at any frame rate, respecting the arena walls.
+        const end = Phaser.Math.Clamp(this.slidePastX + this.slideDir * 52, minX, maxX);
+        const fraction = Math.max(0, this.slideTimer) / (Math.max(0, this.slideTimer) + dtMs);
+        this.vx = (end - this.x) * (1 - fraction ** 2) / dtSec;
+      }
       this.vy = 0;
       this.facing = this.slideDir;
       this.playAnim('slide');
@@ -1345,6 +1354,10 @@ export class Player extends Fighter {
       if (this.slideTimer <= 0) {
         this.slideTimer = 0;
         this.slideCooldownTimer = Player.SLIDE_COOLDOWN_MS;
+        if (this.slidePastX !== undefined && (this.x - this.slidePastX) * this.slideDir > 0) {
+          this.facing = this.slideDir === 1 ? -1 : 1;
+        }
+        this.slidePastX = undefined;
         this.vx = 0;
       }
 
@@ -1455,6 +1468,23 @@ export class Player extends Fighter {
       return;
     }
 
+    // A confirmed second hit can cancel recovery. Preserve the ordinary
+    // queue, slide and double-tap jump rules on a miss or block.
+    const targetX = this.finishWindow.branchTargetX;
+    if (targetX !== undefined && this.comboStep === 2 && this.z === 0 && !this.comboQueued) {
+      const slide = input.slideShortcutPressed || input.slideTriggerDir !== 0;
+      const retreat = input.jumpPressed && !slide && !(this.awakened && this.classDef.id === 'mage');
+      if ((slide && this.slideCooldownTimer <= 0) || retreat) {
+        this.attackTimer = this.comboResetTimer = this.comboStep = 0;
+        this.pendingOtgAttack = false;
+        this.finishWindow.reset();
+        if (slide) this.startSlide(this.facing, targetX);
+        else this.startBackhop();
+        finalizePhysics();
+        return;
+      }
+    }
+
     // Active Attack state
     if (this.attackTimer > 0) {
       this.attackTimer -= attackDeltaMs;
@@ -1468,6 +1498,7 @@ export class Player extends Fighter {
         this.comboStep < this.classDef.maxCombo
       ) {
         if (!this.comboQueued && this.comboStep === this.classDef.maxCombo - 1) this.finishWindow.press();
+        else if (this.comboStep === 2 && !this.comboQueued) this.finishWindow.reset();
         this.comboQueued = true;
       }
 
@@ -1859,7 +1890,8 @@ export class Player extends Fighter {
     this.callbacks.onMegaCrash(this, actualCost);
   }
 
-  private startSlide(dir: 1 | -1): void {
+  private startSlide(dir: 1 | -1, pastX?: number): void {
+    this.slidePastX = pastX;
     this.slideTimer = Player.SLIDE_DURATION_MS;
     this.slideDir = dir;
     this.facing = dir;
@@ -2326,6 +2358,7 @@ export class Player extends Fighter {
       rangeX: this.classDef.attackRangeX + (isFinisher ? 18 : 0) + w.rangeBonus,
       rangeY: this.classDef.attackRangeY + (isFinisher ? 10 : 0),
       opensFinish, timedFinish,
+      opensBranch: this.comboStep === 2 && !this.comboQueued,
       damage: Math.round(
         baseAtk * mult * (timedFinish ? 1.45 * levelBonuses(this.heroLevel).finishBonusMult : 1)
       ),
